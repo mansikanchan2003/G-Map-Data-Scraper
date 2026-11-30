@@ -16,9 +16,11 @@ live. No CSP tiers, no state targets, no per-status or per-state breakdowns.
 Runs on the host, where those files are, not in the container:
 
     python3 scripts/export_business_context.py \
-        --tara-db /home/shumit/ORCH_NEW/repo/data/app.db \
-        --pipeline-dir /home/shumit/dev \
+        --tara-db <Tara's app.db> --pipeline-dir <the folder of the pipeline sheets> \
         --out data/business_context.json
+
+Both paths can come from TARA_DB and TARA_PIPELINE_DIR instead (refresh_business_context.sh
+reads them from .env); no server path is kept in the code.
 """
 import argparse
 import collections
@@ -163,10 +165,12 @@ def snapshot(tara_db: str, into: str) -> sqlite3.Connection:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--tara-db", default="/home/shumit/ORCH_NEW/repo/data/app.db")
-    ap.add_argument("--pipeline-dir", default="/home/shumit/dev")
+    ap.add_argument("--tara-db", default=os.environ.get("TARA_DB"))
+    ap.add_argument("--pipeline-dir", default=os.environ.get("TARA_PIPELINE_DIR"))
     ap.add_argument("--out", default="data/business_context.json")
     args = ap.parse_args()
+    if not args.tara_db or not args.pipeline_dir:
+        ap.error("set --tara-db and --pipeline-dir, or TARA_DB and TARA_PIPELINE_DIR")
 
     with tempfile.TemporaryDirectory(prefix="autogmap_tara_") as work:
         db = snapshot(args.tara_db, work)
