@@ -110,7 +110,7 @@ def test_a_preview_fetch_then_a_real_tap_counts_once(setup):
         r = client.get(url, headers={"user-agent": ua}, follow_redirects=False)
         # Everyone is still sent on: a misjudged person must never be stranded.
         assert r.status_code == 302
-        assert r.headers["location"].startswith("https://kiosk.eko.in/signup?utm_source=AutoGMap")
+        assert r.headers["location"].startswith("https://kiosk.eko.in/signup?utm_source=DISHA")
     # The route answers GET only, so a link checker's HEAD is refused before
     # anything is recorded.
     assert client.head(url, headers={"user-agent": PEOPLE[1]}).status_code == 405

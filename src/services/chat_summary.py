@@ -412,7 +412,7 @@ def in_short(conv: WhatsAppConversation, waiting_questions: int, direct: dict = 
         if direct["texts"]:
             parts.append(f"likha {_quote(direct['texts'][-1], 120)}"
                          + (f" (aur {len(direct['texts']) - 1} message)" if len(direct["texts"]) > 1 else ""))
-        out = f"{name} ne seedha humein likha, AutoGMap campaign se nahi"
+        out = f"{name} ne seedha humein likha, DISHA campaign se nahi"
         out += (": " + " aur ".join(parts) + ".") if parts else "."
         if direct["topics"]:
             out += f" Lagta hai baat {direct['topics'][0][0]} ke baare mein hai."

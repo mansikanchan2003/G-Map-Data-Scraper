@@ -20,7 +20,7 @@ export const InterestChip: React.FC<{ interest?: Interest | null; withReason?: b
   return (
     <span className="inline-flex flex-col items-start gap-0.5 max-w-full">
       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${s.chip}`}
-        title={`${interest.by === 'rules' ? 'AutoGMap, from what they did' : 'Claude CLI'}${interest.reason ? `: ${interest.reason}` : ''}. After the 24-hour window, only High and Some interest get our reminders.`}>
+        title={`${interest.by === 'rules' ? 'DISHA, from what they did' : 'Claude CLI'}${interest.reason ? `: ${interest.reason}` : ''}. After the 24-hour window, only High and Some interest get our reminders.`}>
         <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{s.icon}</span>{s.label}
       </span>
       {withReason && interest.reason && <span className="text-[11.5px] text-slate-400 leading-snug">{interest.reason}</span>}

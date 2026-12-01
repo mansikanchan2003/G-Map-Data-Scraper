@@ -107,8 +107,8 @@ def send_reset_code(admin_email: str, account_email: str, code: str, minutes: in
     # The code is kept out of the subject, which is written to the log.
     return _send(
         admin_email,
-        f"AutoGMap: password reset code for {account_email}",
-        f"Someone has asked to reset the AutoGMap password for:\n\n    {account_email}\n\n"
+        f"DISHA: password reset code for {account_email}",
+        f"Someone has asked to reset the DISHA password for:\n\n    {account_email}\n\n"
         f"The code is:\n\n    {code}\n\n"
         f"It works for {minutes} minutes and only once. Give it to them only if you are sure "
         f"they are the one who asked — whoever has this code can set a new password for that "
@@ -122,8 +122,8 @@ def notify_signup_request(admin_email: str, applicant_email: str,
     name = applicant_name or applicant_email
     return _send(
         admin_email,
-        f"AutoGMap: access request from {applicant_email}",
-        f"{name} ({applicant_email}) has asked for access to AutoGMap.\n\n"
+        f"DISHA: access request from {applicant_email}",
+        f"{name} ({applicant_email}) has asked for access to DISHA.\n\n"
         f"Approve or decline here:\n{approvals_url}\n\n"
         f"They cannot sign in until you do.\n",
     )
@@ -134,13 +134,13 @@ def notify_decision(applicant_email: str, approved: bool, app_url: str,
     if approved:
         return _send(
             applicant_email,
-            "AutoGMap: your access has been approved",
-            f"Your AutoGMap access has been approved. You can sign in here:\n{app_url}\n",
+            "DISHA: your access has been approved",
+            f"Your DISHA access has been approved. You can sign in here:\n{app_url}\n",
         )
     return _send(
         applicant_email,
-        "AutoGMap: your access request was declined",
-        "Your request for AutoGMap access was declined."
+        "DISHA: your access request was declined",
+        "Your request for DISHA access was declined."
         + (f"\n\nReason: {reason}\n" if reason else "\n"),
     )
 
@@ -156,8 +156,8 @@ def notify_account_created(email: str, app_url: str, has_password: bool, google:
                 "the administrator will give you the code.")
     return _send(
         email,
-        "AutoGMap: an account has been created for you",
-        f"An AutoGMap account has been created for you. Sign in here:\n{app_url}\n\n" + "\n".join(ways) + "\n",
+        "DISHA: an account has been created for you",
+        f"An DISHA account has been created for you. Sign in here:\n{app_url}\n\n" + "\n".join(ways) + "\n",
     )
 
 
@@ -188,7 +188,7 @@ def notify_button_click(admin_email: str, lead: dict) -> bool:
     # News, not a hand-over: the admin alone.
     return _send(
         admin_email,
-        f"AutoGMap: {lead.get('name') or lead.get('phone')} tapped "
+        f"DISHA: {lead.get('name') or lead.get('phone')} tapped "
         f"\u201c{lead.get('button_text') or 'a button'}\u201d",
         f"{lead.get('name') or 'A recipient'} responded to a WhatsApp campaign.\n\n"
         f"{body}\n\n"
@@ -221,7 +221,7 @@ def notify_webinar(admin_email: str, details: dict) -> bool:
         f"WhatsApp: https://wa.me/{phone}",
     ]
     # News, not a hand-over: the admin alone.
-    return _send(admin_email, f"AutoGMap: personal guidance — {who}", "\n".join(lines) + "\n")
+    return _send(admin_email, f"DISHA: personal guidance — {who}", "\n".join(lines) + "\n")
 
 
 def notify_team(admin_email: str, subject: str, body: str) -> bool:
@@ -238,7 +238,7 @@ def notify_attention(admin_email: str, summary: dict, text: str, inbox_url: str)
     who = p.get("name") or p.get("phone")
     reason = (summary.get("attention") or {}).get("reason") or "needs a reply"
     ticket = summary.get("ticket_id")
-    subject = f"AutoGMap: {'Ticket ' + ticket + ' raised' if ticket else 'needs attention'}: {who}: {reason[:60]}"
+    subject = f"DISHA: {'Ticket ' + ticket + ' raised' if ticket else 'needs attention'}: {who}: {reason[:60]}"
     body = (f"{who} needs a reply on WhatsApp.{(' Ticket ' + ticket + '.') if ticket else ''}\n\n{text}\n\n"
             f"Open the chat: {inbox_url}\nWhatsApp: https://wa.me/{(p.get('phone') or '').lstrip('+')}\n")
     return _send(team(admin_email), subject, body)

@@ -828,7 +828,7 @@ export const updateAutopilot = (changes: Partial<AutopilotSettings>) =>
 export const clearAutopilotCooldown = () =>
   request<AutopilotStatus>('/api/v1/discovery/autopilot/clear-cooldown', { method: 'POST' });
 
-/** What the shared WhatsApp number was used for: AutoGMap's sends and the other apps' (admin only). */
+/** What the shared WhatsApp number was used for: DISHA's sends and the other apps' (admin only). */
 export interface NumberUsage {
   days: { day: string; autogmap: number; others: number; others_by_category: Record<string, number>;
           others_delivered: number; others_read: number; others_cost_inr: number }[];

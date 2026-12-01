@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { fetchNumberUsage, type NumberUsage } from '../api';
 import { formatDateTime } from '../utils/datetime';
 
-// AutoGMap in sky, the other apps in Eko's amber, on Campaign Insights' deep-teal banner.
+// DISHA in sky, the other apps in Eko's amber, on Campaign Insights' deep-teal banner.
 const OURS = '#38bdf8';
 const THEIRS = '#f9ab10';
 
@@ -15,7 +15,7 @@ const CATEGORY: Record<string, string> = { marketing: 'Marketing', utility: 'Uti
 
 /**
  * What the shared WhatsApp number (+91 99118 44469) was used for, for the
- * admin: AutoGMap's sends beside the messages the other apps on the number
+ * admin: DISHA's sends beside the messages the other apps on the number
  * sent, seen through Meta's delivery updates, with their cost before GST.
  * Hidden for anyone the API refuses.
  */
@@ -44,7 +44,7 @@ export const NumberUsagePanel: React.FC<{ whenHidden?: React.ReactNode }> = ({ w
   const catMax = Math.max(1, ...catRows.map(([, v]) => v));
 
   const tiles: [string, string, string, string][] = [
-    ['send', 'AutoGMap sent', u.autogmap_total.toLocaleString('en-IN'), OURS],
+    ['send', 'DISHA sent', u.autogmap_total.toLocaleString('en-IN'), OURS],
     ['apps', 'Other apps sent', u.others_total.toLocaleString('en-IN'), THEIRS],
     ['currency_rupee', 'Other apps cost', inr(u.others_cost_inr), THEIRS],
     ['schedule', 'Last other message', u.last_other_message_at ? formatDateTime(u.last_other_message_at) : '—', '#ffffff'],
@@ -64,14 +64,14 @@ export const NumberUsagePanel: React.FC<{ whenHidden?: React.ReactNode }> = ({ w
             </div>
             <div className="mt-1 flex items-baseline gap-3">
               <span className="text-4xl sm:text-5xl font-semibold tabular-nums">{total.toLocaleString('en-IN')}</span>
-              <span className="text-sm text-white/75">messages in the last <b className="text-white">{days}</b> days · <b className="text-white">{ourShare}%</b> from AutoGMap</span>
+              <span className="text-sm text-white/75">messages in the last <b className="text-white">{days}</b> days · <b className="text-white">{ourShare}%</b> from DISHA</span>
             </div>
             <div className="mt-3 h-2.5 w-full max-w-md rounded-full bg-white/10 overflow-hidden flex">
               <span className="h-full" style={{ width: `${ourShare}%`, background: OURS }} />
               <span className="h-full" style={{ width: `${total ? 100 - ourShare : 0}%`, background: THEIRS }} />
             </div>
             <div className="mt-1.5 flex gap-4 text-[11.5px] text-white/70">
-              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: OURS }} />AutoGMap</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: OURS }} />DISHA</span>
               <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: THEIRS }} />Other apps</span>
             </div>
           </div>
@@ -110,7 +110,7 @@ export const NumberUsagePanel: React.FC<{ whenHidden?: React.ReactNode }> = ({ w
                 const sum = d.autogmap + d.others;
                 return (
                   <div key={d.day} className="group flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1"
-                    title={`${d.day}: AutoGMap ${d.autogmap}, other apps ${d.others}${d.others_cost_inr ? ` (${inr(d.others_cost_inr)})` : ''}`}>
+                    title={`${d.day}: DISHA ${d.autogmap}, other apps ${d.others}${d.others_cost_inr ? ` (${inr(d.others_cost_inr)})` : ''}`}>
                     <span className="text-[10.5px] tabular-nums text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity">{sum}</span>
                     <div className="w-full max-w-[44px] rounded-t-md overflow-hidden flex flex-col-reverse bg-slate-800/60"
                       style={{ height: `${Math.max(3, (sum / max) * 100)}%` }}>

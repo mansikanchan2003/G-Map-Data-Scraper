@@ -353,7 +353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <footer className="pt-4 pb-1 border-t border-slate-800 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 text-center">
         <span>© {new Date().getFullYear()} Eko Bharat Ventures Private Limited. All rights reserved.</span>
         <span className="hidden sm:inline">·</span>
-        <span>AutoGMap™ and Eko™ are trademarks of Eko Bharat Ventures Private Limited.</span>
+        <span>Eko™ is a trademark of Eko Bharat Ventures Private Limited.</span>
       </footer>
 
       <DiscoveryRunner

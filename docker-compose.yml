@@ -199,12 +199,12 @@ services:
       # Campaign link tracking. PUBLIC_BASE_URL must be an address a phone can
       # reach over the internet, otherwise the tracking links will not open.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
-      CAMPAIGN_LINK_TARGET_URL: ${CAMPAIGN_LINK_TARGET_URL:-https://kiosk.eko.in/signup?utm_source=AutoGMap}
-      CAMPAIGN_LINK_FALLBACK_URL: ${CAMPAIGN_LINK_FALLBACK_URL:-https://kiosk.eko.in/signup?utm_source=AutoGMap}
+      CAMPAIGN_LINK_TARGET_URL: ${CAMPAIGN_LINK_TARGET_URL:-https://kiosk.eko.in/signup?utm_source=DISHA}
+      CAMPAIGN_LINK_FALLBACK_URL: ${CAMPAIGN_LINK_FALLBACK_URL:-https://kiosk.eko.in/signup?utm_source=DISHA}
       CAMPAIGN_LINK_HASH_SALT: ${CAMPAIGN_LINK_HASH_SALT:-gmap-campaign}
       # Tags added to the destination so analytics can attribute the visit.
       # utm_campaign is the campaign's own name and is not set here.
-      CAMPAIGN_UTM_SOURCE: ${CAMPAIGN_UTM_SOURCE:-AutoGMap}
+      CAMPAIGN_UTM_SOURCE: ${CAMPAIGN_UTM_SOURCE:-DISHA}
       CAMPAIGN_UTM_MEDIUM: ${CAMPAIGN_UTM_MEDIUM:-whatsapp}
 
       # Playwright browser path (must match Dockerfile ENV)

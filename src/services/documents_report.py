@@ -3,7 +3,7 @@ The email the team gets when someone submits their documents (15 Nov 2026):
 who they are, what they uploaded, whether their PIN is within our SBI branch
 area (and if not, how far our nearest branch is), and what to do next. It goes
 to the admin and NOTIFY_ALSO (Kavya), so the next step is not left to one
-inbox. Identity documents stay in AutoGMap, never attached.
+inbox. Identity documents stay in DISHA, never attached.
 """
 from typing import Dict, List, Optional
 
@@ -123,11 +123,11 @@ def email(report: Dict, app_url: str) -> tuple:
               + (f", {report['chat_files']} files in the chat" if report["chat_files"] else "") + ")"]
     lines += [f"  - {d}" for d in report["documents"]] or ["  (none)"]
     lines += ["", "NEXT STEPS"] + [f"  {i}. {s}" for i, s in enumerate(report["steps"], start=1)]
-    lines += ["", f"Open in AutoGMap: {app_url.rstrip('/')}/#inbox/{digits}",
+    lines += ["", f"Open in DISHA: {app_url.rstrip('/')}/#inbox/{digits}",
               f"WhatsApp: https://wa.me/{digits}",
-              "", "The documents are in AutoGMap's Inbox; they are not attached to this email."]
+              "", "The documents are in DISHA's Inbox; they are not attached to this email."]
     tag = "ESAF" if report["applied_for"].startswith("ESAF") else ("Qualified" if report["in_area"] else "Not in our SBI area")
-    return f"AutoGMap: {who} submitted documents · {tag}", "\n".join(lines) + "\n"
+    return f"DISHA: {who} submitted documents · {tag}", "\n".join(lines) + "\n"
 
 
 def send(conv_phone: str, app_url: str, session_factory=None) -> bool:

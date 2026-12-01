@@ -140,7 +140,7 @@ class FakeGemini:
 def make_round(db, count=2):
     summary = ba.summarise(EXPORT)
     rows = ba.create_placeholders(db, summary, count, "festive tone", "hi",
-                                  "https://kiosk.eko.in/?utm_source=AutoGMap&utm_medium=whatsapp#apply-now",
+                                  "https://kiosk.eko.in/?utm_source=DISHA&utm_medium=whatsapp#apply-now",
                                   "businesses_export.xlsx")
     with patch("src.services.business_agent.GeminiClient", FakeGemini):
         ba.run_generation([r.template_id for r in rows])

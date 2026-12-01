@@ -373,7 +373,7 @@ def test_a_visit_is_recorded_and_lands_on_apply_now(db):
         app.dependency_overrides.pop(get_db, None)
     assert res.status_code == 302
     assert res.headers["location"] == (
-        "https://kiosk.eko.in/?utm_source=AutoGMap&utm_medium=whatsapp"
+        "https://kiosk.eko.in/?utm_source=DISHA&utm_medium=whatsapp"
         "&utm_campaign=Kits+Oct#apply-now")
     click = db.query(WhatsAppLinkClick).one()
     assert click.recipient_id == "r1" and click.automated_reason is None

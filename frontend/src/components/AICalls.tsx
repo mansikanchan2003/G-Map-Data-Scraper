@@ -3,7 +3,7 @@ import { fetchAICalls, type AICall } from '../api/inbox';
 
 /**
  * The AI calling agent's calls with one person (the user, 2026-11-05): each
- * call as a card with the outcome AutoGMap marked from it and why, a peek at
+ * call as a card with the outcome DISHA marked from it and why, a peek at
  * how it ended, and the whole call as a chat in a pop-up: the agent on the
  * left in Eko teal, the candidate on the right.
  *

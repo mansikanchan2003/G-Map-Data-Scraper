@@ -373,7 +373,7 @@ const Business: React.FC<{ b: BusinessSummary; plan: Plan; onSaved: () => void }
   const low = Math.min(...months.map(m => m.revenue_inr || 0));
   const ob = b.onboarding;
   const steps = [
-    { icon: 'campaign', title: 'Lead', text: 'AutoGMap reaches a business; it qualifies and submits documents.' },
+    { icon: 'campaign', title: 'Lead', text: 'DISHA reaches a business; it qualifies and submits documents.' },
     { icon: 'fact_check', title: 'Onboarding', text: `CAT-1, CAT-2, SBI branch, RBO and LHO approvals. ${ob.go_live_rate != null ? `${Math.round(ob.go_live_rate * 100)}% of decided go live.` : ''}` },
     { icon: 'rocket_launch', title: 'Go live', text: `${b.csps_live ?? '—'} CSPs active now${b.csps_inactive ? `, ${b.csps_inactive} inactive` : ''}.` },
     { icon: 'trending_up', title: 'Ramp up', text: b.new_csp_ramp.length ? `A new CSP: ${b.new_csp_ramp.map(r => `~${r.median_txns}`).join(' → ')} transactions in its first months.` : 'New CSPs start slowly.' },
@@ -537,7 +537,7 @@ const AfterUs: React.FC<{ out: Beyond }> = ({ out }) => {
   const districts = useShowMore(out.need_campaign, 6);
   const asOf = out.form.as_of || out.tara.as_of || out.targets_as_of;
   return (
-    <Card icon="hub" title="After AutoGMap: the form and TARA" tint="bg-teal-950 text-teal-300"
+    <Card icon="hub" title="After DISHA: the form and TARA" tint="bg-teal-950 text-teal-300"
       subtitle={<>What happens to our leads once they leave the chat, read live through Kiosk KAI{asOf ? <> · {formatDateTime(asOf)}</> : null}. The plan's steps and the template agents use it.</>}>
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
@@ -546,7 +546,7 @@ const AfterUs: React.FC<{ out: Beyond }> = ({ out }) => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-slate-100 tabular-nums">{num(form.leads)}</span>
-            <span className="text-xs text-slate-500">from AutoGMap, of {num(out.form.all.leads)} in all</span>
+            <span className="text-xs text-slate-500">from DISHA, of {num(out.form.all.leads)} in all</span>
           </div>
           <ul className="mt-3 space-y-2">
             {FORM_STEPS.map(s => (

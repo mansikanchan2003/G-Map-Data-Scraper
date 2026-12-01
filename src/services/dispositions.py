@@ -15,12 +15,12 @@ Coordinator), and whether the person is expected to answer, so that no
 answer can be recorded as RNR and tried again the next day, as the sheet
 says for calls.
 
-AutoGMap's part ends with "Physical visit required": once someone has
+DISHA's part ends with "Physical visit required": once someone has
 uploaded their documents, Eko Acquisition takes the lead over (assigns the
 District Coordinator, the visit, onboarding). So that disposition hands over
 and sets nothing in motion here. "Ready to proceed / Move to CAT 1" and
 "BM not agree / connect for other bank proposal" are Eko Acquisition's own
-steps, after the bank has the application, and are not AutoGMap's (the
+steps, after the bank has the application, and are not DISHA's (the
 user, 2026-10-21).
 
 Keys used before this sheet are still read (LEGACY), so earlier outcomes in
@@ -39,7 +39,7 @@ BOT, HUMAN, DC = "bot", "human", "dc"
 CALL, NUDGE, TASK = "whatsapp_call", "whatsapp_nudge", "task"
 # The bot hands the lead to the team: a ticket, and an email to Mansi and Kavya.
 ESCALATE = "team_escalation"
-# Who takes a lead over when AutoGMap's part is done, and how it reaches them.
+# Who takes a lead over when DISHA's part is done, and how it reaches them.
 HANDED_TO = "Eko Acquisition"
 API = "eko_acquisition_api"
 
@@ -140,7 +140,7 @@ CATEGORIES: List[Category] = [
             (Step("dc_visit", NOW, HUMAN, TASK, cancel_on_reply=False,
                   task="Arrange the District Coordinator's visit"),),
             email=True),
-        # The end of AutoGMap's journey: documents are in, and Eko Acquisition
+        # The end of DISHA's journey: documents are in, and Eko Acquisition
         # takes over. The bot's own outcome once documents are uploaded.
         Sub("int_visit", "Physical visit required", "interested",
             "Assign to DC, schedule visit, DC will give report to Eko", "DCs", closes=True,
@@ -341,7 +341,7 @@ def plan_text(s: Sub, calls: bool = True) -> List[str]:
             out.append(f"A WhatsApp message {WHEN_PLAIN[st.when]} to {PURPOSE_PLAIN.get(st.purpose, st.purpose.replace('_', ' '))}"
                        + (" (a WhatsApp call once calling is on)" if calls and st.wants == CALL else ""))
     if s.stage:
-        out.append(f"Handed over to {s.stage}: AutoGMap's part ends")
+        out.append(f"Handed over to {s.stage}: DISHA's part ends")
     elif s.closes:
         out.append("Lead closed: nothing more is sent")
     return out

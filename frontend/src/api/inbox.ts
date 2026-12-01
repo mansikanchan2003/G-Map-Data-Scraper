@@ -16,7 +16,7 @@ export interface ConversationSummary {
   bot_step_label: string | null;
   bot_paused: boolean;
   documents: number;
-  /** Reached by an AutoGMap campaign; the bot answers no one else. */
+  /** Reached by an DISHA campaign; the bot answers no one else. */
   from_campaign: boolean;
   /** A question waiting for a person; cleared only by "Question resolved". */
   needs_attention: boolean;
@@ -402,7 +402,7 @@ export const fetchMissingSteps = () => call<MissingSteps>('/journeys/missing-ste
 /** Leads with no disposition where one is due, and dispositions with a missing or overdue action item. */
 export const fetchMissingActions = () => call<MissingSteps>('/journeys/missing-actions');
 
-/** A call made by the AI calling agent (Voxomos): its chat turn by turn, and the outcome AutoGMap marked. */
+/** A call made by the AI calling agent (Voxomos): its chat turn by turn, and the outcome DISHA marked. */
 export interface AICallTurn { speaker: 'agent' | 'candidate'; text: string; at: string | null }
 export interface AICall {
   call_id: string; phone: string; provider: string; status: string;

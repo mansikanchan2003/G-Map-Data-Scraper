@@ -27,7 +27,7 @@ logger = logging.getLogger("gmap_scraper.link_tracking")
 
 # Where an unknown or expired token goes, so a stale link is never a dead end.
 FALLBACK_URL = os.environ.get(
-    "CAMPAIGN_LINK_FALLBACK_URL", "https://kiosk.eko.in/signup?utm_source=AutoGMap"
+    "CAMPAIGN_LINK_FALLBACK_URL", "https://kiosk.eko.in/signup?utm_source=DISHA"
 )
 
 
@@ -75,7 +75,7 @@ def _with_campaign_source(url: str, campaign_name: str = "") -> str:
     defaults = {
         # The kiosk site stores utm_source against the signup, so this is the
         # source the lead is recorded under.
-        "utm_source": os.environ.get("CAMPAIGN_UTM_SOURCE", "AutoGMap"),
+        "utm_source": os.environ.get("CAMPAIGN_UTM_SOURCE", "DISHA"),
         "utm_medium": os.environ.get("CAMPAIGN_UTM_MEDIUM", "whatsapp"),
     }
     # The campaign's own name, so two campaigns to the same page stay apart.

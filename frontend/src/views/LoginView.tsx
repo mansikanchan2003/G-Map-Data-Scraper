@@ -91,8 +91,8 @@ export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle }) => {
         <div className="flex items-center gap-3 mb-8">
           <img src={`${import.meta.env.BASE_URL}eko-wordmark.svg`} alt="Eko" className="h-8 w-auto" />
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold tracking-tight truncate">AutoGMap</h1>
-            <p className="text-xs text-slate-500">Discovery &amp; outreach console</p>
+            <h1 className="text-lg font-semibold tracking-tight truncate">DISHA</h1>
+            <p className="text-xs text-slate-500">Data Intelligence System for Hyperlocal Acquisition</p>
           </div>
         </div>
 

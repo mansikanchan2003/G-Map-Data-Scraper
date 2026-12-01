@@ -122,7 +122,7 @@ def _tell_team(db: Session, conv: WhatsAppConversation, s: "dz.Sub", by: str, no
                ticket: bool = True) -> None:
     """
     A ticket in the inbox and an email to Kavya and Mansi: the lead, the
-    sheet's action, what AutoGMap has done, and the journey so far. No ticket
+    sheet's action, what DISHA has done, and the journey so far. No ticket
     when it was recorded while solving one or handing the chat back.
     """
     from src.services import onboarding_bot as bot, tickets
@@ -138,7 +138,7 @@ def _tell_team(db: Session, conv: WhatsAppConversation, s: "dz.Sub", by: str, no
         return
     who = conv.profile_name or conv.phone
     also = DC_VISIT_NOTIFY if s.key == "int_dc_visit" else None
-    args = (f"AutoGMap: {s.label} — {who}", text) + ((also,) if also else ())
+    args = (f"DISHA: {s.label} — {who}", text) + ((also,) if also else ())
     threading.Thread(target=_email_team, args=args, daemon=True).start()
 
 
@@ -162,7 +162,7 @@ def _team_email_text(db: Session, conv: WhatsAppConversation, s: "dz.Sub", by: s
     lines += ["", f"To do (the sheet): {s.action or 'see the chat'}" + (f"  · owner: {s.owner}" if s.owner else "")]
     done = dz.plan_text(s)
     if done:
-        lines += ["AutoGMap does:"] + [f"  - {d}" for d in done]
+        lines += ["DISHA does:"] + [f"  - {d}" for d in done]
     stages = [x for x in lead_journey.build(db, conv)["steps"] if x["kind"] == "stage"]
     if stages:
         lines += ["", "Journey so far:"]
@@ -170,7 +170,7 @@ def _team_email_text(db: Session, conv: WhatsAppConversation, s: "dz.Sub", by: s
             when = (x["at"] or "")[:16].replace("T", " ")
             lines.append(f"  {when}  {x['what']}" + (f"  →  {x['action']}" if x["action"] else ""))
     base = (os.environ.get("APP_PUBLIC_URL") or os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
-    lines += ["", f"Open the chat: {base}/#inbox/{conv.phone.lstrip('+')}" if base else "Open the chat in AutoGMap's Inbox.",
+    lines += ["", f"Open the chat: {base}/#inbox/{conv.phone.lstrip('+')}" if base else "Open the chat in DISHA's Inbox.",
               f"WhatsApp: https://wa.me/{conv.phone.lstrip('+')}"]
     return "\n".join(lines) + "\n"
 
@@ -386,7 +386,7 @@ def tick(db: Session, now: Optional[datetime] = None) -> int:
     for f in db.query(FollowUp).filter(FollowUp.status.in_(PENDING)).all():
         if (f.wants not in (dz.TASK, dz.API, dz.ESCALATE) and f.purpose not in nudge_messages.PURPOSES) or \
                 (f.wants == dz.TASK and dz.normalise(f.disposition) == "int_visit"):
-            f.status, f.note, f.done_at = "cancelled", f"{dz.HANDED_TO}'s step, not AutoGMap's", now
+            f.status, f.note, f.done_at = "cancelled", f"{dz.HANDED_TO}'s step, not DISHA's", now
     db.commit()
 
     tried = 0

@@ -55,7 +55,7 @@ TOKEN = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 # Where the tracked link in a sheet template lands. Each recipient's button
 # opens their own /r/<token>, which records the visit and forwards here; the
 # redirect adds utm_campaign so visits are told apart per campaign.
-DEFAULT_LINK_TARGET = "https://kiosk.eko.in/?utm_source=AutoGMap&utm_medium=whatsapp#apply-now"
+DEFAULT_LINK_TARGET = "https://kiosk.eko.in/?utm_source=DISHA&utm_medium=whatsapp#apply-now"
 DEFAULT_BUTTON_TEXT = "Apply Now"
 BUTTON_TEXT_LIMIT = 25
 

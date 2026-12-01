@@ -187,7 +187,7 @@ def numbers_excel(db: Session = Depends(get_db), user: User = Depends(_team)):
     ws.title = "Applicant numbers"
     ws.append(["Phone", "Name", "Description", "Active"])
     for r in rows:
-        ws.append([r["local"], r["name"] or "", r.get("place") or "AutoGMap applicant", "Yes"])
+        ws.append([r["local"], r["name"] or "", r.get("place") or "DISHA applicant", "Yes"])
     head = PatternFill("solid", fgColor="0B4A5A")
     for c in ws[1]:
         c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF"), head, Alignment(vertical="center")

@@ -49,9 +49,9 @@ WORDS: Dict[str, Tuple[str, str]] = {
     "Nearest District Coordinators": ("सबसे नज़दीकी District Coordinator", "Sabse nazdeeki District Coordinators"),
     "The chat so far": ("अब तक की बातचीत", "Ab tak ki baatcheet"),
     "Journey so far": ("अब तक का सफ़र", "Ab tak ka safar"),
-    "AutoGMap does": ("AutoGMap अपने आप करता है", "AutoGMap khud karta hai"),
+    "DISHA does": ("DISHA अपने आप करता है", "DISHA khud karta hai"),
     # buttons
-    "Open in AutoGMap": ("AutoGMap में खोलें", "AutoGMap mein kholein"),
+    "Open in DISHA": ("DISHA में खोलें", "DISHA mein kholein"),
     "Open the chat": ("चैट खोलें", "Chat kholein"),
     "WhatsApp": ("WhatsApp", "WhatsApp"),
     # values
@@ -79,8 +79,8 @@ WORDS: Dict[str, Tuple[str, str]] = {
         ("12वीं से कम: SBI या ESAF के लिए योग्य नहीं। धन्यवाद कहकर विनम्रता से बात खत्म करें।", "12th se kam: SBI ya ESAF ke liye eligible nahi. Dhanyavaad bolkar politely baat khatam kariye."),
     "Arrange Aceware's shop verification and the agent agreement on ₹100 stamp paper.":
         ("Aceware की दुकान जाँच और ₹100 के स्टांप पेपर पर एजेंट एग्रीमेंट तय करें।", "Aceware ka shop verification aur ₹100 stamp paper par agent agreement arrange kariye."),
-    "The documents are in AutoGMap's Inbox; they are not attached to this email.":
-        ("दस्तावेज़ AutoGMap के Inbox में हैं; इस ईमेल के साथ नहीं जोड़े गए।", "Documents AutoGMap ke Inbox mein hain; is email ke saath attach nahi hain."),
+    "The documents are in DISHA's Inbox; they are not attached to this email.":
+        ("दस्तावेज़ DISHA के Inbox में हैं; इस ईमेल के साथ नहीं जोड़े गए।", "Documents DISHA ke Inbox mein hain; is email ke saath attach nahi hain."),
 }
 
 # Sentences with a part that changes: (pattern, Hindi, Hinglish); groups are kept as they are.
@@ -98,8 +98,8 @@ PATTERNS: List[Tuple[str, str, str]] = [
      r"दस्तावेज़ (अपलोड फ़ॉर्म पर \1)", r"Documents (upload form par \1)"),
     (r"^Strongly qualified for SBI: (.+)\.$", r"SBI के लिए पूरी तरह योग्य: \1।", r"SBI ke liye poori tarah qualified: \1."),
     # subjects
-    (r"^AutoGMap: DC visit wanted — (.+)$", r"AutoGMap: DC विज़िट चाहिए — \1", r"AutoGMap: DC visit chahiye — \1"),
-    (r"^AutoGMap: (.+) submitted documents · (.+)$", r"AutoGMap: \1 ने दस्तावेज़ भेजे · \2", r"AutoGMap: \1 ne documents bheje · \2"),
+    (r"^DISHA: DC visit wanted — (.+)$", r"DISHA: DC विज़िट चाहिए — \1", r"DISHA: DC visit chahiye — \1"),
+    (r"^DISHA: (.+) submitted documents · (.+)$", r"DISHA: \1 ने दस्तावेज़ भेजे · \2", r"DISHA: \1 ne documents bheje · \2"),
 ]
 TAGS = {"Qualified": ("योग्य", "Qualified"), "ESAF": ("ESAF", "ESAF"),
         "Not in our SBI area": ("हमारे SBI क्षेत्र से बाहर", "Hamare SBI area se bahar")}
@@ -145,4 +145,4 @@ def translate(subject: str, body: str, lang: str) -> Tuple[str, str]:
 
 
 def footer(lang: str) -> Optional[str]:
-    return {"hi": "AutoGMap द्वारा अपने आप भेजा गया", "hinglish": "AutoGMap ne khud bheja"}.get(lang)
+    return {"hi": "DISHA द्वारा अपने आप भेजा गया", "hinglish": "DISHA ne khud bheja"}.get(lang)

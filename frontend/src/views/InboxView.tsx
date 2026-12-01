@@ -348,7 +348,7 @@ const BotSettingsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <div className="rounded border border-slate-800 bg-slate-950 p-3 text-slate-400 leading-relaxed">
               <div className="text-slate-300 font-semibold mb-1">What it does</div>
               <p className="mb-1.5">
-                It answers only people an AutoGMap campaign reached. Everyone else who writes to this
+                It answers only people an DISHA campaign reached. Everyone else who writes to this
                 shared number is shown here but left for a person.
               </p>
               <ol className="list-decimal pl-4 space-y-0.5">
@@ -717,7 +717,7 @@ const Details: React.FC<{
         <h3 className="text-[10px] font-mono-code uppercase tracking-wider text-slate-500 mb-1.5">Onboarding bot</h3>
         {!conv.from_campaign ? (
           <p className="text-slate-500">
-            Not from an AutoGMap campaign, so the bot does not reply. This number is shared with
+            Not from an DISHA campaign, so the bot does not reply. This number is shared with
             other teams; reply here by hand if it is ours to answer.
           </p>
         ) : conv.bot_step ? (
@@ -1072,8 +1072,8 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
           {/* Wrapped onto a second line rather than scrolled: a scroll bar
               under five chips looked out of place. */}
           <div className="flex flex-wrap gap-1">
-            {([['all', 'All'], ['attention', `Needs attention${attentionTotal ? ` (${attentionTotal})` : ''}`], ['autogmap', 'From AutoGMap'], ['unread', 'Unread'], ['bot', 'With bot'], ['docs', 'Documents']] as const)
-              // An inbox without AutoGMap's chats has no campaign, bot or attention filters to offer.
+            {([['all', 'All'], ['attention', `Needs attention${attentionTotal ? ` (${attentionTotal})` : ''}`], ['autogmap', 'From DISHA'], ['unread', 'Unread'], ['bot', 'With bot'], ['docs', 'Documents']] as const)
+              // An inbox without DISHA's chats has no campaign, bot or attention filters to offer.
               .filter(([k]) => scope !== 'not_autogmap' || k === 'all' || k === 'unread').map(([k, label]) => (
               <button key={k} onClick={() => setFilter(k)}
                 className={`text-[11px] px-2 py-1 rounded-full border whitespace-nowrap cursor-pointer ${
@@ -1133,9 +1133,9 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
                             </span>
                           )}
                           {c.from_campaign && (
-                            <span title="Reached by an AutoGMap campaign"
+                            <span title="Reached by an DISHA campaign"
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-amber-800 bg-amber-950/60 text-amber-300 text-[10px] font-semibold whitespace-nowrap">
-                              <span className="material-symbols-outlined text-[12px]">campaign</span>AutoGMap
+                              <span className="material-symbols-outlined text-[12px]">campaign</span>DISHA
                             </span>
                           )}
                           <BotChip step={c.bot_step} label={c.bot_step_label} paused={c.bot_paused} />

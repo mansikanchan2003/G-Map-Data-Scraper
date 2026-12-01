@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from src.models.inbox import AttentionTicket, ChatActivity, FollowUp, WhatsAppConversation, WhatsAppMessage
 from src.services import bot_messages, dispositions as dz, inbox
 
-# The stages of AutoGMap's part, in order; the progress bar is how far along them a lead got.
+# The stages of DISHA's part, in order; the progress bar is how far along them a lead got.
 FUNNEL = ["campaign", "interested", "language", "pin", "education", "investment", "docs_ready", "uploaded",
           "handed_over"]
 FUNNEL_LABELS = {
@@ -309,7 +309,7 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
             add("event", "ticket_solved", t.resolved_at, None, f"Question solved by {by}", t.resolved_at,
                 by=t.resolved_by or "team")
 
-    # The end of AutoGMap's part: documents in, over to Eko Acquisition.
+    # The end of DISHA's part: documents in, over to Eko Acquisition.
     visit = dz.SUBS["int_visit"]
     handed_at = conv.documents_submitted_at or next(
         (a.at for a in activities if a.kind == "disposition" and dz.normalise(a.value) == "int_visit"), None)
@@ -658,7 +658,7 @@ def whats_next(conv: WhatsAppConversation, followups: List[FollowUp], messages: 
                         "when": _iso(f.due_at), "note": item["result"] if item["status"] == "planned" else "Overdue"})
     step = conv.bot_step
     if conv.documents_submitted_at:
-        out.append({"kind": "disposition", "text": f"With {dz.HANDED_TO}: AutoGMap's part is done",
+        out.append({"kind": "disposition", "text": f"With {dz.HANDED_TO}: DISHA's part is done",
                     "owner_label": dz.HANDED_TO, "when": None, "note": dz.SUBS["int_visit"].action})
     elif conv.bot_paused:
         out.append({"kind": "waiting", "text": "A person is handling the chat; the bot waits until it is handed back",

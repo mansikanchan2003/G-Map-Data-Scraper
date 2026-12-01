@@ -79,7 +79,7 @@ class ConversationSummary(BaseModel):
     bot_step_label: Optional[str] = None
     bot_paused: bool = False
     documents: int = 0
-    # Reached by an AutoGMap campaign. Only these does the bot answer; the
+    # Reached by an DISHA campaign. Only these does the bot answer; the
     # number is shared, and everyone else is another team's to handle.
     from_campaign: bool = False
     # A question waiting for a person; see onboarding_bot.flag.
@@ -890,7 +890,7 @@ def set_attention(digits: str, payload: AttentionRequest, db: Session = Depends(
     """
     Mark a conversation as needing attention, or clear it once answered.
 
-    Only people an AutoGMap campaign reached are marked, by the bot or by
+    Only people an DISHA campaign reached are marked, by the bot or by
     hand; the number is shared, and other teams' conversations are theirs.
     Clearing is done only here, by a person: the bot never clears it.
     """
@@ -898,7 +898,7 @@ def set_attention(digits: str, payload: AttentionRequest, db: Session = Depends(
     if payload.needed:
         if not inbox.from_campaign(db, conv.phone):
             raise HTTPException(status_code=409,
-                                detail="Only conversations from an AutoGMap campaign can be marked for attention")
+                                detail="Only conversations from an DISHA campaign can be marked for attention")
         onboarding_bot.flag(conv, payload.reason or f"Marked by {user.email}")
         ticket = tickets.raise_or_update(db, conv, via=user.email)
     else:

@@ -148,12 +148,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <img
             src={`${import.meta.env.BASE_URL}eko-wordmark.svg`}
             alt="Eko"
-            title="AutoGMap Autonomous Engine"
+            title="DISHA: Data Intelligence System for Hyperlocal Acquisition"
             className="h-7 w-auto shrink-0"
           />
           <div className="flex flex-col min-w-0">
             <span className="text-[17px] font-bold tracking-tight text-slate-100 uppercase leading-none truncate">
-              AutoGMap
+              DISHA
             </span>
             <div className="flex items-center gap-1.5 mt-1">
               <span className={`w-1.5 h-1.5 rounded-full ${isBackendConnected ? 'bg-emerald-400 pulse-glow' : 'bg-amber-400'}`} />

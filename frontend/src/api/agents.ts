@@ -1,6 +1,6 @@
 import { getApiBaseUrl } from './index';
 
-/** How AutoGMap's agents are doing (agent_telemetry.py): the blueprint's KPIs and every run's chain. */
+/** How DISHA's agents are doing (agent_telemetry.py): the blueprint's KPIs and every run's chain. */
 
 export interface ContextChunk { source: string; ref: string | null; text: string; tokens: number; score: number | null;
   /** The three tiers of the UI spec: global rules, the project's memory, this session's input. */

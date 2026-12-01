@@ -442,7 +442,7 @@ const GoldenCard: React.FC<{ g: GoldenHistory }> = ({ g }) => {
   const r = g.last;
   if (!r) {
     return (
-      <Card title="Golden test set" icon="workspace_premium" sub="Real cases with the answer AutoGMap must give, run before every deploy">
+      <Card title="Golden test set" icon="workspace_premium" sub="Real cases with the answer DISHA must give, run before every deploy">
         <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-[13px] text-slate-500">
           Not run on this server yet. The deploy runs it: <code className="font-mono-code text-slate-300">python -m src.evals.golden --save</code>
         </div>
@@ -454,7 +454,7 @@ const GoldenCard: React.FC<{ g: GoldenHistory }> = ({ g }) => {
   const runs = [...g.history].reverse().concat([{ ran_at: r.ran_at, total: r.total, passed: r.passed }]).slice(-12);
   return (
     <Card title="Golden test set" icon="workspace_premium"
-      sub={<>Real cases with the answer AutoGMap must give · last run {formatDateTime(r.ran_at)} · {r.seconds} s</>}
+      sub={<>Real cases with the answer DISHA must give · last run {formatDateTime(r.ran_at)} · {r.seconds} s</>}
       right={(
         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold ${all ? 'bg-emerald-950 text-emerald-300' : 'bg-rose-950 text-rose-300'}`}>
           <Icon name={all ? 'verified' : 'gpp_bad'} className="text-[15px]" />{all ? 'Safe to deploy' : `${r.total - r.passed} failing: fix before deploying`}

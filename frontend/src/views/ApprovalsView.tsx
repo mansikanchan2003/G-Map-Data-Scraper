@@ -30,7 +30,7 @@ const TABS: [string, string][] = [
   ['dispositions', 'Dispositions'], ['whatsapp-campaign', 'WhatsApp Campaign'], ['whatsapp-templates', 'Templates'],
   ['whatsapp-studio', 'Template Studio'], ['whatsapp-history', 'Campaign History'], ['whatsapp-insights', 'Campaign Insights'],
 ];
-const SCOPES: [string, string][] = [['', 'All chats'], ['not_autogmap', 'Only chats not from AutoGMap'], ['autogmap', 'Only AutoGMap chats']];
+const SCOPES: [string, string][] = [['', 'All chats'], ['not_autogmap', 'Only chats not from DISHA'], ['autogmap', 'Only DISHA chats']];
 const tabLabel = (key: string) => TABS.find(([k]) => k === key)?.[1] || key;
 
 const ROLE_INFO: [GrantRole, string, string][] = [
@@ -390,7 +390,7 @@ export const ApprovalsView: React.FC = () => {
                           title="Which tabs and chats this account sees"
                           className="mt-1 text-left text-[10.5px] text-sky-400 hover:text-sky-300 cursor-pointer">
                           {u.allowed_tabs?.length ? u.allowed_tabs.map(tabLabel).join(', ') : 'All tabs'}
-                          {u.inbox_scope ? ` · Inbox: ${u.inbox_scope === 'not_autogmap' ? 'not AutoGMap' : 'AutoGMap only'}` : ''}
+                          {u.inbox_scope ? ` · Inbox: ${u.inbox_scope === 'not_autogmap' ? 'not DISHA' : 'DISHA only'}` : ''}
                           {' · '}<span className="underline">Edit access</span>
                         </button>
                       )}

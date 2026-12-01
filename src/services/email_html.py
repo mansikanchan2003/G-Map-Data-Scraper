@@ -1,5 +1,5 @@
 """
-Every AutoGMap email, with a designed look (20 Nov 2026): an Eko banner with an icon, a highlight
+Every DISHA email, with a designed look (20 Nov 2026): an Eko banner with an icon, a highlight
 box for what matters most, cards with a coloured edge, icons beside each detail, coloured status
 chips and buttons; all read from the plain-text body each email already writes.
 
@@ -60,7 +60,7 @@ def _tag(subject: str) -> Optional[Tuple[str, str, str]]:
 
 
 def _title(subject: str) -> str:
-    t = re.sub(r"^AutoGMap:\s*", "", subject).strip()
+    t = re.sub(r"^DISHA:\s*", "", subject).strip()
     return t.rsplit("·", 1)[0].strip() if "·" in t else t
 
 
@@ -188,13 +188,13 @@ def render(subject: str, body: str, footer: Optional[str] = None, lang: str = "e
         f'font-size:14.5px;font-weight:800;text-decoration:none;">{html.escape(T(label))} &rarr;</a>'
         for k, (label, url) in enumerate(buttons))
     lead_html = "".join(f'<p style="margin:0 0 6px;font-size:16px;line-height:1.55;color:{NAVY};">{_esc(T(p))}</p>' for p in lead)
-    foot = html.escape(footer or "Sent automatically by AutoGMap")
+    foot = html.escape(footer or "Sent automatically by DISHA")
     return f"""<!doctype html><html><body style="margin:0;padding:0;background:#e8f0f3;">
 <div style="max-width:640px;margin:0 auto;padding:24px 14px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">
   <div style="background:linear-gradient(125deg,{NAVY} 0%,{TEAL} 55%,#1d6b80 100%);background-color:{TEAL};border-radius:18px 18px 0 0;padding:22px 24px 24px;color:#ffffff;">
     <table role="presentation" style="border-collapse:collapse;width:100%;"><tr>
       <td style="vertical-align:middle;"><span style="font-size:22px;font-weight:900;color:{GOLD};letter-spacing:-.02em;">eko</span>
-        <span style="font-size:11.5px;font-weight:800;letter-spacing:.18em;color:#cfe3ea;margin-left:6px;">AUTOGMAP</span></td>
+        <span style="font-size:11.5px;font-weight:800;letter-spacing:.18em;color:#cfe3ea;margin-left:6px;">DISHA</span></td>
       <td style="text-align:right;vertical-align:middle;"><span style="display:inline-block;width:46px;height:46px;line-height:46px;text-align:center;border-radius:14px;background:rgba(255,255,255,.14);font-size:24px;">{_title_icon(subject)}</span></td>
     </tr></table>
     <div style="font-size:23px;font-weight:800;line-height:1.3;margin-top:12px;">{html.escape(_title(T(subject)))}</div>

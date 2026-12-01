@@ -9,7 +9,7 @@ import { NumberUsagePanel } from '../components/NumberUsagePanel';
 export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = ({ can }) => {
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
   const [loading, setLoading] = useState(true);
-  // The shared number's use and spend, AutoGMap's and the other apps', in a pop-up.
+  // The shared number's use and spend, DISHA's and the other apps', in a pop-up.
   const [spendOpen, setSpendOpen] = useState(false);
   useEffect(() => {
     if (!spendOpen) return;

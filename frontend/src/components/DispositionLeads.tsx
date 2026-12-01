@@ -86,7 +86,7 @@ const LeadCard: React.FC<{ l: DispositionLead }> = ({ l }) => {
               <div className="text-[11px] text-slate-400 mt-0.5">{l.next.owner}{l.next.when ? ` · ${formatDateTime(l.next.when)}` : ''}</div>
             </>
           ) : (
-            <div className="text-[12.5px] text-slate-300">{l.documents_submitted ? 'With Eko Acquisition: AutoGMap\'s part is done' : 'Nothing planned'}</div>
+            <div className="text-[12.5px] text-slate-300">{l.documents_submitted ? 'With Eko Acquisition: DISHA\'s part is done' : 'Nothing planned'}</div>
           )}
         </div>
         <a href={chat(l.phone)} className="text-[11.5px] font-semibold text-sky-300 hover:underline whitespace-nowrap self-center">Chat kholein</a>

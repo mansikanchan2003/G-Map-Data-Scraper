@@ -5,11 +5,11 @@ agent can reason with, and the lead goal the agent sets itself from them.
 The numbers come from data/business_context.json, which
 scripts/export_business_context.py writes on the host from Tara (Sumit's CSP
 growth platform) and the onboarding pipeline sheets: totals only, no CSP's
-personal details. Without that file the agent still works, from AutoGMap's
+personal details. Without that file the agent still works, from DISHA's
 own results alone.
 
 THE PROCESS, as the agent is told it:
- 1. AutoGMap messages businesses; some tap Interested and qualify (area,
+ 1. DISHA messages businesses; some tap Interested and qualify (area,
     12th pass, can invest ₹3–5 lakh) and submit documents. That is a LEAD.
  2. The onboarding team takes the lead through CAT-1 and CAT-2: documents,
     then digital and hard-copy approval by the SBI branch, RBO and LHO, and
@@ -22,7 +22,7 @@ THE PROCESS, as the agent is told it:
     activity moves it most in any one month.
 
 THE GOAL: each month the agent works out how many new CSPs usually go live,
-aims to add half as many again through AutoGMap leads, and turns that into
+aims to add half as many again through DISHA leads, and turns that into
 leads with the share of decided applicants who go live. It says why, and
 what the extra CSPs should earn, so the goal can be checked against reality.
 
@@ -40,9 +40,9 @@ from datetime import date, timedelta
 from typing import Dict, List, Optional
 
 CONTEXT_FILE = os.environ.get("BUSINESS_CONTEXT_FILE", os.path.join("data", "business_context.json"))
-# AutoGMap aims to add this share to the CSPs going live each month.
+# DISHA aims to add this share to the CSPs going live each month.
 GROWTH_SHARE = 0.5
-# Without business data, a modest goal from AutoGMap's own results.
+# Without business data, a modest goal from DISHA's own results.
 FALLBACK_LEADS = 3
 REVENUE_GOAL_KEY = "revenue_goal"
 
@@ -318,7 +318,7 @@ def agent_goal(summary: Optional[dict], our_states: List[str], today: date,
               "label": f"{MONTH_NAMES[today.month - 1]} {today.year}"}
     if not summary:
         return {**period, "leads": FALLBACK_LEADS, "set_by": "agent", "basis": "own results only",
-                "reasoning": ["No business data from Tara yet, so a modest goal from AutoGMap's own results."]}
+                "reasoning": ["No business data from Tara yet, so a modest goal from DISHA's own results."]}
 
     recent = [r for r in summary["months"] if r["month"] < today.strftime("%Y-%m") and r["new_csps"] is not None][-3:]
     baseline = sum(r["new_csps"] for r in recent) / len(recent) if recent else 0
@@ -338,7 +338,7 @@ def agent_goal(summary: Optional[dict], our_states: List[str], today: date,
     lately = ", ".join(f"{r['label']}: {r['new_csps']}" for r in recent)
     reasoning = [
         f"About {baseline:.1f} new CSPs went live a month lately ({lately}).",
-        f"AutoGMap aims to add half as many again: {extra} more CSP{'s' if extra != 1 else ''} live a month.",
+        f"DISHA aims to add half as many again: {extra} more CSP{'s' if extra != 1 else ''} live a month.",
         f"{round(rate * 100)}% of decided applicants go live (the rest are rejected, mostly on hard copies "
         f"at the branch or LHO), so {extra} more need {leads} leads with correct documents.",
     ]

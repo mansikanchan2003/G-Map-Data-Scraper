@@ -141,7 +141,7 @@ def bot_disposition(conv: WhatsAppConversation, reach: Optional[str] = None) -> 
 
 def _step_disposition(conv: WhatsAppConversation) -> str:
     if conv.documents_submitted_at:
-        # Documents in: AutoGMap's part is done and Eko Acquisition takes over.
+        # Documents in: DISHA's part is done and Eko Acquisition takes over.
         return "int_visit"
     if conv.bot_step in _FROM_STEP:
         return _FROM_STEP[conv.bot_step]
@@ -389,7 +389,7 @@ def leads(db: Session, key: str) -> dict:
         # The next action item: one already planned, else the call the call plan proposes, else the sheet's action.
         nxt = None
         if c.documents_submitted_at or d["key"] == "int_visit":
-            nxt = {"text": f"With {dz.HANDED_TO}: AutoGMap's part is done", "when": None, "owner": dz.HANDED_TO}
+            nxt = {"text": f"With {dz.HANDED_TO}: DISHA's part is done", "when": None, "owner": dz.HANDED_TO}
         elif pending.get(c.phone):
             f = pending[c.phone][0]
             it = lead_journey._item(f, now)

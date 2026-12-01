@@ -78,7 +78,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-mono-code text-slate-400 shrink-0">
-          <span className="text-sky-400 font-semibold uppercase">AutoGMap</span>
+          <span className="text-sky-400 font-semibold uppercase">DISHA</span>
           <span>/</span>
           <span className="text-slate-200 font-medium">{section}</span>
           <span>/</span>

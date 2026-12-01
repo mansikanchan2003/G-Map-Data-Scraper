@@ -1,11 +1,13 @@
-# AutoGMap Acquisition Platform
+# DISHA: Data Intelligence System for Hyperlocal Acquisition
+
+*Formerly AutoGMap. The repository keeps its name, `autogmap-acquisition-platform`.*
 
 **Finds local businesses on Google Maps, reaches them through WhatsApp campaigns, and
 onboards interested owners as banking agents (CSPs).** A multilingual bot handles the
 conversation, then the app collects documents, runs follow-ups and calls, and tracks
 every lead from discovery to hand-over.
 
-AutoGMap is built for agent-network businesses such as banks, business correspondents
+DISHA is built for agent-network businesses such as banks, business correspondents
 and fintechs. They grow by finding people in the right places who can run a banking
 outlet, and by turning them into active agents.
 

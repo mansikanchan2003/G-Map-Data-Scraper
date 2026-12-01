@@ -18,7 +18,7 @@ const ICONS: Record<HealthPart['role'], string> = { api: 'language', worker: 'no
 const HEADLINE: Record<HealthStatus, string> = {
   ok: 'Everything is running',
   warning: 'Running, but something needs a look',
-  stopped: 'A part of AutoGMap has stopped',
+  stopped: 'A part of DISHA has stopped',
 };
 
 const ago = (s: number | null) =>
@@ -127,7 +127,7 @@ export const SystemHealthPanel: React.FC = () => {
   if (!data) {
     return (
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-400 animate-pulse">
-        {error || 'Checking AutoGMap’s health…'}
+        {error || 'Checking DISHA’s health…'}
       </section>
     );
   }

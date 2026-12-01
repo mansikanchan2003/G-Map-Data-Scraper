@@ -34,7 +34,7 @@ LABELS = {
     "api": "Website",
     "worker": "Worker",
     "scraper": "Scraper",
-    "all": "AutoGMap",
+    "all": "DISHA",
 }
 JOBS = {
     "api": "The website, WhatsApp webhook, bot and Inbox",

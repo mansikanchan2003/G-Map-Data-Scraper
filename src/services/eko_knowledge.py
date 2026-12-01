@@ -930,8 +930,8 @@ WEBSITE = "https://kiosk.eko.in/"
 
 def website_link(campaign: Optional[str] = None) -> str:
     from urllib.parse import quote
-    return (f"{WEBSITE}?utm_source=AutoGMap&utm_medium=whatsapp"
-            f"&utm_campaign={quote(campaign or 'AutoGMap', safe='')}")
+    return (f"{WEBSITE}?utm_source=DISHA&utm_medium=whatsapp"
+            f"&utm_campaign={quote(campaign or 'DISHA', safe='')}")
 # The wording the team chose (Gujarati, 2026-10-22), in each language the answer is written in.
 _SEE_FOR_YOURSELF = {
     "hinglish": "Hamari vishwasniyata jaanchne ke liye aap hamari website dekh sakte hain:",

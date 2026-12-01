@@ -4,7 +4,7 @@ import { formatDateTime } from '../utils/datetime';
 
 /**
  * The search bar at the top of the Plan tab: anyone signed in asks Kiosk KAI
- * about AutoGMap, the application form or TARA's CSPs and revenue, in plain
+ * about DISHA, the application form or TARA's CSPs and revenue, in plain
  * words, and reads the answer here with the tools it came from.
  *
  * An answer takes up to a few minutes, so the question is started and then
@@ -17,20 +17,20 @@ const Icon: React.FC<{ name: string; className?: string; style?: React.CSSProper
 const SUGGESTIONS: { icon: string; text: string }[] = [
   { icon: 'currency_rupee', text: "How is this month's revenue in TARA against the ₹1 Cr goal?" },
   { icon: 'troubleshoot', text: 'Where is our agent losing people on the way to a lead?' },
-  { icon: 'description', text: "What happened to AutoGMap's applications in the Kiosk form?" },
+  { icon: 'description', text: "What happened to DISHA's applications in the Kiosk form?" },
   { icon: 'map', text: 'Which districts need a campaign, and do we have businesses left there?' },
 ];
 
 // While it works: what Kiosk KAI can look at, not a claim of what it is doing.
 const HINTS = [
-  'Reading AutoGMap’s campaigns and funnel…',
+  'Reading DISHA’s campaigns and funnel…',
   'Looking at the Kiosk Application Form…',
   'Checking TARA’s CSPs and revenue…',
   'Putting the answer together…',
 ];
 
 const SYSTEMS: Record<string, { label: string; cls: string }> = {
-  autogmap: { label: 'AutoGMap', cls: 'bg-emerald-950 text-emerald-300 border-emerald-800' },
+  autogmap: { label: 'DISHA', cls: 'bg-emerald-950 text-emerald-300 border-emerald-800' },
   ekokiosk: { label: 'Kiosk form', cls: 'bg-amber-950 text-amber-300 border-amber-800' },
   tara: { label: 'TARA', cls: 'bg-purple-950 text-purple-300 border-purple-800' },
   core: { label: 'Kiosk KAI', cls: 'bg-slate-800 text-slate-300 border-slate-700' },
@@ -238,7 +238,7 @@ export const AskKai: React.FC = () => {
               <div className="text-[11px] uppercase tracking-[0.14em] font-semibold flex items-center gap-1.5" style={{ color: '#f9ab10' }}>
                 <Icon name="auto_awesome" className="text-[15px]" />Ask Kiosk KAI
               </div>
-              <h2 className="text-xl font-semibold mt-1">Ask anything about AutoGMap, the form or TARA</h2>
+              <h2 className="text-xl font-semibold mt-1">Ask anything about DISHA, the form or TARA</h2>
               <p className="text-sm text-white/70 mt-0.5 max-w-2xl">
                 Revenue and CSPs from TARA, applications from the Kiosk form, and how our campaigns and agent are doing.
                 Every figure comes with its source and date.

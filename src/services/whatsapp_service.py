@@ -148,7 +148,7 @@ def tracking_link_for(token: str, target: str = None) -> str:
     """
     base = (os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
     target = target or os.environ.get(
-        "CAMPAIGN_LINK_TARGET_URL", "https://kiosk.eko.in/signup?utm_source=AutoGMap"
+        "CAMPAIGN_LINK_TARGET_URL", "https://kiosk.eko.in/signup?utm_source=DISHA"
     )
     if not base or not token:
         return target

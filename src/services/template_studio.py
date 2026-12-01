@@ -965,7 +965,7 @@ def _apply_url() -> str:
     base = (os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
     if base:
         return f"{base}/r/{{{{1}}}}"
-    return os.environ.get("CAMPAIGN_LINK_TARGET_URL", "https://kiosk.eko.in/signup?utm_source=AutoGMap")
+    return os.environ.get("CAMPAIGN_LINK_TARGET_URL", "https://kiosk.eko.in/signup?utm_source=DISHA")
 
 
 def _render_into(tmpl: WhatsAppTemplate, poster: dict, photo: bytes, photo_mime: str,

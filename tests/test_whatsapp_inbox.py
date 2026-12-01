@@ -2529,7 +2529,7 @@ def test_a_trust_concern_is_answered_with_the_website_and_goes_to_a_person_to_ca
     body = StubMeta.sent[-1][2]
     assert "Eko Bharat Ventures" in body
     assert ("અમારી વિશ્વસનીયતા ચકાસવા માટે તમે અમારી વેબસાઇટની મુલાકાત લઈ શકો છો: "
-            "https://kiosk.eko.in/?utm_source=AutoGMap&utm_medium=whatsapp&utm_campaign=Delhi%20CSP") in body
+            "https://kiosk.eko.in/?utm_source=DISHA&utm_medium=whatsapp&utm_campaign=Delhi%20CSP") in body
     assert "તમે +91 7291988625 પર અમારો સીધો સંપર્ક પણ કરી શકો છો (કૉલ/WhatsApp)." in body
     c = conv(db)
     # Recorded as "Trust concern" (Interested). The team is not told yet: the ticket and the
@@ -4854,7 +4854,7 @@ def test_each_person_gets_the_email_in_their_language_with_the_design(monkeypatc
     assert "wants our District Coordinator" in text(by["mansi@eko.co.in"])
     assert "District Coordinator उनसे मिलने" in text(by["dc.lead@eko.co.in"]) and "नाम" in html(by["dc.lead@eko.co.in"])
     assert "chahte hain" in text(by["team.member@eko.co.in"]) and "Naam" in html(by["team.member@eko.co.in"])
-    assert "Saturday, 11 AM" in html(by["dc.lead@eko.co.in"]) and "AUTOGMAP" in html(by["dc.lead@eko.co.in"])
+    assert "Saturday, 11 AM" in html(by["dc.lead@eko.co.in"]) and "DISHA" in html(by["dc.lead@eko.co.in"])
 
 
 # --- After the 24-hour window, only the interested hear from us (20 Nov 2026) ------------
