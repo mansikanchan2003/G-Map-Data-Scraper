@@ -155,6 +155,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-[17px] font-bold tracking-tight text-slate-100 uppercase leading-none truncate">
               DISHA
             </span>
+            <span className="text-[9.5px] leading-tight text-slate-400 mt-0.5">
+              Data Intelligence System for Hyperlocal Acquisition
+            </span>
             <div className="flex items-center gap-1.5 mt-1">
               <span className={`w-1.5 h-1.5 rounded-full ${isBackendConnected ? 'bg-emerald-400 pulse-glow' : 'bg-amber-400'}`} />
               <span className="text-[10px] font-mono-code text-emerald-400 tracking-widest leading-none font-bold uppercase">
