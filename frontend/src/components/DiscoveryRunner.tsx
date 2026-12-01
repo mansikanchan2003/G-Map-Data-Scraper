@@ -17,6 +17,9 @@ const HIRING: { key: HiringFor; label: string; note: string; icon: string; on: s
     on: 'bg-purple-950/60 border-purple-500 text-purple-300 ring-1 ring-purple-500/40', dot: 'bg-purple-500' },
   { key: 'STATE_HEAD', label: 'State Head', note: 'One person to lead a state', icon: 'workspace_premium',
     on: 'bg-amber-950/60 border-amber-500 text-amber-300 ring-1 ring-amber-500/40', dot: 'bg-amber-500' },
+  // Anything else, named by a label of the team's own (1 Dec 2026).
+  { key: 'OTHER', label: 'Other', note: 'Anything else, with your own label', icon: 'label',
+    on: 'bg-rose-950/60 border-rose-500 text-rose-300 ring-1 ring-rose-500/40', dot: 'bg-rose-500' },
 ];
 
 interface Props {
@@ -55,6 +58,7 @@ const Count: React.FC<{ n: number; what: 'place' | 'category' }> = ({ n, what })
 export const DiscoveryRunner: React.FC<Props> = ({ isOpen, onClose, onStarted }) => {
   const [mode, setMode] = useState<Mode>('queued');
   const [hiringFor, setHiringFor] = useState<HiringFor>('CSP');
+  const [label, setLabel] = useState('');
   const [targets, setTargets] = useState<DiscoveryTargets | null>(null);
   const [state, setState] = useState('');
   const [locations, setLocations] = useState<string[]>([]);
@@ -122,10 +126,15 @@ export const DiscoveryRunner: React.FC<Props> = ({ isOpen, onClose, onStarted })
           batch_size: batchSize,
           delay_between_jobs_seconds: delay,
           hiring_for: hiringFor,
+          label: label.trim() || undefined,
         });
         setResult(res.message || `Started ${res.jobs_queued} job(s).`);
         if (res.status === 'started') onStarted();
       } else {
+        if (hiringFor === 'OTHER' && !label.trim()) {
+          setResult('Give the search a label: it says what "Other" is for.');
+          return;
+        }
         const places = parsePlaces(customPlaces).map(place => ({ place }));
         const cats = unique(parseList(customCategories));
         if (!places.length || !cats.length) {
@@ -144,6 +153,7 @@ export const DiscoveryRunner: React.FC<Props> = ({ isOpen, onClose, onStarted })
           delay_between_jobs_seconds: delay,
           run_now: true,
           hiring_for: hiringFor,
+          label: label.trim() || undefined,
         });
         const failed = (res.errors || []).map((e: any) => `${e.place}: ${e.error}`).join(' · ');
         setResult(
@@ -190,7 +200,7 @@ export const DiscoveryRunner: React.FC<Props> = ({ isOpen, onClose, onStarted })
         {/* Who the search hires for */}
         <div className="px-6 pt-5">
           <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-2">Hiring for</div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {HIRING.map(h => {
               const on = hiringFor === h.key;
               return (
@@ -208,6 +218,17 @@ export const DiscoveryRunner: React.FC<Props> = ({ isOpen, onClose, onStarted })
                 </button>
               );
             })}
+          </div>
+          {/* The search's own label, put on every business it finds (1 Dec 2026). */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-[12px] text-slate-300">
+              <span className="material-symbols-outlined text-[17px] text-rose-300">label</span>
+              Label{hiringFor === 'OTHER' ? <span className="text-rose-300">(needed)</span> : <span className="text-slate-500">(optional)</span>}
+            </label>
+            <input value={label} onChange={e => setLabel(e.target.value.replace(/\|/g, ' ').slice(0, 60))}
+              placeholder={hiringFor === 'OTHER' ? 'e.g. Insurance partners, Diwali drive' : 'e.g. Jaipur pilot'}
+              className="h-8 flex-1 min-w-[200px] max-w-sm px-3 rounded border border-slate-700 bg-slate-950 text-sm text-slate-100 outline-none focus:border-rose-500" />
+            <span className="text-[11px] text-slate-500">Shown on every business it finds, in Business Data and its downloads.</span>
           </div>
           {hiringFor !== 'CSP' && (
             <p className="mt-2 text-[11px] text-slate-400">

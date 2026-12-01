@@ -50,7 +50,7 @@ class AudienceFilters(BaseModel):
     categories: List[str] = Field(default_factory=list)
     # Who to message (17 Nov 2026): CSP, CSP_NEAR_DC, DC or STATE_HEAD. Only businesses
     # carrying that label are used; "CSP" leaves out the CSPs near DCs.
-    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD)$")
+    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD|OTHER)$")
     # One of each, as the picker sent before it took several. Still read, so
     # a page loaded before the change keeps working.
     state: Optional[str] = ALL

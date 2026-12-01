@@ -37,8 +37,10 @@ class BatchRequest(BaseModel):
     # An exact list of jobs, which is how the autopilot runs the batch it
     # planned. Combined with the other filters like any of them.
     job_ids: Optional[List[str]] = None
-    # Whose jobs: CSP (the default, and all the autopilot ever runs), DC or STATE_HEAD.
-    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD)$")
+    # Whose jobs: CSP (the default, and all the autopilot ever runs), DC, STATE_HEAD or OTHER.
+    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD|OTHER)$")
+    # Only the jobs with this label (1 Dec 2026); left out, a batch takes the unlabelled ones.
+    label: Optional[str] = Field(None, max_length=60)
     # Up to this many extra seconds, chosen at random, after each job. A fixed
     # gap between searches is a machine's rhythm; a varying one is not.
     delay_jitter_seconds: float = Field(0.0, ge=0.0, le=120.0)
@@ -81,8 +83,11 @@ class CustomRunRequest(BaseModel):
     batch_size: int = Field(25, ge=1, le=500)
     delay_between_jobs_seconds: float = Field(5.0, ge=0.0, le=60.0)
     run_now: bool = True
-    # Who the search hires for: CSP, DC (District Coordinator) or STATE_HEAD (13 Nov 2026).
-    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD)$")
+    # Who the search hires for: CSP, DC (District Coordinator), STATE_HEAD (13 Nov 2026), or
+    # OTHER (1 Dec 2026), which needs a label.
+    hiring_for: str = Field("CSP", pattern="^(CSP|CSP_NEAR_DC|DC|STATE_HEAD|OTHER)$")
+    # The team's own label, put on every business these searches find (1 Dec 2026).
+    label: Optional[str] = Field(None, max_length=60)
 
 
 @router.post("/custom-run")
@@ -103,6 +108,10 @@ def custom_discovery_run(
 
     if not payload.places or not payload.categories:
         raise HTTPException(status_code=400, detail="At least one place and one category are required.")
+    from src.models.business import clean_label
+    label = clean_label(payload.label)
+    if payload.hiring_for == "OTHER" and not label:
+        raise HTTPException(status_code=400, detail="Give the search a label: it says what \"Other\" is for.")
 
     categories, locations, errors = [], [], []
 
@@ -134,7 +143,7 @@ def custom_discovery_run(
         )
 
     db.commit()
-    generated = generate_jobs_for(db, locations, categories, payload.hiring_for)
+    generated = generate_jobs_for(db, locations, categories, payload.hiring_for, label or None)
 
     response = {
         "status": "ready",
@@ -146,6 +155,7 @@ def custom_discovery_run(
         ],
         "categories": [c.category_name for c in categories],
         "hiring_for": payload.hiring_for,
+        "label": label or None,
         "errors": errors,
         **generated,
     }
@@ -156,6 +166,7 @@ def custom_discovery_run(
             delay_between_jobs_seconds=payload.delay_between_jobs_seconds,
             trigger_source="custom_run",
             hiring_for=payload.hiring_for,
+            label=label or None,
             anchor_names=[l.anchor_name for l in locations],
             categories=[c.category_name for c in categories],
         )
@@ -252,6 +263,10 @@ def apply_target_filters(query, payload: "BatchRequest"):
     # Only the hiring type asked for: a plain batch (the queue, n8n) never runs
     # a DC or State Head search, which are run by hand.
     query = query.filter(Job.hiring_for == (getattr(payload, "hiring_for", None) or "CSP"))
+    # A label picks its own jobs; without one, a batch leaves labelled jobs to their own runs.
+    from src.models.business import clean_label
+    label = clean_label(getattr(payload, "label", None))
+    query = query.filter(func.lower(Job.label) == label.lower()) if label else query.filter(Job.label.is_(None))
 
     states = clean(payload.states)
     pincodes = clean(payload.pincodes)

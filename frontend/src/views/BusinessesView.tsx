@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { BusinessItem, PaginatedResponse, ApiError } from '../types/api';
-import { fetchBusinesses, fetchBusinessStates, fetchBusinessTypes, triggerCsvStream, triggerExcelStream,
+import { fetchBusinesses, fetchBusinessStates, fetchBusinessTypes, fetchBusinessLabels, triggerCsvStream, triggerExcelStream,
          fetchLiveSheet, syncLiveSheet, type LiveSheetInfo, type HiringFor } from '../api';
 
 /** The label each business carries for who it was found for (13 Nov 2026). */
@@ -13,6 +13,8 @@ const TYPE_STYLE: Record<HiringFor, { label: string; short: string; chip: string
         chip: 'bg-purple-950/60 border-purple-800 text-purple-300', on: 'bg-purple-600 border-purple-500 text-white' },
   STATE_HEAD: { label: 'State Head', short: 'State Head', icon: 'workspace_premium',
                 chip: 'bg-amber-950/60 border-amber-800 text-amber-300', on: 'bg-amber-500 border-amber-400 text-white' },
+  OTHER: { label: 'Other', short: 'Other', icon: 'label',
+           chip: 'bg-rose-950/60 border-rose-800 text-rose-300', on: 'bg-rose-600 border-rose-500 text-white' },
 };
 import { DownloadMenu } from '../components/DownloadMenu';
 import { AudienceSelector } from '../components/AudienceSelector';
@@ -46,11 +48,15 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
   const [states, setStates] = useState<{ state: string; count: number }[]>([]);
   useEffect(() => { fetchBusinessStates().then(setStates).catch(() => setStates([])); }, []);
   const [jumpPage, setJumpPage] = useState<string>('');
+  // A search's own label (1 Dec 2026): '' shows every business.
+  const [label, setLabel] = useState('');
+  const [labels, setLabels] = useState<{ label: string; count: number }[]>([]);
+  useEffect(() => { fetchBusinessLabels().then(setLabels).catch(() => setLabels([])); }, []);
 
   // Each keystroke starts a load; only the latest one may fill the table, so
   // a slower answer for "Kio" cannot overwrite the one for "Kiosk".
   const latest = React.useRef(0);
-  const loadData = async (targetPage = page, searchTerm = search, st = selectedState, hf = hiringFor) => {
+  const loadData = async (targetPage = page, searchTerm = search, st = selectedState, hf = hiringFor, lb = label) => {
     const ticket = ++latest.current;
     setLoading(true);
     setError(null);
@@ -61,6 +67,7 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
         search: searchTerm.trim() || undefined,
         state: st !== 'All' ? st : undefined,
         hiring_for: hf || undefined,
+        label: lb || undefined,
       });
       if (ticket !== latest.current) return;
       setBusinesses(res.items);
@@ -76,21 +83,22 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
 
   // Waits for a pause in typing before searching.
   useEffect(() => {
-    const t = setTimeout(() => loadData(1, search, selectedState, hiringFor), 300);
+    const t = setTimeout(() => loadData(1, search, selectedState, hiringFor, label), 300);
     return () => clearTimeout(t);
-  }, [search, selectedState, hiringFor]);
+  }, [search, selectedState, hiringFor, label]);
 
   // A download holds exactly what the filters show.
   const exportFilters = {
     hiring_for: hiringFor || undefined,
     state: selectedState !== 'All' ? selectedState : undefined,
     search: search.trim() || undefined,
+    label: label || undefined,
   };
 
   const handlePageChange = (newPage: number) => {
     if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
       setPage(newPage);
-      loadData(newPage, search, selectedState, hiringFor);
+      loadData(newPage, search, selectedState, hiringFor, label);
     }
   };
 
@@ -236,6 +244,18 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
             })}
           </div>
 
+          {/* Label: what a search named its finds (1 Dec 2026) */}
+          {labels.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Label</span>
+              <select value={label} onChange={e => setLabel(e.target.value)}
+                className="h-8 px-2 rounded-full border border-rose-800/70 bg-slate-950 text-xs text-slate-200 cursor-pointer">
+                <option value="">All labels</option>
+                {labels.map(l => <option key={l.label} value={l.label}>{l.label} ({l.count.toLocaleString('en-IN')})</option>)}
+              </select>
+            </div>
+          )}
+
           <div className="flex items-center gap-2 self-end lg:self-auto px-2.5 py-1 bg-slate-950 border border-slate-800 rounded text-xs font-mono-code text-slate-400">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
             <span>
@@ -353,6 +373,12 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
                         <span key={k} title={`Found for ${TYPE_STYLE[k].label}`}
                           className={`shrink-0 rounded px-1.5 py-px text-[9px] font-bold uppercase tracking-wide border ${TYPE_STYLE[k].chip}`}>
                           {TYPE_STYLE[k].short}
+                        </span>
+                      ))}
+                      {(biz.labels || []).map(l => (
+                        <span key={l} title={`Label: ${l}`}
+                          className="shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-px text-[9px] font-semibold border bg-rose-950/40 border-rose-800/70 text-rose-300 max-w-[140px] truncate">
+                          <span className="material-symbols-outlined text-[11px]">label</span>{l}
                         </span>
                       ))}
                       {biz.verified && (

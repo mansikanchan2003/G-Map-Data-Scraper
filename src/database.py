@@ -53,6 +53,16 @@ def _migrate_db(eng) -> None:
                 conn.execute(text("ALTER TABLE businesses ADD COLUMN email_enriched_at DATETIME"))
             if "tehsil" not in columns:
                 conn.execute(text("ALTER TABLE businesses ADD COLUMN tehsil VARCHAR(100)"))
+            if "for_other" not in columns:
+                conn.execute(text("ALTER TABLE businesses ADD COLUMN for_other BOOLEAN NOT NULL DEFAULT 0"))
+            if "labels" not in columns:
+                conn.execute(text("ALTER TABLE businesses ADD COLUMN labels VARCHAR(500)"))
+            conn.commit()
+    if "jobs" in inspector.get_table_names():
+        columns = [c["name"] for c in inspector.get_columns("jobs")]
+        with eng.connect() as conn:
+            if "label" not in columns:
+                conn.execute(text("ALTER TABLE jobs ADD COLUMN label VARCHAR(60)"))
             conn.commit()
 
     if "run_log" in inspector.get_table_names():

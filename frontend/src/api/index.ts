@@ -219,6 +219,7 @@ export interface BusinessFilterParams {
   pincode?: string;
   is_valid?: boolean;
   hiring_for?: HiringFor;
+  label?: string;
 }
 
 export async function fetchBusinesses(params: BusinessFilterParams = {}): Promise<PaginatedResponse<BusinessItem>> {
@@ -236,6 +237,7 @@ export async function fetchBusinesses(params: BusinessFilterParams = {}): Promis
   if (params.pincode?.trim()) query.set('pincode', params.pincode.trim());
   if (params.is_valid !== undefined) query.set('is_valid', String(params.is_valid));
   if (params.hiring_for) query.set('hiring_for', params.hiring_for);
+  if (params.label) query.set('label', params.label);
 
   return request<PaginatedResponse<BusinessItem>>(`/api/v1/businesses?${query.toString()}`);
 }
@@ -249,10 +251,11 @@ export const fetchBusinessStates = () =>
  * Zero browser memory allocation or client-side CSV parsing.
  */
 /** The Business Data tab's filters, so a download holds exactly what they show. */
-export interface ExportFilters { hiring_for?: HiringFor; state?: string; search?: string }
+export interface ExportFilters { hiring_for?: HiringFor; state?: string; search?: string; label?: string }
 const exportQuery = (f: ExportFilters = {}) => {
   const p = new URLSearchParams();
   if (f.hiring_for) p.set('hiring_for', f.hiring_for);
+  if (f.label) p.set('label', f.label);
   if (f.state) p.set('state', f.state);
   if (f.search?.trim()) p.set('search', f.search.trim());
   const s = p.toString();
@@ -506,8 +509,8 @@ export interface DiscoveryTargets {
 
 /** Who a search hires for (13 Nov 2026): CSPs (the autopilot's), District Coordinators or State Heads. */
 /** CSP_NEAR_DC (17 Nov 2026): CSP prospects at the SBI-allocated CSP centres in the DCs' districts. */
-export type HiringFor = 'CSP' | 'CSP_NEAR_DC' | 'DC' | 'STATE_HEAD';
-export const HIRING_LABEL: Record<HiringFor, string> = { CSP: 'CSP', CSP_NEAR_DC: 'CSPs near DCs', DC: 'District Coordinator', STATE_HEAD: 'State Head' };
+export type HiringFor = 'CSP' | 'CSP_NEAR_DC' | 'DC' | 'STATE_HEAD' | 'OTHER';
+export const HIRING_LABEL: Record<HiringFor, string> = { CSP: 'CSP', CSP_NEAR_DC: 'CSPs near DCs', DC: 'District Coordinator', STATE_HEAD: 'State Head', OTHER: 'Other' };
 
 export const fetchDiscoveryTargets = async (state?: string, hiringFor: HiringFor = 'CSP'): Promise<DiscoveryTargets> => {
   const p = new URLSearchParams({ hiring_for: hiringFor });
@@ -524,6 +527,7 @@ export const runTargetedDiscovery = async (body: {
   batch_size: number;
   delay_between_jobs_seconds: number;
   hiring_for?: HiringFor;
+  label?: string;
 }): Promise<any> => {
   return request('/api/v1/discovery/batch', {
     method: 'POST',
@@ -539,6 +543,7 @@ export const runCustomDiscovery = async (body: {
   delay_between_jobs_seconds: number;
   run_now: boolean;
   hiring_for?: HiringFor;
+  label?: string;
 }): Promise<any> => {
   return request('/api/v1/discovery/custom-run', {
     method: 'POST',
@@ -879,3 +884,6 @@ export async function createUser(input: CreateUserInput): Promise<AuthUser> {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
 }
+
+/** The labels searches put on businesses (1 Dec 2026), with how many carry each. */
+export const fetchBusinessLabels = () => request<{ label: string; count: number }[]>('/api/v1/businesses/labels');

@@ -23,6 +23,8 @@ const WHO: { key: AudienceType; label: string; note: string; icon: string; on: s
     on: 'border-purple-500 bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/40' },
   { key: 'STATE_HEAD', label: 'State Heads', note: 'State Head searches', icon: 'workspace_premium',
     on: 'border-amber-500 bg-amber-500/10 text-amber-300 ring-1 ring-amber-500/40' },
+  { key: 'OTHER', label: 'Other', note: 'Searches with your own label', icon: 'label',
+    on: 'border-rose-500 bg-rose-500/10 text-rose-300 ring-1 ring-rose-500/40' },
 ];
 
 interface Props {
@@ -207,7 +209,7 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
         <div className="p-6 space-y-5">
           <div>
             <div className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">Who to message</div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {WHO.map(w => (
                 <button key={w.key} type="button" onClick={() => setHiringFor(w.key)}
                   className={`text-left rounded-lg border px-3 py-2 transition-colors ${hiringFor === w.key ? w.on : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'}`}>

@@ -59,6 +59,8 @@ class BusinessPublicResponse(BaseModel):
     verified: bool
     # Who it was found for: ["CSP"], ["DC"], ["STATE_HEAD"], or more than one.
     hiring_for: List[str] = ["CSP"]
+    # The labels of the searches that found it (1 Dec 2026).
+    labels: List[str] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -76,7 +78,13 @@ class BusinessPublicResponse(BaseModel):
             state=biz.state,
             verified=biz.is_valid,
             hiring_for=_types(biz),
+            labels=_labels(biz),
         )
+
+
+def _labels(biz) -> List[str]:
+    from src.models.business import labels_of
+    return labels_of(biz)
 
 
 def _types(biz) -> List[str]:

@@ -39,6 +39,11 @@ class Business(Base):
     # A CSP prospect in a District Coordinator's area: found by a search at one of the
     # SBI-allocated CSP centres in the DCs' districts (17 Nov 2026). "CSPs near DCs".
     near_dc = Column(Boolean, nullable=False, default=False, server_default=sa_false(), index=True)
+    # Found by a search for something else, named by its label (1 Dec 2026): "Other".
+    for_other = Column(Boolean, nullable=False, default=False, server_default=sa_false(), index=True)
+    # The labels of the searches that found it, as "|label|other label|" (see add_label),
+    # so a label is found with LIKE in both SQLite and Postgres.
+    labels = Column(String(500), nullable=True)
     validation_errors = Column(Text, nullable=True)
     discovered_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -83,7 +88,38 @@ HIRING_FOR = {
     "CSP_NEAR_DC": ("near_dc", "CSPs near DCs"),
     "DC": ("for_dc", "District Coordinator"),
     "STATE_HEAD": ("for_state_head", "State Head"),
+    # Anything else, run by hand with a label of the team's own (1 Dec 2026).
+    "OTHER": ("for_other", "Other"),
 }
+
+# A search's own label (1 Dec 2026): put on every business it finds, shown in Business
+# Data and its exports. Up to this many characters; "|" is kept out, as it separates them.
+LABEL_MAX = 60
+
+
+def clean_label(label) -> str:
+    """A label as stored: spaces tidied, no "|", at most LABEL_MAX characters ("" for none)."""
+    return " ".join(str(label or "").replace("|", " ").split())[:LABEL_MAX]
+
+
+def labels_of(biz) -> list:
+    """A business's labels, in the order they were added."""
+    return [x for x in (getattr(biz, "labels", None) or "").split("|") if x]
+
+
+def add_label(biz, label) -> bool:
+    """Puts a label on a business; True if it was not there already."""
+    label = clean_label(label)
+    have = labels_of(biz)
+    if not label or label.lower() in (x.lower() for x in have):
+        return False
+    biz.labels = "|" + "|".join(have + [label]) + "|"
+    return True
+
+
+def has_label(label):
+    """The filter for businesses carrying a label (any case)."""
+    return Business.labels.ilike(f"%|{clean_label(label)}|%")
 
 
 def hiring_flag(hiring_for: str):

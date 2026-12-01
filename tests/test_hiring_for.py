@@ -118,7 +118,7 @@ def test_business_data_filters_by_type_and_counts_each(db, client):
     assert rows[0]["hiring_for"] == ["DC"]
     assert client.get("/api/v1/businesses", params={"hiring_for": "NOPE"}).status_code == 400
     counts = {t["type"]: t["count"] for t in client.get("/api/v1/businesses/types").json()}
-    assert counts == {"CSP": 1, "CSP_NEAR_DC": 0, "DC": 1, "STATE_HEAD": 1}
+    assert counts == {"CSP": 1, "CSP_NEAR_DC": 0, "DC": 1, "STATE_HEAD": 1, "OTHER": 0}
 
 
 def test_the_export_holds_only_what_the_filter_shows(db, client):
@@ -126,8 +126,8 @@ def test_the_export_holds_only_what_the_filter_shows(db, client):
     r = client.get("/api/v1/export/businesses", params={"format": "csv", "hiring_for": "DC"})
     assert "businesses_export_dc.csv" in r.headers["content-disposition"]
     rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
-    assert rows[0][-1] == "type" and [row[0] for row in rows[1:]] == ["Shop dc"]
-    assert rows[1][-1] == "District Coordinator"
+    assert rows[0][-2:] == ["type", "label"] and [row[0] for row in rows[1:]] == ["Shop dc"]
+    assert rows[1][-2] == "District Coordinator" and rows[1][-1] == ""
     from openpyxl import load_workbook
     x = client.get("/api/v1/export/businesses", params={"format": "excel", "hiring_for": "STATE_HEAD"})
     ws = load_workbook(io.BytesIO(x.content)).active
@@ -234,3 +234,52 @@ def test_dc_data_switches_to_csps_near_dcs_and_counts_both(db, client):
     assert [(st["state"], st["count"]) for st in s["states"]] == [("Gujarat", 2)]
     assert client.get("/api/v1/businesses/dc-summary").json()["total"] == 1                     # DC by default
     assert client.get("/api/v1/businesses/dc-summary", params={"hiring_for": "CSP"}).status_code == 422
+
+
+def test_an_other_search_puts_its_own_label_on_what_it_finds(db, client):
+    # 1 Dec 2026: "Other", with a label of the team's own, on every business it finds.
+    from src.routers.discovery import BatchRequest, apply_target_filters
+    loc, cat = db.get(Location, "loc"), db.get(Category, "cat")
+    custom_target.generate_jobs_for(db, [loc], [cat])
+    assert custom_target.generate_jobs_for(db, [loc], [cat], "OTHER", "Diwali drive")["jobs_created"] == 1
+    assert custom_target.generate_jobs_for(db, [loc], [cat], "OTHER", "Insurance partners")["jobs_created"] == 1
+    other = db.query(Job).filter(Job.label == "Diwali drive").one()
+    assert other.hiring_for == "OTHER"
+    # A plain batch leaves labelled jobs alone; a label picks only its own.
+    pending = lambda **kw: apply_target_filters(db.query(Job).filter(Job.status == "PENDING"), BatchRequest(**kw)).all()
+    assert [j.hiring_for for j in pending()] == ["CSP"]
+    assert [j.label for j in pending(hiring_for="OTHER", label="diwali drive")] == ["Diwali drive"]
+
+    csp_job = db.query(Job).filter(Job.hiring_for == "CSP").one().job_id
+    _run(db, csp_job, [_listing("Shah Insurance", "9811111111", "p1")])
+    _run(db, other.job_id, [_listing("Shah Insurance", "9811111111", "p1"),
+                            _listing("Mehta Advisors", "9822222222", "p2")])
+    shah = db.query(Business).filter(Business.name == "Shah Insurance").one()
+    mehta = db.query(Business).filter(Business.name == "Mehta Advisors").one()
+    assert (shah.for_csp, shah.for_other) == (True, True) and shah.labels == "|Diwali drive|"
+    assert (mehta.for_csp, mehta.for_other) == (False, True)
+
+    # Business Data: the Other type, the label filter and list, and the label in downloads.
+    assert {t["type"]: t["count"] for t in client.get("/api/v1/businesses/types").json()}["OTHER"] == 2
+    assert client.get("/api/v1/businesses/labels").json() == [{"label": "Diwali drive", "count": 2}]
+    items = client.get("/api/v1/businesses", params={"label": "diwali drive"}).json()["items"]
+    assert sorted(i["name"] for i in items) == ["Mehta Advisors", "Shah Insurance"]
+    assert all(i["labels"] == ["Diwali drive"] for i in items)
+    rows = list(csv.DictReader(io.StringIO(client.get("/api/v1/export/businesses",
+                                                      params={"label": "Diwali drive"}).text.lstrip("\ufeff"))))
+    assert {r["label"] for r in rows} == {"Diwali drive"} and len(rows) == 2
+
+
+def test_labels_are_tidied_and_not_repeated():
+    from src.models.business import add_label, clean_label, labels_of
+    b = Business()
+    assert clean_label("  Diwali |  drive  ") == "Diwali drive"
+    assert add_label(b, "Diwali drive") and not add_label(b, "diwali DRIVE") and add_label(b, "Pilot")
+    assert labels_of(b) == ["Diwali drive", "Pilot"] and b.labels == "|Diwali drive|Pilot|"
+
+
+def test_an_other_search_needs_a_label(client):
+    r = client.post("/api/v1/discovery/custom-run", json={
+        "places": [{"place": "360001", "latitude": 22.3, "longitude": 70.8}], "categories": ["Kiosk"],
+        "hiring_for": "OTHER", "run_now": False})
+    assert r.status_code == 400 and "label" in r.json()["detail"]

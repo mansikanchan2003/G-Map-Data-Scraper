@@ -95,11 +95,12 @@ def export_businesses(
     hiring_for: Optional[str] = None,
     state: Optional[str] = None,
     search: Optional[str] = None,
+    label: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
-    from src.models.business import hiring_types
+    from src.models.business import hiring_types, labels_of
     from src.routers.businesses import filtered
-    query = filtered(db.query(Business).filter(CONTACTABLE, NOT_PARTNER), hiring_for, state, search)
+    query = filtered(db.query(Business).filter(CONTACTABLE, NOT_PARTNER), hiring_for, state, search, label)
     label = {k: v for k, (_, v) in HIRING_FOR.items()}
     found_for = lambda biz: ", ".join(label[t] for t in hiring_types(biz))   # noqa: E731
     stem = "businesses_export" + (f"_{hiring_for.lower()}" if hiring_for else "")
@@ -123,7 +124,7 @@ def export_businesses(
             output.write('\ufeff')
             writer = csv.writer(output)
             
-            headers = ["name", "address", "phone", "email", "website", "category", "district", "pincode", "state", "verified", "type"]
+            headers = ["name", "address", "phone", "email", "website", "category", "district", "pincode", "state", "verified", "type", "label"]
             writer.writerow(headers)
             yield output.getvalue()
             output.seek(0)
@@ -142,6 +143,7 @@ def export_businesses(
                     biz.state,
                     biz.is_valid,
                     found_for(biz),
+                    ", ".join(labels_of(biz)),
                 ])
                 yield output.getvalue()
                 output.seek(0)
@@ -162,7 +164,7 @@ def export_businesses(
         wb = openpyxl.Workbook(write_only=True)
         ws = wb.create_sheet("Businesses")
         
-        headers = ["name", "address", "phone", "email", "website", "category", "district", "pincode", "state", "verified", "type"]
+        headers = ["name", "address", "phone", "email", "website", "category", "district", "pincode", "state", "verified", "type", "label"]
         ws.append(headers)
         
         for biz in query.yield_per(1000):
@@ -178,6 +180,7 @@ def export_businesses(
                 biz.state,
                 biz.is_valid,
                 found_for(biz),
+                ", ".join(labels_of(biz)),
             ]
             
             # Format phone number as string explicitly
@@ -220,6 +223,7 @@ def export_businesses(
             "state": biz.state,
             "verified": biz.is_valid,
             "type": hiring_types(biz),
+            "label": labels_of(biz),
         })
     
     return {

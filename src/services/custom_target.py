@@ -179,7 +179,7 @@ def ensure_location(
 
 
 def generate_jobs_for(db: Session, locations: List[Location], categories: List[Category],
-                      hiring_for: str = "CSP") -> Dict:
+                      hiring_for: str = "CSP", label: Optional[str] = None) -> Dict:
     """
     Create the missing (location × category) jobs.
 
@@ -190,7 +190,7 @@ def generate_jobs_for(db: Session, locations: List[Location], categories: List[C
 
     for loc in locations:
         for cat in categories:
-            job_id = generate_job_id(loc.location_id, cat.category_id, hiring_for)
+            job_id = generate_job_id(loc.location_id, cat.category_id, hiring_for, label)
 
             if db.query(Job).filter(Job.job_id == job_id).first():
                 existing += 1
@@ -202,6 +202,7 @@ def generate_jobs_for(db: Session, locations: List[Location], categories: List[C
                 category_id=cat.category_id,
                 status="PENDING",
                 hiring_for=hiring_for,
+                label=label or None,
                 # The same query the engine runs and generate_jobs stores, so a
                 # custom job reads like any other: "<category> near <PIN>".
                 search_query=build_search_url(cat.category_name, loc.pincode,

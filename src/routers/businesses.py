@@ -11,7 +11,8 @@ from datetime import datetime
 
 router = APIRouter(prefix="/api/v1/businesses", tags=["Businesses"])
 
-def filtered(query, hiring_for: Optional[str] = None, state: Optional[str] = None, search: Optional[str] = None):
+def filtered(query, hiring_for: Optional[str] = None, state: Optional[str] = None, search: Optional[str] = None,
+             label: Optional[str] = None):
     """
     The Business Data tab's filters, shared with its export so a download holds
     exactly the rows the filters show: who it was found for, the state, and words.
@@ -22,6 +23,9 @@ def filtered(query, hiring_for: Optional[str] = None, state: Optional[str] = Non
         query = query.filter(hiring_flag(hiring_for).is_(True))
     if state:
         query = query.filter(Business.state.ilike(state.strip()))
+    if label and label.strip():
+        from src.models.business import has_label
+        query = query.filter(has_label(label))
     if search:
         # Every word must appear somewhere: the name, the kind of business, the
         # place or the phone. "Kiosk Agra" finds kiosks in Agra.
@@ -46,6 +50,7 @@ def get_businesses(
     is_valid: Optional[bool] = None,
     search: Optional[str] = None,
     hiring_for: Optional[str] = None,
+    label: Optional[str] = None,
     since: Optional[datetime] = None,
     sort_by: str = Query("discovered_at", pattern="^(discovered_at|name|distance_km)$"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
@@ -59,7 +64,7 @@ def get_businesses(
         query = query.filter(Business.category == category)
     if district:
         query = query.filter(Business.district == district)
-    query = filtered(query, hiring_for, state, search)
+    query = filtered(query, hiring_for, state, search, label)
     if is_valid is not None:
         query = query.filter(Business.is_valid == is_valid)
     if since:
@@ -99,6 +104,17 @@ def business_types(db: Session = Depends(get_db)):
     base = db.query(Business).filter(CONTACTABLE, NOT_PARTNER)
     return [{"type": key, "label": label, "count": base.filter(hiring_flag(key).is_(True)).count()}
             for key, (_, label) in HIRING_FOR.items()]
+
+
+@router.get("/labels")
+def business_labels(db: Session = Depends(get_db)):
+    """The labels searches put on businesses (1 Dec 2026), with how many carry each, most first."""
+    from collections import Counter
+    from src.models.business import labels_of
+    counts: Counter = Counter()
+    for (raw,) in db.query(Business.labels).filter(CONTACTABLE, NOT_PARTNER, Business.labels.isnot(None)):
+        counts.update(labels_of(type("B", (), {"labels": raw})()))
+    return [{"label": k, "count": n} for k, n in counts.most_common()]
 
 
 @router.get("/states")

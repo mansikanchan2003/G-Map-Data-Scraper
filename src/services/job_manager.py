@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session
 from src.models import Location, Category, Job, Business
-from src.models.business import HIRING_FOR
+from src.models.business import HIRING_FOR, add_label
 from src.config import settings
 from src.services.discovery_engine import GoogleMapsDiscoveryEngine, build_search_url
 from src.services.normalizer import normalize_business_record
@@ -12,10 +12,13 @@ from src.services.geo_validator import validate_geo_distance
 from src.services.deduplicator import generate_dedup_key, generate_business_id
 from src.utils.logging import logger
 
-def generate_job_id(location_id: str, category_id: str, hiring_for: str = "CSP") -> str:
+def generate_job_id(location_id: str, category_id: str, hiring_for: str = "CSP",
+                    label: Optional[str] = None) -> str:
     # A CSP job keeps the id it always had; a DC or State Head search of the same
-    # place and category is a job of its own.
+    # place and category is a job of its own, and so is a labelled one (1 Dec 2026).
     s = f"{location_id}{category_id}" + ("" if hiring_for == "CSP" else f"|{hiring_for}")
+    if label:
+        s += f"|label:{label.lower()}"
     return hashlib.sha256(s.encode('utf-8')).hexdigest()[:16]
 
 
@@ -295,6 +298,9 @@ def execute_single_job(
                     if not getattr(existing_biz, flag, False):
                         setattr(existing_biz, flag, True)
                         updated_field = True
+                    # The search's own label goes on it too (1 Dec 2026).
+                    if job.label and add_label(existing_biz, job.label):
+                        updated_field = True
 
                     if updated_field:
                         updated_count_biz += 1
@@ -336,6 +342,8 @@ def execute_single_job(
                         validation_errors=json.dumps(geo_notes) if geo_notes else None,
                         **_hiring_flags(job.hiring_for),
                     )
+                    if job.label:
+                        add_label(new_biz, job.label)
                     db.add(new_biz)
                     saved_count += 1
                     persisted_results.append({

@@ -475,7 +475,7 @@ export interface AudiencePreview extends AudienceSummary {
   contacts: { name: string; phone: string; business_id: string }[];
 }
 
-export type AudienceType = 'CSP' | 'CSP_NEAR_DC' | 'DC' | 'STATE_HEAD';
+export type AudienceType = 'CSP' | 'CSP_NEAR_DC' | 'DC' | 'STATE_HEAD' | 'OTHER';
 
 export const fetchAudienceOptions = async (
   states: string[] = [],
