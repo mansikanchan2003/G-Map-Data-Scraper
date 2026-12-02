@@ -7,6 +7,9 @@
 #
 # Runs from mansi's own crontab, like the bot coach:
 #   * * * * * $HOME/bin/run_claude_answers.sh >> $HOME/autogmap_claude_answers.log 2>&1
+# DISHA keeps to its own share of her plan (claude_budget: CLAUDE_CLI_MAX_PER_5H and _PER_DAY in .env;
+# `docker exec autogmap-backend-1 python -m src.services.claude_budget` shows what it used), and asks
+# Sonnet, not the plan's heaviest model (change the default after CLAUDE_MODEL below to change it).
 # Claude runs with ASK_USER's own Claude CLI login (default mansi). It may only answer: no
 # tools (no shell, no files, no web), one turn, in an empty folder. One run at a time.
 set -e
@@ -24,7 +27,7 @@ docker exec -i "$CONTAINER" python -m src.services.claude_answers pending < /dev
 ask_claude='
   export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
   cd "$(mktemp -d)"
-  claude -p --output-format json --max-turns 1 \
+  claude -p --output-format json --max-turns 1 --model "${CLAUDE_MODEL:-sonnet}" \
     --disallowedTools "Bash Edit Write MultiEdit NotebookEdit Read Glob Grep WebFetch WebSearch Task TodoWrite"
 '
 # One line per question: its id, then its prompt (JSON-escaped), read with python3 on the host.

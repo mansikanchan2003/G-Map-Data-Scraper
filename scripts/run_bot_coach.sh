@@ -25,7 +25,7 @@ docker exec -i "$CONTAINER" python -m src.services.bot_coach brief < /dev/null >
 ask_claude='
   export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
   cd "$(mktemp -d)"
-  claude -p --output-format json --max-turns 1 \
+  claude -p --output-format json --max-turns 1 --model "${CLAUDE_MODEL:-sonnet}" \
     --disallowedTools "Bash Edit Write MultiEdit NotebookEdit Read Glob Grep WebFetch WebSearch Task TodoWrite"
 '
 if [ "$(id -un)" = "$COACH_USER" ]; then

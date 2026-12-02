@@ -59,7 +59,7 @@ MODULES: Dict[str, List[str]] = {
         "services/inbox", "services/onboarding_bot", "services/bot_messages", "services/eko_knowledge",
         "services/faq_learning", "services/chat_documents", "services/chat_summary", "services/tickets",
         "services/nudges", "services/nudge_messages", "services/nudge_templates", "services/auto_replies",
-        "services/reply_dispositions", "services/reply_language", "services/claude_answers",
+        "services/reply_dispositions", "services/reply_language", "services/claude_answers", "services/claude_budget",
         "services/bot_coach", "services/learning_loop", "services/interest_rules",
         "services/documents_report", "services/dc_meet", "services/dc_visit", "services/pincode_coverage",
         "services/drive_uploads",

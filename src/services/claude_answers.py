@@ -168,8 +168,9 @@ language it is asked:
 
 
 # Claude is used for one thing only (the user, 19 Nov 2026, after a retry loop used up her limit):
-# a question not in the bot's knowledge. At most PER_RUN a run and PER_DAY a day; a question that
-# fails is left with the team, never asked again.
+# a question not in the bot's knowledge. At most PER_RUN a run, and within DISHA's share of her plan
+# (claude_budget: per 5 hours and per day, 2 Dec 2026); a question that fails is left with the team,
+# never asked again.
 PER_RUN = 3
 PER_DAY = 40
 
@@ -197,7 +198,8 @@ def pending_questions(db: Session) -> List[dict]:
     from src.services import tickets
     if not on(db):
         return []
-    room = min(PER_RUN, PER_DAY - asked_today(db))
+    from src.services import claude_budget
+    room = min(PER_RUN, PER_DAY - asked_today(db), claude_budget.room(db))
     if room <= 0:
         return []
     out = []
@@ -231,6 +233,10 @@ def _parse(text: str) -> dict:
 
 def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
     """Claude's answer to one waiting question: sent and learned if sound, else left for the team."""
+    # Every call is counted against DISHA's share of the plan, whatever came of it.
+    from src.services import claude_budget
+    claude_budget.record(db, "question" if not ask_id.startswith(("dcplan:", INTEREST_PREFIX)) else ask_id.split(":")[0],
+                         claude_output)
     if ask_id.startswith(INTEREST_PREFIX):
         return interest_ingest(db, ask_id, claude_output)
     if ask_id.startswith("dcplan:"):

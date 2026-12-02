@@ -219,6 +219,8 @@ def ingest(db: Session, answer: str) -> dict:
 
     if not agent_controls.is_on(db, AGENT):
         return {"kept": 0, "dropped": ["The bot coach is switched off on the Agent quality page"]}
+    from src.services import claude_budget
+    claude_budget.record(db, "bot_coach", answer)
     data = _json_in(answer)
     run_id, at = uuid.uuid4().hex[:12], _now().isoformat()
     evidence_ = {"run_id": run_id, "agent": AGENT, "edit_ratio": None, "by": BY, "at": at}

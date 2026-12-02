@@ -4909,3 +4909,26 @@ def test_the_dc_visit_offer_goes_after_the_window_whatever_the_rating(db):
     tap_campaign(db)
     f = _after_window_followup(db, purpose="dc_visit")
     assert followups.held_back(db, conv(db), f, inbox.now()) is None
+
+
+# --- DISHA's share of the Claude CLI plan (2 Dec 2026) ------------------------------------------
+
+def test_claude_is_not_asked_past_dishas_share_of_the_plan(db, client, monkeypatch):
+    import json
+    from src.services import claude_answers, claude_budget
+    monkeypatch.setattr(claude_budget, "MAX_PER_5H", 2)
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    ask_id = claude_answers.pending(db)[0]["id"]
+    out = json.dumps({"result": json.dumps({"can_answer": False, "why": "needs a person"}),
+                      "usage": {"input_tokens": 1800, "output_tokens": 120, "cache_read_input_tokens": 400},
+                      "total_cost_usd": 0.012})
+    claude_answers.ingest(db, ask_id, out)
+    claude_budget.record(db, "bot_coach", "{}")
+    used = claude_budget.summary(db)
+    assert used["last_5h"]["calls"] == 2 and used["last_5h"]["input_tokens"] == 2200
+    assert used["last_5h"]["by_kind"] == {"bot_coach": 1, "question": 1} and used["room_now"] == 0
+    # The share is used up: a new question waits (it stays with the team), nothing goes to Claude.
+    say(db, "Office kahan hai aapka?")
+    assert claude_answers.pending(db) == []
