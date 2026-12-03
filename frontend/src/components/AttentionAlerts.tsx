@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ATTENTION_CHANGED, fetchAttentionAlerts, fetchRecentlyResolved, type AttentionAlert, type Ticket } from '../api/inbox';
+import { closeTicket } from './TicketsButton';
 
 /**
  * Conversations waiting for a person, shown on every page of the app.
  *
- * Each is a raised ticket. An alert has no close button: it goes only when
- * someone presses "Question resolved" in that chat. Tapping one opens the
- * chat. The stack can be folded into a small pill with the count, which stays
+ * Each is a raised ticket. Tapping one opens the chat; its Close button (3 Dec
+ * 2026) solves the ticket from here, as "Question resolved" does in the chat. The stack can be folded into a small pill with the count, which stays
  * on screen. A ticket solved in the last two hours shows as a green notice,
  * which each person can dismiss for themselves.
  */
@@ -112,13 +112,14 @@ export const AttentionAlerts: React.FC = () => {
           <span className="material-symbols-outlined text-[18px]">priority_high</span>
           Attention needed · {alerts.length} ticket{alerts.length === 1 ? '' : 's'} raised
         </span>
-        <button onClick={() => setFolded(true)} title="Fold (the alerts stay until resolved in the chat)"
+        <button onClick={() => setFolded(true)} title="Fold (the alerts stay until closed or resolved)"
           className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer">
           <span className="material-symbols-outlined text-[18px]">expand_less</span>
         </button>
       </div>
       {shown.map(a => (
-        <button key={a.phone} onClick={() => open(a)}
+        <div key={a.phone} role="button" tabIndex={0} onClick={() => open(a)}
+          onKeyDown={e => { if (e.key === 'Enter') open(a); }}
           className="text-left rounded-lg border border-rose-800/60 bg-slate-900 shadow-lg p-3 hover:border-rose-500 cursor-pointer">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-slate-100 truncate">{a.name || a.phone}</span>
@@ -130,10 +131,16 @@ export const AttentionAlerts: React.FC = () => {
             </div>
           )}
           <div className="text-[12px] text-rose-300 mt-1 line-clamp-2 break-words">{a.reason || 'Needs a reply'}</div>
-          <div className="text-[11px] text-sky-300 mt-1.5 flex items-center gap-1">
-            <span className="material-symbols-outlined text-[15px]">chat</span>Open the chat
+          <div className="mt-1.5 flex items-center justify-between">
+            <span className="text-[11px] text-sky-300 flex items-center gap-1">
+              <span className="material-symbols-outlined text-[15px]">chat</span>Open the chat
+            </span>
+            <button onClick={async e => { e.stopPropagation(); if (await closeTicket(a)) load(); }} title="Close this ticket"
+              className="h-6 px-2 rounded-md border border-slate-700 text-[11px] font-semibold text-slate-300 hover:border-emerald-500 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer">
+              <span className="material-symbols-outlined text-[14px]">check_circle</span>Close
+            </button>
           </div>
-        </button>
+        </div>
       ))}
       {alerts.length > shown.length && (
         <button onClick={() => { window.location.hash = 'inbox/attention'; }}

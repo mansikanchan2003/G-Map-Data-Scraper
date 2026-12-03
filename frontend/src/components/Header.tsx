@@ -1,5 +1,6 @@
 import React from 'react';
 import { ThemeToggle } from './ThemeToggle';
+import { TicketsButton } from './TicketsButton';
 import type { Theme } from '../hooks/useTheme';
 
 export type NavTab = 'dashboard' | 'businesses' | 'jobs' | 'config' | 'whatsapp-campaign' | 'whatsapp-templates' | 'whatsapp-studio' | 'whatsapp-insights' | 'whatsapp-history' | 'whatsapp-inbox' | 'applications' | 'dispositions' | 'agent-quality' | 'partners' | 'approvals' | 'dc-data';
@@ -132,6 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Utility Icon Cluster */}
         <div className="flex items-center gap-1 sm:pl-1">
+          <TicketsButton />
           <button
             onClick={onSyncBackend}
             disabled={isSyncing}
