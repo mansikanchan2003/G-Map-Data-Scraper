@@ -576,8 +576,8 @@ const ControlsCard: React.FC<{ isAdmin: boolean; tokens: Record<string, number> 
   if (!c) return null;
   const offCount = c.agents.filter(a => !a.enabled).length;
   return (
-    <Card title="Controls" icon="admin_panel_settings"
-      sub={isAdmin ? 'One click takes an agent’s automatic action away; it is back with another' : 'Only the admin can change these'}
+    <Card title={`Controls · ${c.agents.length} agents`} icon="admin_panel_settings"
+      sub={`${c.agents.length} agents work in DISHA, ${c.agents.length - offCount} on now; ${c.agents.filter(x => x.model && !x.model.startsWith('No AI model')).length} use an AI model, the rest run on rules. ` + (isAdmin ? 'One click takes an agent’s automatic action away; it is back with another.' : 'Only the admin can change these.')}
       right={(
         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold ${offCount ? 'bg-amber-950 text-amber-300' : 'bg-emerald-950 text-emerald-300'}`}>
           <Icon name={offCount ? 'pause_circle' : 'play_circle'} className="text-[15px]" />{offCount ? `${offCount} agent${offCount > 1 ? 's' : ''} turned off` : 'Every agent on'}
@@ -594,8 +594,25 @@ const ControlsCard: React.FC<{ isAdmin: boolean; tokens: Record<string, number> 
                   <Icon name={ag.icon} className="text-[20px]" />
                 </span>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-semibold text-slate-100">{a.label}</div>
-                  <div className="text-[12px] text-slate-400 mt-0.5">{a.enabled ? a.on : a.off}</div>
+                  <div className="text-[13.5px] font-semibold text-slate-100">{a.label}</div>
+                  {a.does && <div className="text-[12.5px] text-slate-300 mt-0.5">{a.does}</div>}
+                  {a.model && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                      <span className={`inline-flex items-start gap-1 ${a.model.startsWith('No AI model') ? 'text-slate-500' : 'text-sky-300'}`}>
+                        <Icon name={a.model.startsWith('No AI model') ? 'rule' : 'memory'} className="text-[14px] mt-px shrink-0" />
+                        <span><b>Model:</b> {a.model}</span>
+                      </span>
+                      {(a.open_models || []).map(m => (
+                        <span key={m} className="inline-flex items-center gap-1 rounded-full border border-emerald-800 bg-emerald-950 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300">
+                          <Icon name="lock_open" className="text-[12px]" />Open source: {m}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className={`text-[11.5px] mt-1 flex items-start gap-1 ${a.enabled ? 'text-emerald-300/90' : 'text-amber-300'}`}>
+                    <Icon name={a.enabled ? 'play_circle' : 'pause_circle'} className="text-[14px] mt-px shrink-0" />
+                    <span><b>{a.enabled ? 'On:' : 'Off:'}</b> {a.enabled ? a.on : a.off}</span>
+                  </div>
                   {a.changed_by && <div className="text-[11px] text-slate-500 mt-1">{a.enabled ? 'Turned on' : 'Turned off'} by {a.changed_by} · {ago(a.changed_at)}</div>}
                 </div>
                 <Toggle on={a.enabled} disabled={!isAdmin} busy={busy === a.key} label={a.label} onChange={v => flip('agents', a.key, v)} />

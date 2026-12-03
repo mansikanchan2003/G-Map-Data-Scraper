@@ -1,4 +1,7 @@
 """The Applications tab: onboarding applications, their qualification and the team's comments."""
+from datetime import datetime
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -13,6 +16,13 @@ router = APIRouter(prefix="/api/v1/applications", tags=["Applications"])
 
 class CommentIn(BaseModel):
     body: str = Field(..., min_length=1, max_length=2000)
+
+
+class ApplySuggestion(BaseModel):
+    comment_id: str = Field(..., max_length=40)
+    disposition: str = Field(..., max_length=40)
+    # The time to call back, or the date to follow up on, where the comment gave one.
+    at: Optional[datetime] = None
 
 
 def _phone(digits: str) -> str:
@@ -49,8 +59,25 @@ def add_comment(digits: str, payload: CommentIn, db: Session = Depends(get_db),
         c = applications.add_comment(db, _phone(digits), payload.body, user.full_name or user.email)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    # The disposition the comment points to, for the person to apply with one click (3 Dec 2026).
+    from src.services import comment_dispositions
+    conv = applications._conversation(db, _phone(digits))
     return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
-            "created_at": applications._iso(c.created_at)}
+            "created_at": applications._iso(c.created_at),
+            "suggestion": comment_dispositions.suggest(c.body, conv.disposition)}
+
+
+@router.post("/{digits}/comments/apply")
+def apply_comment_suggestion(digits: str, payload: ApplySuggestion, db: Session = Depends(get_db),
+                             user: User = Depends(current_user)):
+    """Records the disposition a comment pointed to: a person's click, never the comment alone."""
+    try:
+        return applications.apply_suggestion(db, _phone(digits), payload.comment_id, payload.disposition,
+                                             user.email, at=payload.at)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/comments/{comment_id}")

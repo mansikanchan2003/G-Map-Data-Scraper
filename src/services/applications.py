@@ -407,8 +407,9 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
             "lead_at": _iso(first_in.get(conv.phone) or conv.created_at),
             "last_message_at": _iso(conv.last_message_at),
             "source": sources.get(conv.phone),
-            "comments": [{"comment_id": c.comment_id, "body": c.body, "author": c.author,
-                          "created_at": _iso(c.created_at)} for c in comments.get(conv.phone, [])],
+            "comments": _comments(comments.get(conv.phone, []), conv),
+            # When the disposition last changed: a comment's suggestion shows only after it.
+            "disposition_at": _iso(conv.disposition_at),
             "removed": conv.phone in removals,
             "removed_by": removals[conv.phone].removed_by if conv.phone in removals else None,
         })
@@ -435,6 +436,20 @@ def _conversation(db: Session, phone: str) -> WhatsAppConversation:
     return conv
 
 
+def _comments(rows: list, conv) -> list:
+    """The team's comments, oldest first; the newest carries the disposition it points to (3 Dec 2026),
+    when it is not the one the lead already has and nobody changed the disposition after it."""
+    from src.services import comment_dispositions
+    out = [{"comment_id": c.comment_id, "body": c.body, "author": c.author, "created_at": _iso(c.created_at),
+            "suggestion": None} for c in rows]
+    if rows:
+        last = rows[-1]
+        changed = inbox.aware(conv.disposition_at)
+        if not changed or changed < inbox.aware(last.created_at):
+            out[-1]["suggestion"] = comment_dispositions.suggest(last.body, conv.disposition)
+    return out
+
+
 def add_comment(db: Session, phone: str, body: str, author: str) -> ApplicationComment:
     _conversation(db, phone)
     # Stamped here to the microsecond, so comments added in quick succession
@@ -444,6 +459,19 @@ def add_comment(db: Session, phone: str, body: str, author: str) -> ApplicationC
     db.add(comment)
     db.commit()
     return comment
+
+
+def apply_suggestion(db: Session, phone: str, comment_id: str, key: str, by: str, at=None) -> dict:
+    """Records the disposition a comment pointed to, as the person who clicked Apply."""
+    from src.services import handover
+    conv = _conversation(db, phone)
+    comment = db.get(ApplicationComment, comment_id)
+    if comment is None or comment.phone != phone:
+        raise LookupError("No such comment")
+    note = f"From a comment by {comment.author}: {comment.body}"[:500]
+    now = handover.record(db, conv, key, by, note, at=at)
+    db.commit()
+    return now
 
 
 def delete_comment(db: Session, comment_id: str) -> None:

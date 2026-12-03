@@ -3019,7 +3019,7 @@ def test_the_admin_switches_an_agent_off_and_it_is_recorded_who_did(db, client):
     state = _switch(client, "bot_reply_disposition", False)
     row = next(a for a in state["agents"] if a["key"] == "bot_reply_disposition")
     assert row["enabled"] is False and row["changed_by"] == "admin@eko.co.in"
-    assert state["history"][0]["what"] == "Bot: dispositions read from replies" and state["history"][0]["on"] is False
+    assert state["history"][0]["what"] == "Reply Reader" and state["history"][0]["on"] is False
     tap_campaign(db)
     say(db, "busy hoon abhi")
     assert conv(db).disposition is None

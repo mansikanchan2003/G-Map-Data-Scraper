@@ -68,7 +68,7 @@ MODULES: Dict[str, List[str]] = {
     ],
     # After someone applies: applications, dispositions, follow-ups, calls, the lead journey.
     "crm": [
-        "services/applications", "services/qualified_leads", "services/dispositions", "services/handover",
+        "services/applications", "services/comment_dispositions", "services/qualified_leads", "services/dispositions", "services/handover",
         "services/followups", "services/contact_channels", "services/lead_journey",
         "services/lead_journey_store", "services/journey_checks", "services/report_store",
         "services/call_plan", "services/call_script", "services/call_programme", "services/ai_calls",

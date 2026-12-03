@@ -12,11 +12,15 @@ export interface ApplicationDocument {
   uploaded_at: string | null;
 }
 
+/** The disposition a comment points to (3 Dec 2026): shown for a person to apply, never set by itself. */
+export interface CommentSuggestion { key: string; label: string; at: string | null; phrase: string | null }
+
 export interface ApplicationComment {
   comment_id: string;
   body: string;
   author: string;
   created_at: string | null;
+  suggestion?: CommentSuggestion | null;
 }
 
 export interface Application {
@@ -123,6 +127,11 @@ export const fetchApplications = (removed = false) =>
 
 export const addApplicationComment = (phone: string, body: string) =>
   call<ApplicationComment>(`/${digits(phone)}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+
+export const applyCommentSuggestion = (phone: string, commentId: string, s: CommentSuggestion) =>
+  call<unknown>(`/${digits(phone)}/comments/apply`, {
+    method: 'POST', body: JSON.stringify({ comment_id: commentId, disposition: s.key, at: s.at }),
+  });
 
 export const deleteApplicationComment = (commentId: string) =>
   call<{ status: string }>(`/comments/${commentId}`, { method: 'DELETE' });

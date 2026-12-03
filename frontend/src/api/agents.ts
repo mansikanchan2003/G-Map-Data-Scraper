@@ -84,7 +84,11 @@ export interface SourceRow { key: string; label: string; icon: string; synced_at
 export const fetchSources = () => call<SourceRow[]>('/sources');
 
 export interface Switch { key: string; label: string; enabled: boolean; changed_by: string | null; changed_at: string | null;
-  on?: string; off?: string; about?: string }
+  on?: string; off?: string; about?: string;
+  /** What the agent does, in one line (3 Dec 2026). */
+  does?: string;
+  /** The AI model it uses ("No AI model" for rules), and the open-source ones among them. */
+  model?: string; open_models?: string[] }
 export interface Controls { agents: Switch[]; context: Switch[]; history: { what: string; on: boolean; by: string; at: string }[] }
 /** The admin's guardrails over the agents. */
 export const fetchControls = () => call<Controls>('/controls');

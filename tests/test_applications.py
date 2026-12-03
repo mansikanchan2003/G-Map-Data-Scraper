@@ -701,3 +701,33 @@ def test_only_the_owner_may_hear_or_list_recordings(client, recordings_dir):
     assert client.get("/api/v1/call-recordings/export").status_code == 403
     assert client.get("/api/v1/inbox/conversations/919000000001/recordings").json() == []
     assert client.get("/api/v1/call-recordings/numbers.xlsx").status_code == 200
+
+
+# --- A comment suggests a disposition; a person applies it (3 Dec 2026) -----------------------------
+
+def test_the_team_s_words_and_the_lead_s_words_point_to_a_disposition():
+    from src.services.comment_dispositions import suggest
+    assert suggest("Call kiya, phone nahi uthaya")["key"] == "rnr_not_picked"
+    assert suggest("switch off tha dono baar")["key"] == "unr_switched_off"
+    assert suggest("Docs kal bhejega bola")["key"] == "int_docs_pending"
+    assert suggest("bola paise nahi hai abhi")["key"] == "hold_financial"
+    assert suggest("Busy tha, bola shaam 5 baje call karo")["key"] == "busy_at_time"
+    assert suggest("Good guy, has a shop near the bus stand") is None
+    # Not the one it already has.
+    assert suggest("phone nahi uthaya", current="rnr_not_picked") is None
+
+
+def test_a_comment_suggests_a_disposition_that_one_click_applies(client):
+    r = client.post("/api/v1/applications/919000000002/comments", json={"body": "Called twice, switched off"})
+    s = r.json()["suggestion"]
+    assert s["key"] == "unr_switched_off" and s["label"] == "Switched off"
+    _, apps = _by_phone(client)
+    assert apps["+919000000002"]["comments"][-1]["suggestion"]["key"] == "unr_switched_off"
+    # Nothing changes until a person applies it.
+    assert apps["+919000000002"]["disposition"] != "unr_switched_off"
+    a = client.post("/api/v1/applications/919000000002/comments/apply",
+                    json={"comment_id": r.json()["comment_id"], "disposition": s["key"]})
+    assert a.status_code == 200, a.text
+    _, apps = _by_phone(client)
+    app = apps["+919000000002"]
+    assert app["disposition"] == "unr_switched_off" and app["comments"][-1]["suggestion"] is None

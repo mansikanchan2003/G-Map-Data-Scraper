@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { SubPageButton } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
-  fetchApplications, addApplicationComment, deleteApplicationComment, removeApplication,
+  fetchApplications, addApplicationComment, deleteApplicationComment, removeApplication, applyCommentSuggestion,
   restoreApplication, documentUrl, fetchLeadBrief, type Application, type ApplicationStats, type LeadBrief,
 } from '../api/applications';
 import { formatDateTime } from '../utils/datetime';
@@ -709,6 +709,24 @@ const ApplicationDetails: React.FC<{
     catch (e: any) { alert(e.message); }
     finally { setSaving(false); }
   };
+  // A comment's suggested disposition (3 Dec 2026): Apply records it; Ignore hides it, in this browser.
+  const IGNORED = 'disha-ignored-comment-suggestions';
+  const [ignored, setIgnored] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(IGNORED) || '[]'); } catch { return []; }
+  });
+  const [applying, setApplying] = useState<string | null>(null);
+  const ignore = (id: string) => {
+    const next = [...ignored, id].slice(-200);
+    setIgnored(next);
+    try { localStorage.setItem(IGNORED, JSON.stringify(next)); } catch { /* a convenience only */ }
+  };
+  const applySuggestion = async (c: (typeof app.comments)[number]) => {
+    if (!c.suggestion) return;
+    setApplying(c.comment_id);
+    try { await applyCommentSuggestion(app.phone, c.comment_id, c.suggestion); onChanged(); }
+    catch (e: any) { alert(e.message); }
+    finally { setApplying(null); }
+  };
   const drop = async (id: string) => {
     if (!confirm('Delete this comment?')) return;
     try { await deleteApplicationComment(id); onChanged(); } catch (e: any) { alert(e.message); }
@@ -774,6 +792,21 @@ const ApplicationDetails: React.FC<{
                     <Icon name="delete" className="text-[16px]" /></button>}
                 </div>
                 <div className="text-slate-200 whitespace-pre-wrap mt-0.5">{c.body}</div>
+                {c.suggestion && !readOnly && !ignored.includes(c.comment_id) && (
+                  <div className="mt-2 rounded-lg border border-violet-800/70 bg-gradient-to-r from-violet-950/70 to-slate-900 px-2.5 py-2 flex flex-wrap items-center gap-2">
+                    <Icon name="auto_awesome" className="text-[17px] text-violet-300" />
+                    <span className="text-[12px] text-slate-300 flex-1 min-w-[160px]">
+                      Sounds like <b className="text-violet-200">{c.suggestion.label}</b>
+                      {c.suggestion.phrase && <span className="text-slate-500"> (from “{c.suggestion.phrase}”)</span>}
+                      {c.suggestion.at && <span className="text-slate-400"> · {formatDateTime(c.suggestion.at)}</span>}
+                    </span>
+                    <button onClick={() => applySuggestion(c)} disabled={applying === c.comment_id}
+                      className="h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12px] font-semibold disabled:opacity-50 inline-flex items-center gap-1">
+                      <Icon name="check" className="text-[15px]" />{applying === c.comment_id ? 'Applying…' : 'Apply'}
+                    </button>
+                    <button onClick={() => ignore(c.comment_id)} className="h-7 px-2.5 rounded-lg text-[12px] text-slate-400 hover:text-slate-200">Ignore</button>
+                  </div>
+                )}
               </div>
             </li>
           ))}

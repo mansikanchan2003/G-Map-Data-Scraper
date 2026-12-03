@@ -1,6 +1,6 @@
 {
  "note": "Reaches across modules that existed when the map was drawn (22 Nov 2026). Only ever shrink this: python -m src.architecture.boundaries --update",
- "count": 207,
+ "count": 208,
  "reaches": [
   [
    "database",
@@ -353,6 +353,10 @@
   [
    "services/claude_answers",
    "services/handover"
+  ],
+  [
+   "services/comment_dispositions",
+   "services/reply_dispositions"
   ],
   [
    "services/config_loader",

@@ -42,11 +42,11 @@ from src.models.agent_runs import AgentRun
 logger = logging.getLogger("gmap_scraper.agent_telemetry")
 
 AGENTS = {
-    "template_writer": "Template Studio copywriter",
-    "business_agent": "Business-data template agent",
-    "bot_faq": "Bot: FAQ answers",
-    "bot_reply_disposition": "Bot: dispositions read from replies",
-    "inbox_ready_reply": "Inbox: ready replies",
+    "template_writer": "Template Writer",
+    "business_agent": "Sheet-to-Template Agent",
+    "bot_faq": "FAQ Answer Bot",
+    "bot_reply_disposition": "Reply Reader",
+    "inbox_ready_reply": "Reply Suggester",
 }
 TEMPLATE_AGENTS = ("template_writer", "business_agent")
 # The context window of the model behind each agent, for the token health bar
