@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ATTENTION_CHANGED, fetchAttentionAlerts, fetchRecentlyResolved, type AttentionAlert, type Ticket } from '../api/inbox';
 import { closeTicket } from './TicketsButton';
+import { hideTicketAlertsToday, ticketAlertsHiddenUntil } from '../utils/ticketAlerts';
 
 /**
  * Conversations waiting for a person, shown on every page of the app.
  *
  * Each is a raised ticket. Tapping one opens the chat; its Close button (3 Dec
- * 2026) solves the ticket from here, as "Question resolved" does in the chat. The stack can be folded into a small pill with the count, which stays
+ * 2026) solves the ticket from here, as "Question resolved" does in the chat.
+ * They show after every sign-in; the × hides them for the rest of the day (4 Dec 2026),
+ * and the tickets icon in the top bar still lists them all. The stack can be folded into a small pill with the count, which stays
  * on screen. A ticket solved in the last two hours shows as a green notice,
  * which each person can dismiss for themselves.
  */
@@ -31,6 +34,9 @@ export const AttentionAlerts: React.FC = () => {
   const [alerts, setAlerts] = useState<AttentionAlert[]>([]);
   const [resolved, setResolved] = useState<Ticket[]>([]);
   const [seen, setSeen] = useState<string[]>(readSeen);
+  // Hidden for the rest of the day by this person; a new sign-in shows them again.
+  const [hiddenUntil, setHiddenUntil] = useState<number>(ticketAlertsHiddenUntil);
+  const hide = () => setHiddenUntil(hideTicketAlertsToday());
   const [folded, setFolded] = useState(() => {
     // On a phone the open stack covers the whole page: it starts folded there (a red pill), until tapped.
     try {
@@ -89,16 +95,28 @@ export const AttentionAlerts: React.FC = () => {
   useEffect(() => { try { sessionStorage.setItem('attention-folded', folded ? '1' : '0'); } catch { /* private window */ } }, [folded]);
 
   if (!alerts.length) return <>{noticeStack}</>;
+  // Hidden for today: only the top bar's tickets icon shows them, until midnight or the next sign-in.
+  if (hiddenUntil > Date.now()) return <>{noticeStack}</>;
+  const hideButton = (light: boolean) => (
+    <button onClick={e => { e.stopPropagation(); hide(); }} title="Hide for the rest of today (they show again when you next sign in; the tickets icon at the top still lists them)"
+      aria-label="Hide the ticket alerts"
+      className={`h-6 w-6 rounded-full flex items-center justify-center cursor-pointer ${light ? 'hover:bg-white/20' : 'hover:bg-white/15'}`}>
+      <span className="material-symbols-outlined text-[16px]">close</span>
+    </button>
+  );
   const open = (a: AttentionAlert) => { window.location.hash = `inbox/${a.phone.replace(/\D/g, '')}`; };
 
   if (folded || inInbox) {
     return (<>
-      <button onClick={() => { if (inInbox) { window.location.hash = `inbox/${alerts[0].phone.replace(/\D/g, '')}`; } else setFolded(false); }}
-        title={inInbox ? 'Open the latest conversation that needs attention' : 'Show the conversations that need attention'}
-        className="fixed bottom-4 sm:bottom-auto sm:top-16 right-3 z-50 inline-flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full bg-rose-600 text-white text-xs font-semibold shadow-lg cursor-pointer animate-pulse">
-        <span className="material-symbols-outlined text-[18px]">priority_high</span>
-        {alerts.length} ticket{alerts.length === 1 ? '' : 's'} raised · need{alerts.length === 1 ? 's' : ''} attention
-      </button>
+      <div className="fixed bottom-4 sm:bottom-auto sm:top-16 right-3 z-50 inline-flex items-center gap-0.5 pl-1 pr-1 py-1 rounded-full bg-rose-600 text-white text-xs font-semibold shadow-lg">
+        <button onClick={() => { if (inInbox) { window.location.hash = `inbox/${alerts[0].phone.replace(/\D/g, '')}`; } else setFolded(false); }}
+          title={inInbox ? 'Open the latest conversation that needs attention' : 'Show the tickets, each with a Close button'}
+          className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full cursor-pointer hover:bg-white/10">
+          <span className="material-symbols-outlined text-[18px] animate-pulse">priority_high</span>
+          {alerts.length} ticket{alerts.length === 1 ? '' : 's'} raised · need{alerts.length === 1 ? 's' : ''} attention
+        </button>
+        {hideButton(true)}
+      </div>
       {noticeStack}
     </>);
   }
@@ -112,10 +130,13 @@ export const AttentionAlerts: React.FC = () => {
           <span className="material-symbols-outlined text-[18px]">priority_high</span>
           Attention needed · {alerts.length} ticket{alerts.length === 1 ? '' : 's'} raised
         </span>
-        <button onClick={() => setFolded(true)} title="Fold (the alerts stay until closed or resolved)"
-          className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer">
-          <span className="material-symbols-outlined text-[18px]">expand_less</span>
-        </button>
+        <span className="flex items-center">
+          <button onClick={() => setFolded(true)} title="Fold (the alerts stay until closed or resolved)"
+            className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer">
+            <span className="material-symbols-outlined text-[18px]">expand_less</span>
+          </button>
+          {hideButton(false)}
+        </span>
       </div>
       {shown.map(a => (
         <div key={a.phone} role="button" tabIndex={0} onClick={() => open(a)}

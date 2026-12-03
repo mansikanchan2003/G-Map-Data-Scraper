@@ -3,6 +3,7 @@ import {
   fetchMe, googleSignIn as apiGoogle, login as apiLogin, logout as apiLogout, signup as apiSignup,
   type AuthUser, type SignupResult,
 } from '../api';
+import { showTicketAlertsAgain } from '../utils/ticketAlerts';
 
 /**
  * Who is signed in, if anyone.
@@ -28,6 +29,7 @@ export function useAuth() {
 
   const login = useCallback(async (email: string, password: string) => {
     const me = await apiLogin(email, password);
+    showTicketAlertsAgain();   // every sign-in shows the ticket alerts again
     setUser(me);
     return me;
   }, []);
@@ -35,7 +37,7 @@ export function useAuth() {
   // Google: signed in when the account is approved; a request otherwise.
   const google = useCallback(async (credential: string, role?: 'member' | 'manager' | 'operator') => {
     const res = await apiGoogle(credential, role);
-    if ('user_id' in res) setUser(res);
+    if ('user_id' in res) { showTicketAlertsAgain(); setUser(res); }
     return res as AuthUser | SignupResult;
   }, []);
 
