@@ -20,7 +20,9 @@ trap 'rm -rf "$work"' EXIT
 brief="$work/brief.txt" answer="$work/answer.json"
 
 # docker exec, not docker compose: compose reads .env, which only root may read.
-docker exec -i "$CONTAINER" python -m src.services.bot_coach brief < /dev/null > "$brief"
+# Exit 3: DISHA's Claude budget is used up for now (claude_budget); nothing is asked today.
+docker exec -i "$CONTAINER" python -m src.services.bot_coach brief < /dev/null > "$brief" || {
+  echo "$(date '+%F %T') bot coach skipped: Claude budget used up"; exit 0; }
 
 ask_claude='
   export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"

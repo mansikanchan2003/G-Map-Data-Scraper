@@ -296,6 +296,10 @@ def main(argv: List[str]) -> int:
     try:
         if what == "brief":
             sys.stdout.reconfigure(encoding="utf-8")
+            from src.services import claude_budget
+            if not claude_budget.can_call(db):
+                sys.stderr.write("bot coach skipped: DISHA's Claude budget is used up for now\n")
+                return 3
             sys.stdout.write(brief(db))
             return 0
         if what == "ingest":

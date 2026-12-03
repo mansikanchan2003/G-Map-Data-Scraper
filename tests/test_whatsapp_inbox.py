@@ -4932,3 +4932,17 @@ def test_claude_is_not_asked_past_dishas_share_of_the_plan(db, client, monkeypat
     # The share is used up: a new question waits (it stays with the team), nothing goes to Claude.
     say(db, "Office kahan hai aapka?")
     assert claude_answers.pending(db) == []
+
+
+def test_dishas_claude_budget_runs_out_on_tokens_too(db, monkeypatch):
+    import json
+    from src.services import claude_budget
+    monkeypatch.setattr(claude_budget, "MAX_TOKENS_PER_5H", 50_000)
+    assert claude_budget.can_call(db)
+    # One big call (the bot coach's daily brief) uses up the 5-hour tokens, though only 1 call was made.
+    claude_budget.record(db, "bot_coach", json.dumps({"usage": {"input_tokens": 44_536, "output_tokens": 5_440}}))
+    used = claude_budget.summary(db)
+    assert used["last_5h"]["tokens"] == 49_976 and used["room_now"] == 15 - 1
+    claude_budget.record(db, "question", json.dumps({"usage": {"input_tokens": 30, "output_tokens": 0}}))
+    assert claude_budget.room(db) == 0 and not claude_budget.can_call(db)
+    assert claude_budget.summary(db)["today_ist"]["calls"] == 2

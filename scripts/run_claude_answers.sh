@@ -9,7 +9,7 @@
 #   * * * * * $HOME/bin/run_claude_answers.sh >> $HOME/autogmap_claude_answers.log 2>&1
 # DISHA keeps to its own share of her plan (claude_budget: CLAUDE_CLI_MAX_PER_5H and _PER_DAY in .env;
 # `docker exec autogmap-backend-1 python -m src.services.claude_budget` shows what it used), and asks
-# Sonnet, not the plan's heaviest model (change the default after CLAUDE_MODEL below to change it).
+# Sonnet (change the default after CLAUDE_MODEL below to change it).
 # Claude runs with ASK_USER's own Claude CLI login (default mansi). It may only answer: no
 # tools (no shell, no files, no web), one turn, in an empty folder. One run at a time.
 set -e
