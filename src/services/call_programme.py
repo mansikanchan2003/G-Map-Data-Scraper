@@ -18,7 +18,7 @@ statements in the first person ("mujhe ESAF karna hai", "main SBI wala lunga") c
 import re
 from typing import Iterable, Optional, Tuple
 
-ESAF = ("esaf", "e saf", "e-saf", "isaf", "ईसाफ", "इसाफ", "ઈસાફ", "1999 wala", "1999 vala", "1,999 wala")
+ESAF = ("esaf", "e saf", "e-saf", "isaf", "ईसाफ", "इसाफ", "ઈસાફ", "1999 wala", "1999 vala", "1,999 wala", "2100 wala", "2100 vala", "2,100 wala")
 SBI = ("sbi", "s b i", "state bank", "एसबीआई", "स्टेट बैंक", "એસબીઆઈ")
 
 WANT = ("karna hai", "karna h", "karni hai", "karunga", "karungi", "karenge", "chahiye", "chahta", "chahti",

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, Text, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, LargeBinary, String, Text, func
 
 from src.database import Base
 
@@ -135,15 +135,30 @@ class OnboardingDocument(Base):
     content_type = Column(String(100), nullable=False)
     size_bytes = Column(Integer, nullable=False)
 
-    # The copy in Google Drive. Once it is there the local file is removed,
-    # so identity documents are kept in one place, not two. Until then the
-    # local file is what the inbox serves, and the reason it is not in Drive
-    # yet is kept here.
+    # Until 11 Dec 2026 files were copied to Google Drive and the local copy
+    # removed. Those Drive copies were deleted there; these columns only mark
+    # the files whose one copy is gone. New files are never sent to Drive.
     drive_file_id = Column(String(100), nullable=True)
     drive_url = Column(String(500), nullable=True)
     drive_error = Column(String(500), nullable=True)
 
     uploaded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class DocumentFile(Base):
+    """
+    The file itself, kept in DISHA's own database (11 Dec 2026): one row per
+    onboarding document, never copied to Google Drive or any other service.
+    Read and written only through services/document_store.
+    """
+    __tablename__ = "document_files"
+
+    document_id = Column(String(32), ForeignKey("onboarding_documents.document_id", ondelete="CASCADE"),
+                         primary_key=True)
+    data = Column(LargeBinary, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    stored_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class AttentionTicket(Base):

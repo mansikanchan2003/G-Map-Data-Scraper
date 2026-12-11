@@ -35,7 +35,7 @@ const FILTERS: { key: Filter; label: string; hint: string; icon: string; tint: s
   { key: 'submitted', label: 'Submitted', hint: 'Uploaded their documents', icon: 'task_alt',
     tint: 'bg-amber-950 text-amber-300', ring: 'ring-amber-400', pick: a => a.submitted },
   // 19 Nov 2026: everyone who chose ESAF's banking agent (on the bot, on a call or by the team).
-  { key: 'esaf', label: 'Interested in ESAF', hint: "Chose ESAF's banking agent (₹1,999 registration)", icon: 'account_balance',
+  { key: 'esaf', label: 'Interested in ESAF', hint: "Chose ESAF's banking agent (₹2,100 registration)", icon: 'account_balance',
     tint: 'bg-violet-950 text-violet-300', ring: 'ring-violet-500', pick: a => a.programme === 'esaf' },
 ];
 
@@ -47,7 +47,7 @@ const PLAIN: Record<Filter, { label: string; hint: string }> = {
   strong: { label: 'Fully qualified', hint: 'In our area, 12th or above, and can invest (or chose ESAF)' },
   not: { label: 'Not eligible for SBI', hint: 'Outside our area, below 12th, or cannot invest' },
   submitted: { label: 'Documents received', hint: 'Sent all their documents' },
-  esaf: { label: 'Interested in ESAF', hint: 'Want ESAF (₹1,999), not SBI' },
+  esaf: { label: 'Interested in ESAF', hint: 'Want ESAF (₹2,100), not SBI' },
 };
 const PLAIN_FUNNEL: Record<string, string> = {
   Applied: 'Started applying', 'PIN qualified': 'In our SBI area', 'Strongly qualified': 'Fully qualified', Submitted: 'Sent documents',
@@ -59,10 +59,10 @@ export function nextStep(a: Application): { text: string; tone: 'emerald' | 'vio
   const outside = reasons.length > 0 && reasons.every(r => r.startsWith('Not qualified for SBI'));
   if (reasons.includes('Below 12th')) return { text: 'Below 12th: not eligible. Nothing to do.', tone: 'slate' };
   if (a.bot_step === 'ESAF_DECLINED') return { text: 'Said no to SBI and ESAF. Nothing to do.', tone: 'slate' };
-  if (a.submitted && a.esaf) return { text: 'Documents in. Call for the ESAF registration (₹1,999) and shop visit.', tone: 'emerald' };
+  if (a.submitted && a.esaf) return { text: 'Documents in. Call for the ESAF registration (₹2,100) and shop visit.', tone: 'emerald' };
   if (a.submitted && outside) return { text: 'Documents in, but outside our SBI area. Call and offer ESAF.', tone: 'emerald' };
   if (a.submitted) return { text: 'Documents in. Check them and hand over for the branch visit.', tone: 'emerald' };
-  if (a.esaf) return { text: 'Wants ESAF. Call about the ₹1,999 registration and documents.', tone: 'violet' };
+  if (a.esaf) return { text: 'Wants ESAF. Call about the ₹2,100 registration and documents.', tone: 'violet' };
   if (a.bot_step === 'AWAIT_UPLOAD' || a.bot_step === 'AWAIT_DOCS') return { text: 'Call and help them upload their documents.', tone: 'amber' };
   if (a.can_invest === false || ['NOT_INVESTING', 'ESAF_OFFERED', 'ESAF_DETAILS'].includes(a.bot_step || ''))
     return { text: 'Cannot invest ₹3–5 lakh. Call and offer ESAF.', tone: 'sky' };
@@ -121,7 +121,7 @@ const NearDc: React.FC<{ a: Application }> = ({ a }) => (
 /** Who the lead is for (19 Nov 2026): For SBI, unless they chose ESAF. */
 const ProgrammeChip: React.FC<{ a: Application }> = ({ a }) => a.programme === 'esaf'
   ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/40 text-violet-300 text-[11px] font-semibold whitespace-nowrap"
-      title="Chose ESAF's banking agent: ₹1,999 registration, no big investment"><Icon name="account_balance_wallet" className="text-[13px]" />Interested in ESAF</span>
+      title="Chose ESAF's banking agent: ₹2,100 registration, no big investment"><Icon name="account_balance_wallet" className="text-[13px]" />Interested in ESAF</span>
   : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-[11px] font-semibold whitespace-nowrap"
       title="For SBI's Customer Service Point (₹3–5 lakh, depending on location)"><Icon name="account_balance" className="text-[13px]" />For SBI</span>;
 
@@ -167,6 +167,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const [col, setCol] = useState({ who: '', next: '', place: '', programme: '', verdict: '', comment: '', interest: '' });
   const setColumn = (k: keyof typeof col, v: string) => setCol(c => ({ ...c, [k]: v }));
   const [briefFor, setBriefFor] = useState<string | null>(null);
+  // The documents viewer (11 Dec 2026), also opened by a link: #applications/docs/<number>.
+  const [docsFor, setDocsFor] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +200,20 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   }, [showRemoved]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const fromHash = () => {
+      const m = window.location.hash.match(/^#applications\/docs\/(\d+)/);
+      const a = m && items.find(x => x.phone.replace(/\D/g, '') === m[1]);
+      if (a) setDocsFor(a.phone);
+    };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+    return () => window.removeEventListener('hashchange', fromHash);
+  }, [items]);
+  const closeDocs = () => {
+    setDocsFor(null);
+    if (window.location.hash.startsWith('#applications/docs/')) history.replaceState(null, '', '#applications');
+  };
 
   const leads = useMemo(() => items.filter(a => a.submitted)
     .sort((a, b) => (b.submitted_at || '').localeCompare(a.submitted_at || '')), [items]);
@@ -418,8 +434,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
             <table className="w-full text-sm select-text">
               <thead className="bg-slate-950 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  {(simple ? ['Applicant', 'Next step', 'Place & business', 'Eligible?', 'Progress', 'Comment']
-                    : ['Applicant', 'Business & place', 'Qualification', 'Progress', 'Comments', '']).map(h => (
+                  {(simple ? ['Applicant', 'Next step', 'Place & business', 'Eligible?', 'Progress & documents', 'Comment']
+                    : ['Applicant', 'Business & place', 'Qualification', 'Progress & documents', 'Comments', '']).map(h => (
                     <th key={h} className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -555,6 +571,12 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                           <span className="text-[11px] text-slate-400 tabular-nums">{a.documents_count}/{a.documents_total}</span>
                           {a.required_documents_done && <span className="text-[11px] text-emerald-300">✓</span>}
                         </div>
+                        {a.documents.length > 0 ? (
+                          <button onClick={() => setDocsFor(a.phone)}
+                            className="mt-2 inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-[11.5px] font-semibold text-sky-300 hover:bg-sky-900/60 hover:text-sky-200">
+                            <Icon name="folder_open" className="text-[15px]" />View documents ({a.documents.length})
+                          </button>
+                        ) : <div className="mt-2 text-[11px] text-slate-500">No documents yet</div>}
                         {a.submitted && <div className={`text-[11px] text-amber-300 mt-1 ${simple ? 'max-w-[150px]' : 'whitespace-nowrap'}`}>Submitted {formatDateTime(a.submitted_at)}</div>}
                       </td>
                       <td className="px-3 py-3 text-xs min-w-[130px] max-w-[200px]">
@@ -607,6 +629,10 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
         </section>
       </div>
       {briefFor && <LeadBriefModal phone={briefFor} onClose={() => setBriefFor(null)} />}
+      {docsFor && (() => {
+        const a = items.find(x => x.phone === docsFor);
+        return a ? <DocumentsModal app={a} onClose={closeDocs} /> : null;
+      })()}
     </div>
   );
 };
@@ -663,10 +689,6 @@ const LeadsBlock: React.FC<{ leads: Application[]; onOpen: (phone: string) => vo
                 <Icon name="visibility" className="text-[16px]" />Details</button>
               <a href={`#inbox/${a.phone.replace(/\D/g, '')}`} className="h-8 px-3 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-950 flex items-center gap-1">
                 <Icon name="chat" className="text-[16px]" />Chat</a>
-              {a.drive_folder_url && (
-                <a href={a.drive_folder_url} target="_blank" rel="noreferrer" className="h-8 px-3 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-950 flex items-center gap-1">
-                  <Icon name="folder_open" className="text-[16px]" />Drive</a>
-              )}
             </div>
           </div>
         ))}
@@ -674,6 +696,116 @@ const LeadsBlock: React.FC<{ leads: Application[]; onOpen: (phone: string) => vo
     )}
     {more.hidden > 0 && <div className="px-4 pb-4"><ShowMoreButton hidden={more.hidden} open={more.open} onClick={more.toggle} noun={`more lead${more.hidden === 1 ? '' : 's'}`} className="!mt-0 bg-white/10 border-white/20 text-white hover:bg-white/20" /></div>}
   </section>
+  );
+};
+
+// The documents viewer (11 Dec 2026): one lead's uploaded files, opened from their row.
+// Files come from DISHA's own database through the signed-in document link.
+const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ app, onClose }) => {
+  const docs = app.documents;
+  const [pick, setPick] = useState(() => docs.find(d => d.available)?.document_id ?? docs[0]?.document_id);
+  const cur = docs.find(d => d.document_id === pick);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const isImage = (t: string) => t.startsWith('image/');
+  const pct = Math.round((app.documents_count / Math.max(app.documents_total, 1)) * 100);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6" onClick={onClose}>
+      <div className="w-full max-w-6xl h-[88vh] rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl flex flex-col overflow-hidden"
+        onClick={e => e.stopPropagation()}>
+        <div className="relative px-5 py-4 border-b border-slate-800 bg-gradient-to-r from-sky-950/80 via-slate-950 to-violet-950/60">
+          <div className="flex items-center gap-3">
+            <Avatar a={app} />
+            <div className="min-w-0 flex-1">
+              <div className="text-base font-semibold text-slate-100 truncate">{app.name || 'No name'} <span className="text-slate-500 font-mono-code text-sm">…{app.phone.slice(-4)}</span></div>
+              <div className="text-[12px] text-slate-400 flex items-center gap-1.5">
+                <Icon name="lock" className="text-[14px] text-emerald-400" />Kept in DISHA's own database · {docs.length} file{docs.length === 1 ? '' : 's'}
+                {app.submitted && <> · submitted {formatDateTime(app.submitted_at)}</>}
+              </div>
+            </div>
+            <div className="hidden sm:flex items-center gap-2.5 mr-2">
+              <div className="relative h-11 w-11">
+                <svg viewBox="0 0 36 36" className="h-11 w-11 -rotate-90">
+                  <circle cx="18" cy="18" r="15.5" fill="none" stroke="#1e293b" strokeWidth="4" />
+                  <circle cx="18" cy="18" r="15.5" fill="none" stroke={app.required_documents_done ? '#34d399' : '#38bdf8'} strokeWidth="4"
+                    strokeDasharray={`${pct * 0.974} 100`} strokeLinecap="round" />
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-bold text-slate-200">{pct}%</span>
+              </div>
+              <div className="text-[11.5px] text-slate-400 leading-tight">{app.documents_count}/{app.documents_total}<br />documents</div>
+            </div>
+            <button onClick={onClose} title="Close" className="h-9 w-9 rounded-lg border border-slate-800 text-slate-400 hover:text-slate-100 hover:bg-slate-900 flex items-center justify-center">
+              <Icon name="close" className="text-[20px]" />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 min-h-0 grid md:grid-cols-[280px_1fr]">
+          <ul className="border-b md:border-b-0 md:border-r border-slate-800 overflow-y-auto p-2.5 space-y-1.5 max-h-48 md:max-h-none">
+            {docs.map(d => (
+              <li key={d.document_id}>
+                <button onClick={() => setPick(d.document_id)}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border text-left transition ${pick === d.document_id
+                    ? 'border-sky-500 bg-sky-950/50' : 'border-slate-800 bg-slate-900 hover:border-slate-700'}`}>
+                  <span className={`h-9 w-9 rounded-md flex items-center justify-center shrink-0 ${!d.available ? 'bg-rose-950 text-rose-300'
+                    : d.content_type === 'application/pdf' ? 'bg-rose-950/60 text-rose-200' : 'bg-violet-950 text-violet-300'}`}>
+                    <Icon name={!d.available ? 'cloud_off' : d.content_type === 'application/pdf' ? 'picture_as_pdf' : 'image'} className="text-[20px]" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] text-slate-200 truncate">{d.label}</span>
+                    <span className={`block text-[11px] truncate ${d.available ? 'text-slate-500' : 'text-rose-300/80'}`}>
+                      {d.available ? `${fileSize(d.size_bytes)} · ${formatDateTime(d.uploaded_at)}` : 'Removed with Google Drive'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="min-h-0 flex flex-col">
+            {cur && (
+              <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-100 truncate">{cur.label}</div>
+                  {cur.name && <div className="text-[11px] text-slate-500 truncate">{cur.name}</div>}
+                </div>
+                {cur.available && (
+                  <>
+                    <a href={documentUrl(cur.document_id)} target="_blank" rel="noreferrer"
+                      className="h-8 px-3 rounded-lg border border-slate-800 text-[12px] text-slate-300 hover:bg-slate-900 flex items-center gap-1">
+                      <Icon name="open_in_new" className="text-[16px]" />Open</a>
+                    <a href={`${documentUrl(cur.document_id)}?download=true`}
+                      className="h-8 px-3 rounded-lg bg-sky-600 text-[12px] text-white hover:opacity-90 flex items-center gap-1">
+                      <Icon name="download" className="text-[16px]" />Download</a>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="flex-1 min-h-0 bg-[radial-gradient(circle_at_center,#0f172a,#020617)] flex items-center justify-center p-3">
+              {!cur ? null : !cur.available ? (
+                <div className="text-center max-w-sm">
+                  <Icon name="cloud_off" className="text-[44px] text-rose-400" />
+                  <div className="text-sm font-semibold text-slate-200 mt-2">This file is no longer anywhere</div>
+                  <div className="text-[12.5px] text-slate-400 mt-1">Its only copy was in Google Drive and was removed there. Ask them on WhatsApp to upload it again.</div>
+                </div>
+              ) : isImage(cur.content_type) ? (
+                <img key={cur.document_id} src={documentUrl(cur.document_id)} alt={cur.label}
+                  className="max-h-full max-w-full object-contain rounded-lg shadow-xl" />
+              ) : cur.content_type === 'application/pdf' ? (
+                <iframe key={cur.document_id} src={documentUrl(cur.document_id)} title={cur.label}
+                  className="w-full h-full rounded-lg bg-white" />
+              ) : (
+                <a href={`${documentUrl(cur.document_id)}?download=true`} className="text-sky-300 hover:underline text-sm">Download to open this file</a>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -749,10 +881,6 @@ const ApplicationDetails: React.FC<{
         <div className="flex flex-wrap gap-2 text-sm">
           <a href={`#inbox/${app.phone.replace(/\D/g, '')}`} className="h-9 px-3.5 rounded-lg bg-sky-600 text-white hover:opacity-90 flex items-center gap-1.5">
             <Icon name="chat" className="text-[18px]" />Open chat in Inbox</a>
-          {app.drive_folder_url && (
-            <a href={app.drive_folder_url} target="_blank" rel="noreferrer" className="h-9 px-3.5 rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800 flex items-center gap-1.5">
-              <Icon name="folder_open" className="text-[18px]" />Drive folder</a>
-          )}
         </div>
         <div>
           <div className="text-xs font-semibold text-slate-400 mb-2">Documents ({app.documents_count}/{app.documents_total})</div>
@@ -760,15 +888,25 @@ const ApplicationDetails: React.FC<{
             <ul className="grid sm:grid-cols-2 gap-2">
               {app.documents.map(d => (
                 <li key={d.document_id}>
-                  <a href={d.drive_url || documentUrl(d.document_id)} target="_blank" rel="noreferrer"
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-sky-500">
-                    <Icon name="description" className="text-[20px] text-sky-300" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm text-slate-200 truncate">{d.label}</span>
-                      {d.name && <span className="block text-[11px] text-slate-500 truncate">{d.name}</span>}
-                    </span>
-                    <Icon name="open_in_new" className="text-[16px] text-slate-500" />
-                  </a>
+                  {d.available ? (
+                    <a href={documentUrl(d.document_id)} target="_blank" rel="noreferrer"
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-sky-500">
+                      <Icon name="description" className="text-[20px] text-sky-300" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-slate-200 truncate">{d.label}</span>
+                        {d.name && <span className="block text-[11px] text-slate-500 truncate">{d.name}</span>}
+                      </span>
+                      <Icon name="open_in_new" className="text-[16px] text-slate-500" />
+                    </a>
+                  ) : (
+                    <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-900/60 border border-rose-900/50" title="Its only copy was in Google Drive and was removed there">
+                      <Icon name="cloud_off" className="text-[20px] text-rose-400" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-slate-300 truncate">{d.label}</span>
+                        <span className="block text-[11px] text-rose-300/80 truncate">Removed with Google Drive: ask them to upload again</span>
+                      </span>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

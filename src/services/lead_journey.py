@@ -71,7 +71,7 @@ EVENT_OF: Dict[str, tuple] = {
     "already_submitted": ("Wrote again after uploading", "Told them their documents are already with us"),
     "not_served_again": ("Wrote again from outside our area", "Reminded them Eko does not serve there yet"),
     "guidance_more": ("Asked a question", "Answered it"),
-    "esaf_details": ("Wanted to know about ESAF", "Sent ESAF's details: ₹1,999 registration, Micro ATM ₹1,300 + GST"),
+    "esaf_details": ("Wanted to know about ESAF", "Sent ESAF's details: ₹2,100 registration, Micro ATM ₹1,300 + GST"),
     "esaf_yes": ("Wants to become an ESAF banking agent", "The team will call to complete the registration"),
     "esaf_no": ("Said no to ESAF too", "Closed politely"),
 }

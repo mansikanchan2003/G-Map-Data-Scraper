@@ -163,6 +163,39 @@ export const cleanUp = (items: { phone: string; scope: string }[]) =>
   call<{ cleaned: number; skipped: number; files: number; messages: number; drive_errors: string[] }>(
     '/retention/clean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) });
 
+// --- Stored documents: kept in DISHA's own database (services/retention, document_store) ----
+
+export interface StoredFile {
+  document_id: string;
+  type: string;
+  label: string;
+  name: string | null;
+  content_type: string;
+  size_bytes: number;
+  uploaded_at: string | null;
+  /** False when its only copy was in Google Drive (before 11 Dec 2026) and was removed there. */
+  available: boolean;
+}
+
+export interface StoredPerson {
+  phone: string;
+  name: string | null;
+  submitted_at: string | null;
+  files: StoredFile[];
+  bytes: number;
+}
+
+export interface StoredDocuments { people: StoredPerson[]; files: number; missing: number; bytes: number }
+
+const post = <T,>(path: string, body: unknown) =>
+  call<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+export const fetchStoredDocuments = () => call<StoredDocuments>('/documents');
+export const deleteDocument = (documentId: string, reason: string) =>
+  post<{ phone: string; type: string }>(`/documents/${documentId}/delete`, { reason });
+export const deletePersonsDocuments = (phone: string, reason: string) =>
+  post<{ files: number }>(`/documents/person/${encodeURIComponent(phone)}/delete`, { reason });
+
 // --- The audit log (services/audit) -------------------------------------------------
 
 export interface AuditRow {

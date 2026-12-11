@@ -6,8 +6,8 @@ photo or PDF a campaign contact sends is read on our own server (Tesseract OCR;
 nothing leaves it: these are identity documents) and recognised from its words:
 the Aadhaar number, "Income Tax Department", "Election Commission", an IFSC, a
 board's marksheet... A recognised one is filed with the person's documents under
-its own name ("Aadhaar Card.jpg"), copied to their Drive folder like an upload,
-and counts towards the upload page. Once every required document is in, the
+its own name ("Aadhaar Card.jpg"), kept on our server like an upload (never in
+Google Drive, 11 Dec 2026), and counts towards the upload page. Once every required document is in, the
 person is thanked and the bot stops asking (onboarding_bot.documents_submitted),
 and the admin and Kavya get the documents report. A file it cannot place is left
 for a person to look at.
@@ -18,7 +18,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import uuid
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -113,17 +112,12 @@ def ocr(path: str, mime: str) -> str:
 
 def _file(db: Session, conv: WhatsAppConversation, key: str, src: str, mime: str) -> OnboardingDocument:
     """File it with the person's documents, under its own name; the caller commits."""
-    from src.routers.onboarding import DOCS_DIR
+    from src.services import document_store
     ext = os.path.splitext(src)[1].lstrip(".").lower() or "bin"
-    folder = os.path.join(DOCS_DIR, re.sub(r"\D", "", conv.phone))
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"{key}-{uuid.uuid4().hex}.{ext}")
-    shutil.copyfile(src, path)
-    doc = OnboardingDocument(document_id=uuid.uuid4().hex, phone=conv.phone, doc_type=key,
-                             original_name=f"{NAMES.get(key, 'Document')}.{ext}", stored_path=path,
-                             content_type=mime, size_bytes=os.path.getsize(path))
-    db.add(doc)
-    return doc
+    with open(src, "rb") as fh:
+        data = fh.read()
+    return document_store.save(db, conv.phone, key, data, f"{NAMES.get(key, 'Document')}.{ext}", mime,
+                               replace=False)
 
 
 def process(db: Session, msg: WhatsAppMessage, read=ocr) -> Optional[str]:
@@ -134,6 +128,9 @@ def process(db: Session, msg: WhatsAppMessage, read=ocr) -> Optional[str]:
     payload = dict(msg.payload or {})
     path = payload.get("stored")
     if msg.direction != "IN" or msg.kind not in ("image", "document") or not path or payload.get("document"):
+        return None
+    from src.services import agent_controls
+    if not agent_controls.is_on(db, "chat_documents"):
         return None
     conv = db.get(WhatsAppConversation, msg.phone)
     if conv is None or not (conv.bot_data or {}).get("campaign"):
@@ -179,8 +176,6 @@ def _all_in(db: Session, conv: WhatsAppConversation) -> None:
         db.commit()
         from src.services import documents_report
         documents_report.send(conv.phone, bot.public_base_url())
-    from src.services import drive_uploads
-    drive_uploads.save_in_background(conv.phone)
 
 
 def process_in_background(message_ids: list) -> None:

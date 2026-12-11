@@ -89,7 +89,7 @@ class _Meta:
 @contextlib.contextmanager
 def _stand_ins() -> Iterator[None]:
     """Swap the outside world for stand-ins, and put everything back afterwards."""
-    from src.services import drive_uploads, inbox, notifier, onboarding_bot, pincode_coverage
+    from src.services import inbox, notifier, onboarding_bot, pincode_coverage
     saved = []
 
     def swap(obj, name, value):
@@ -98,7 +98,6 @@ def _stand_ins() -> Iterator[None]:
 
     swap(inbox, "MetaWhatsAppService", _Meta)
     swap(pincode_coverage, "_locate_or_none", lambda pin: PLACES.get(pin))
-    swap(drive_uploads, "save_in_background", lambda phone: None)
     swap(notifier, "_send", lambda to, subject, body: True)
     swap(onboarding_bot, "GUIDANCE_TODAY_UNTIL", 0)
     os.environ.setdefault("PUBLIC_BASE_URL", "https://golden.example.in")

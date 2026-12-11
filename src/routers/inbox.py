@@ -13,11 +13,12 @@ import logging
 import os
 from datetime import datetime
 from typing import List, Optional
+from urllib.parse import quote
 
 from contextvars import ContextVar
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -29,7 +30,7 @@ from src.models.user import User
 from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate
 from src.routers.auth import current_admin, current_user
 from src.services import dispositions as dz, followups, handover, nudge_templates, tickets
-from src.services import drive_uploads, inbox, onboarding_bot, opt_out
+from src.services import document_store, inbox, onboarding_bot, opt_out
 
 logger = logging.getLogger("gmap_scraper.inbox")
 
@@ -196,9 +197,6 @@ class BotSettingsResponse(BotSettings):
     radius_km: float
     documents: List[dict]
     public_base_url_set: bool
-    drive_configured: bool
-    # Who the Drive folder must be shared with.
-    drive_service_account: Optional[str] = None
 
 
 def _phone(digits: str) -> str:
@@ -792,8 +790,6 @@ def get_bot_settings(db: Session = Depends(get_db)):
     return BotSettingsResponse(
         **cfg, radius_km=RADIUS_KM, documents=onboarding_bot.DOCUMENTS,
         public_base_url_set=bool((os.environ.get("PUBLIC_BASE_URL") or "").strip()),
-        drive_configured=drive_uploads.configured(),
-        drive_service_account=drive_uploads.service_account_email(),
     )
 
 
@@ -810,31 +806,22 @@ def get_document(document_id: str, download: bool = False, db: Session = Depends
     doc = db.query(OnboardingDocument).filter(OnboardingDocument.document_id == document_id).first()
     if doc is not None and not _may_see(db, doc.phone):
         raise HTTPException(status_code=404, detail="Document not found")
-    # Once in Drive the local copy is gone; Drive decides who may open it.
-    if doc is not None and doc.drive_url and not os.path.isfile(doc.stored_path):
-        return RedirectResponse(doc.drive_url, status_code=302)
-    if doc is None or not os.path.isfile(doc.stored_path):
+    if doc is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    name = doc.original_name or os.path.basename(doc.stored_path)
-    return FileResponse(
-        doc.stored_path, media_type=doc.content_type, filename=name,
-        content_disposition_type="attachment" if download else "inline",
-    )
-
-
-@router.post("/conversations/{digits}/drive")
-def save_to_drive(digits: str, db: Session = Depends(get_db)):
-    """Copy this person's documents to Google Drive again, after a failure."""
-    conv = _get_conversation(db, digits)
-    try:
-        copied = drive_uploads.save_conversation(db, conv)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)[:500])
-    failed = db.query(OnboardingDocument).filter(
-        OnboardingDocument.phone == conv.phone, OnboardingDocument.drive_file_id.is_(None)).count()
-    if failed:
-        raise HTTPException(status_code=502, detail=f"{failed} file(s) could not be copied to Drive")
-    return {"copied": copied, "folder_url": conv.drive_folder_url}
+    data = document_store.read(db, doc)
+    if data is None:
+        # Before 11 Dec 2026 a file's only copy could be in Google Drive; those were removed there.
+        if doc.drive_file_id:
+            raise HTTPException(status_code=410, detail="This file was kept only in Google Drive and has been removed "
+                                                        "there. Ask the person to upload it again.")
+        raise HTTPException(status_code=404, detail="Document not found")
+    name = doc.original_name or f"{doc.doc_type}"
+    # Only PDFs and pictures open in the page; anything else is downloaded.
+    inline = not download and doc.content_type in _INLINE_TYPES
+    disposition = f"{'inline' if inline else 'attachment'}; filename*=utf-8''{quote(name)}"
+    return Response(content=data, media_type=doc.content_type,
+                    headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 # Shown in the page itself; anything else is only ever downloaded, so a file

@@ -203,6 +203,52 @@ def clean_up(req: CleanRequest, db: Session = Depends(get_db), admin: User = Dep
     return out
 
 
+# --- Stored documents (services/retention, services/document_store) ------------------
+
+class DeleteDocuments(BaseModel):
+    # Why, kept with the deletion in the person's activity (e.g. "Asked to be removed on 11 Dec").
+    reason: str
+
+
+@router.get("/documents")
+def stored_documents(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Every applicant's documents held in DISHA's database (admin and managers)."""
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="Only the admin and managers can see stored documents")
+    from src.services import retention
+    return retention.stored_documents(db)
+
+
+@router.post("/documents/{document_id}/delete")
+def delete_document(document_id: str, req: DeleteDocuments, db: Session = Depends(get_db),
+                    admin: User = Depends(current_admin)):
+    """Delete one document for good (admin only)."""
+    from src.services import retention
+    if not req.reason.strip():
+        raise HTTPException(status_code=400, detail="Say why it is being deleted.")
+    try:
+        out = retention.delete_document(db, document_id, admin.email, req.reason.strip())
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    db.commit()
+    return out
+
+
+@router.post("/documents/person/{phone}/delete")
+def delete_persons_documents(phone: str, req: DeleteDocuments, db: Session = Depends(get_db),
+                             admin: User = Depends(current_admin)):
+    """Delete all of one person's documents for good; the chat is kept (admin only)."""
+    from src.services import retention
+    if not req.reason.strip():
+        raise HTTPException(status_code=400, detail="Say why they are being deleted.")
+    try:
+        out = retention.erase(db, phone, admin.email, req.reason.strip(), retention.DOCUMENTS)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    db.commit()
+    return out
+
+
 # --- The audit log (services/audit) ---------------------------------------------------
 
 @router.get("/audit")

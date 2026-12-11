@@ -38,6 +38,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Could not seed the bootstrap admin: {e}")
 
+    # Documents saved on disk before 11 Dec 2026 move into DISHA's database (services/document_store).
+    try:
+        from src.database import SessionLocal
+        from src.services import document_store
+        db = SessionLocal()
+        try:
+            document_store.import_local_files(db)
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error(f"Could not move older documents into the database: {e}")
+
     # Partner organisations: their categories, and jobs for every SBI branch
     # PIN. Idempotent, so a branch added later gets its jobs at the next start.
     try:

@@ -52,9 +52,9 @@ STEP_NEXT = {
                         "rehta hai, aur poochiye kya ₹3–5 lakh ho sakta hai.", "invest_explained"),
     bot.ESAF_OFFERED: ("SBI ke liye invest nahi kar sakte; bot ne ESAF banking agent ka option bataya. Poochiye kya "
                        "woh iske baare mein jaanna chahenge.", "esaf_offer"),
-    bot.ESAF_DETAILS: ("ESAF ki details bhej di hain (₹1,999 registration, Micro ATM ₹1,300 + GST). Poochiye kya aage "
+    bot.ESAF_DETAILS: ("ESAF ki details bhej di hain (₹2,100 registration, Micro ATM ₹1,300 + GST). Poochiye kya aage "
                        "badhna hai.", "esaf_details"),
-    bot.ESAF_INTERESTED: ("ESAF banking agent banna chahte hain. Call karke ₹1,999 registration, Aceware ka shop "
+    bot.ESAF_INTERESTED: ("ESAF banking agent banna chahte hain. Call karke ₹2,100 registration, Aceware ka shop "
                           "verification aur agreement samjhaiye.", None),
     bot.ESAF_DECLINED: ("ESAF ke liye bhi mana kiya. Politely thank you boliye.", None),
     bot.HANDOVER: ("Teen baar galat PIN code ke baad bot ne inhe team ko diya. Call kijiye ya PIN dobara maangiye.", "ask_pin"),

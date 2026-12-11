@@ -33,7 +33,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from src.models.app_setting import AppSetting
-from src.models.inbox import (AttentionTicket, ChatActivity, LeadJourney, LeadJourneyStep, OnboardingDocument,
+from src.models.inbox import (AttentionTicket, ChatActivity, DocumentFile, LeadJourney, LeadJourneyStep, OnboardingDocument,
                               WhatsAppConversation, WhatsAppMessage)
 from src.services import inbox
 
@@ -134,7 +134,58 @@ def clean(db: Session, items: List[dict], by: str) -> dict:
             "drive_errors": [e for d in done for e in d["drive_errors"]]}
 
 
+# --- Stored documents (Agent quality → Personal data → Documents) ---------------------
+
+def stored_documents(db: Session) -> dict:
+    """Everyone whose documents DISHA holds, with each file, newest first. Numbers only as the last four."""
+    docs = db.query(OnboardingDocument).order_by(OnboardingDocument.uploaded_at.desc()).all()
+    have = {i for (i,) in db.query(DocumentFile.document_id)} | {
+        d.document_id for d in docs if d.stored_path and not d.stored_path.startswith("db:") and os.path.isfile(d.stored_path)}
+    convs = {c.phone: c for c in db.query(WhatsAppConversation).filter(
+        WhatsAppConversation.phone.in_({d.phone for d in docs})).all()} if docs else {}
+    people = {}
+    for d in docs:
+        c = convs.get(d.phone)
+        p = people.setdefault(d.phone, {
+            "phone": d.phone, "name": c.profile_name if c else None,
+            "submitted_at": inbox.aware(c.documents_submitted_at).isoformat() if c and c.documents_submitted_at else None,
+            "files": [], "bytes": 0})
+        ok = d.document_id in have
+        p["files"].append({"document_id": d.document_id, "type": d.doc_type,
+                           "label": d.doc_type.replace("_", " ").capitalize(),
+                           "name": d.original_name, "content_type": d.content_type, "size_bytes": d.size_bytes,
+                           "uploaded_at": inbox.aware(d.uploaded_at).isoformat() if d.uploaded_at else None,
+                           "available": ok})
+        p["bytes"] += d.size_bytes if ok else 0
+    out = list(people.values())
+    return {"people": out, "files": sum(len(p["files"]) for p in out),
+            "missing": sum(1 for p in out for f in p["files"] if not f["available"]),
+            "bytes": sum(p["bytes"] for p in out)}
+
+
+def delete_document(db: Session, document_id: str, by: str, reason: str) -> dict:
+    """Delete one document and its file (the admin, from Agent quality). The caller commits."""
+    doc = db.get(OnboardingDocument, document_id)
+    if doc is None:
+        raise ValueError("No such document")
+    phone, kind = doc.phone, doc.doc_type
+    _delete_document(db, doc)
+    db.add(ChatActivity(activity_id=os.urandom(16).hex(), phone=phone, kind="document_deleted", value=kind,
+                        note=reason[:500], by=by, at=inbox.now()))
+    db.flush()
+    logger.info(f"retention event=DOCUMENT_DELETED phone=...{phone[-4:]} doc={kind} by={by}")
+    return {"phone": phone, "type": kind}
+
+
 # --- Erasing -------------------------------------------------------------------------
+
+def _delete_document(db: Session, doc: OnboardingDocument) -> None:
+    """A document, its file in document_files, and an older copy on disk (as services/document_store.delete)."""
+    db.query(DocumentFile).filter(DocumentFile.document_id == doc.document_id).delete(synchronize_session=False)
+    if doc.stored_path and not doc.stored_path.startswith("db:"):
+        _remove_file(doc.stored_path)
+    db.delete(doc)
+
 
 def _remove_file(path: Optional[str]) -> None:
     if path and os.path.isfile(path):
@@ -166,8 +217,7 @@ def erase(db: Session, phone: str, by: str, reason: str, scope: str = ALL, note:
                 drive_errors.append(str(e)[:200])
                 logger.warning(f"retention event=DRIVE_NOT_TRASHED phone=...{phone[-4:]} error={str(e)[:200]}")
         for d in docs:
-            _remove_file(d.stored_path)
-            db.delete(d)
+            _delete_document(db, d)
             files += 1
         conv.drive_folder_url = None
         conv.upload_token = None

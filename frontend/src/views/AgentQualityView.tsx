@@ -4,12 +4,14 @@ import { BackToParent } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
   cleanUp, fetchAudit, fetchRetention, saveRetention, type AuditRow, type RetentionState,
+  deleteDocument, deletePersonsDocuments, fetchStoredDocuments, type StoredDocuments,
   acceptPatch, dismissPatch, fetchAgentQuality, fetchAgentRun, fetchAgentRuns, fetchControls, fetchCopyTrial, fetchGolden,
   fetchLearning, fetchSources, setSwitch, startCopyTrial, tryReply, undoPatch,
   type AgentQuality, type AgentRun, type ContextChunk, type Controls, type CopyTrial, type Draft, type GateReport,
   type BotAction, type GoldenHistory, type Learning, type Patch, type Reading, type SourceRow,
 } from '../api/agents';
 import { formatDateTime } from '../utils/datetime';
+import { documentUrl } from '../api/applications';
 
 /**
  * The agents' control cockpit (the team's blueprint and its "Context & Harness
@@ -1196,6 +1198,7 @@ export const AgentQualityView: React.FC<{ can?: (t: NavTab) => boolean; isAdmin?
         <SystemHealthPanel />
         <ControlsCard isAdmin={isAdmin} tokens={contextTokens} />
         <PersonalDataCard isAdmin={isAdmin} />
+        {canAudit && <DocumentsCard isAdmin={isAdmin} />}
         {canAudit && <AuditCard />}
 
         {golden && <GoldenCard g={golden} />}
@@ -1324,7 +1327,7 @@ const PersonalDataCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     if (!s) return;
     const items = s.due.filter(d => picked.has(`${d.phone}|${d.scope}`)).map(d => ({ phone: d.phone, scope: d.scope }));
     if (!items.length || !window.confirm(`Clean up ${items.length} chat${items.length > 1 ? 's' : ''} now? ` +
-      'Message text is replaced, files are deleted from the server and Drive files go to Drive\'s trash. This cannot be undone here.')) return;
+      'Message text is replaced and documents are deleted from DISHA\'s database. This cannot be undone.')) return;
     setBusy(true); setMsg(null);
     try {
       const r = await cleanUp(items);
@@ -1447,6 +1450,161 @@ const PersonalDataCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
               );
             })}
           </ul>
+        </div>
+      </div>
+    </Card>
+  );
+};
+
+
+// ---------------------------------------------------------------------------
+// Stored documents (11 Dec 2026): every applicant's files, kept in DISHA's own
+// database (document_files), never in Google Drive. Admin and managers see
+// them; only the admin deletes, one file or a person's all, with a reason.
+// ---------------------------------------------------------------------------
+
+const MB = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const DOC_TINT = ['#38bdf8', '#a78bfa', '#34d399', '#f59e0b', '#fb7185', '#22d3ee', '#f472b6', '#a3e635'];
+
+const DocumentsCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
+  const [s, setS] = useState<StoredDocuments | null>(null);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = () => fetchStoredDocuments().then(setS).catch(e => setMsg({ ok: false, text: e.message }));
+  useEffect(() => { load(); }, []);
+
+  const byType = useMemo(() => {
+    const m = new Map<string, number>();
+    s?.people.forEach(p => p.files.forEach(f => m.set(f.label, (m.get(f.label) || 0) + 1)));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [s]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (s?.people || []).filter(p => !t || (p.name || '').toLowerCase().includes(t) || p.phone.includes(t));
+  }, [s, q]);
+
+  const run = async (what: () => Promise<unknown>, done: string) => {
+    setBusy(true); setMsg(null);
+    try { await what(); setMsg({ ok: true, text: done }); await load(); }
+    catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  };
+  const dropFile = (id: string, label: string) => {
+    const reason = window.prompt(`Delete "${label}" for good? It cannot be brought back.\n\nWhy is it being deleted?`);
+    if (reason?.trim()) run(() => deleteDocument(id, reason.trim()), `Deleted ${label}.`);
+  };
+  const dropPerson = (phone: string, who: string, n: number) => {
+    const reason = window.prompt(`Delete all ${n} document${n > 1 ? 's' : ''} of ${who} for good? The chat is kept.\n\nWhy?`);
+    if (reason?.trim()) run(() => deletePersonsDocuments(phone, reason.trim()), `Deleted ${who}'s documents.`);
+  };
+
+  if (!s) return null;
+  const maxType = Math.max(1, ...byType.map(([, n]) => n));
+  const tiles = [
+    { icon: 'group', label: 'People', value: num(s.people.length), tint: '#38bdf8' },
+    { icon: 'description', label: 'Files', value: num(s.files), tint: '#a78bfa' },
+    { icon: 'database', label: 'In DISHA\'s database', value: MB(s.bytes), tint: '#34d399' },
+    { icon: 'cloud_off', label: 'Lost with Drive', value: num(s.missing), tint: s.missing ? '#fb7185' : '#64748b' },
+  ];
+
+  return (
+    <Card title="Documents" icon="folder_shared"
+      sub="Every applicant's documents, kept in DISHA's own database and never sent to Google Drive"
+      right={(
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-emerald-950 text-emerald-300">
+          <Icon name="lock" className="text-[15px]" />On DISHA's server only
+        </span>
+      )}>
+      {msg && <div className={`mb-3 p-2.5 rounded-lg border text-[12.5px] ${msg.ok ? 'border-emerald-800/60 bg-emerald-950 text-emerald-300' : 'border-rose-800/60 bg-rose-950 text-rose-300'}`}>{msg.text}</div>}
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-4">
+        {tiles.map(t => (
+          <div key={t.label} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 relative overflow-hidden">
+            <div className="absolute -right-3 -top-3 h-16 w-16 rounded-full opacity-15" style={{ background: t.tint }} />
+            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-semibold text-slate-500">
+              <Icon name={t.icon} className="text-[15px]" />{t.label}
+            </div>
+            <div className="text-2xl font-bold tabular-nums mt-1" style={{ color: t.tint }}>{t.value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-[0.8fr_1.7fr]">
+        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+          <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 mb-3 flex items-center gap-1.5">
+            <Icon name="bar_chart" className="text-[15px]" />By document
+          </div>
+          {byType.length === 0 ? <div className="text-[12.5px] text-slate-500">No documents yet.</div> : (
+            <ul className="space-y-2.5">
+              {byType.map(([label, n], i) => (
+                <li key={label}>
+                  <div className="flex justify-between text-[12px] text-slate-300"><span className="truncate pr-2">{label}</span><span className="tabular-nums text-slate-400">{n}</span></div>
+                  <div className="h-1.5 rounded-full bg-slate-800 mt-1 overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${(n / maxType) * 100}%`, background: DOC_TINT[i % DOC_TINT.length] }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 min-w-0">
+          <div className="flex items-center gap-2 mb-3">
+            <div className="relative flex-1">
+              <Icon name="search" className="text-[16px] text-slate-500 absolute left-2 top-1/2 -translate-y-1/2" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name or number"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-7 pr-2.5 py-1.5 text-[13px] text-slate-100" />
+            </div>
+            {!isAdmin && <span className="text-[11px] text-slate-500">Only the admin can delete</span>}
+          </div>
+          {shown.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center py-8 text-slate-500">
+              <Icon name="folder_off" className="text-[34px] text-slate-600" />
+              <div className="text-[13px] text-slate-300 mt-2 font-semibold">{q ? 'No one matches' : 'No documents stored'}</div>
+            </div>
+          ) : (
+            <ul className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
+              {shown.map(p => {
+                const who = p.name || `…${p.phone.slice(-4)}`;
+                const lost = p.files.filter(f => !f.available).length;
+                return (
+                  <li key={p.phone} className="rounded-lg border border-slate-800">
+                    <div className="flex items-center gap-2.5 px-2.5 py-2 text-[12.5px]">
+                      <button onClick={() => setOpen(open === p.phone ? null : p.phone)} className="flex items-center gap-2 flex-1 min-w-0 text-left">
+                        <Icon name={open === p.phone ? 'expand_less' : 'expand_more'} className="text-[18px] text-slate-500" />
+                        <span className="text-slate-200 truncate">{p.name || 'No name'} <span className="text-slate-500 font-mono-code">…{p.phone.slice(-4)}</span></span>
+                      </button>
+                      <span className="px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-violet-950 text-violet-300">{p.files.length} file{p.files.length > 1 ? 's' : ''}</span>
+                      {lost > 0 && <span className="px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-rose-950 text-rose-300">{lost} lost</span>}
+                      <span className="text-slate-500 whitespace-nowrap hidden sm:inline">{p.submitted_at ? `submitted ${ago(p.submitted_at)}` : 'not submitted'}</span>
+                      <a href={`#applications/${p.phone.replace(/\D/g, '')}`} title="Open in Applications" className="text-sky-400 hover:text-sky-300"><Icon name="open_in_new" className="text-[17px]" /></a>
+                      {isAdmin && (
+                        <button onClick={() => dropPerson(p.phone, who, p.files.length)} disabled={busy} title="Delete all their documents"
+                          className="text-slate-500 hover:text-rose-300 disabled:opacity-50"><Icon name="delete_sweep" className="text-[18px]" /></button>
+                      )}
+                    </div>
+                    {open === p.phone && (
+                      <ul className="border-t border-slate-800 px-2.5 py-2 grid sm:grid-cols-2 gap-1.5">
+                        {p.files.map(f => (
+                          <li key={f.document_id} className="flex items-center gap-2 rounded-md bg-slate-900 px-2 py-1.5 text-[12px]">
+                            <Icon name={f.content_type === 'application/pdf' ? 'picture_as_pdf' : 'image'} className={`text-[18px] ${f.available ? 'text-sky-300' : 'text-slate-600'}`} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-slate-200">{f.label}</span>
+                              <span className="block truncate text-[10.5px] text-slate-500">{f.available ? `${MB(f.size_bytes)} · ${ago(f.uploaded_at)}` : 'Removed with Google Drive: ask them to upload again'}</span>
+                            </span>
+                            {f.available && <a href={documentUrl(f.document_id)} target="_blank" rel="noreferrer" title="View" className="text-sky-400 hover:text-sky-300"><Icon name="visibility" className="text-[17px]" /></a>}
+                            {isAdmin && (
+                              <button onClick={() => dropFile(f.document_id, f.label)} disabled={busy} title="Delete this file"
+                                className="text-slate-500 hover:text-rose-300 disabled:opacity-50"><Icon name="delete" className="text-[17px]" /></button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
     </Card>

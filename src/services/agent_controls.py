@@ -63,10 +63,26 @@ AGENTS: Dict[str, dict] = {
                        "on": "A question the bot cannot answer also goes to Claude CLI; a sound answer is sent, "
                              "the ticket is solved, and the bot learns it",
                        "off": "Such questions go only to the team"},
-    "digilocker": {"label": "DigiLocker Fetcher", "does": "Lets applicants fetch their Aadhaar and licence from DigiLocker on the document upload page.", "model": "No AI model: DigiLocker's own service", "open_models": [],
-                   "on": "People can fetch Aadhaar (and their licence) from DigiLocker; each fetch is billed",
+    "digilocker": {"label": "DigiLocker Fetcher", "does": "Lets applicants fetch their documents from DigiLocker on the document upload page. The switches below pick which documents.", "model": "No AI model: DigiLocker's own service", "open_models": [],
+                   "on": "People can fetch the documents switched on below from DigiLocker; each fetch is billed",
                    "off": "The upload page offers uploads only; nothing is fetched or billed"},
+    # One switch per document DigiLocker can give (11 Dec 2026), so one that misbehaves can be turned off alone.
+    "digilocker_aadhaar": {"label": "Aadhaar Fetch (DigiLocker)", "does": "Fetches the applicant's Aadhaar details from DigiLocker; only the last four digits are kept.", "model": "No AI model: DigiLocker through Eko's platform", "open_models": [],
+                           "on": "The upload page offers Aadhaar from DigiLocker (billed Rs 2.50 + GST a fetch)",
+                           "off": "Aadhaar is uploaded only, never fetched"},
+    "digilocker_pan": {"label": "PAN Fetch (DigiLocker)", "does": "Fetches the applicant's PAN from DigiLocker. Off by default: on 30 Oct 2026 Eko answered PAN fetches with success (200) but no name or PAN number.", "model": "No AI model: DigiLocker through Eko's platform", "open_models": [],
+                       "default": False,
+                       "on": "The upload page offers PAN from DigiLocker (billed per fetch, even when the reply has no PAN)",
+                       "off": "PAN is uploaded only, never fetched"},
+    "digilocker_dl": {"label": "Driving Licence Fetch (DigiLocker)", "does": "Fetches the applicant's driving licence from DigiLocker.", "model": "No AI model: DigiLocker through Eko's platform", "open_models": [],
+                      "on": "The upload page offers the licence from DigiLocker (billed per fetch)",
+                      "off": "The licence is uploaded only, never fetched"},
+    "chat_documents": {"label": "Chat Document Reader", "does": "Reads photos and PDFs people send in the WhatsApp chat (Tesseract, on DISHA's server) and files the ones it recognises as their documents.", "model": "No AI model: Tesseract OCR on DISHA's own server", "open_models": ["Tesseract"],
+                       "on": "A PAN, Aadhaar or other document sent in the chat is filed with the person's documents",
+                       "off": "Files sent in the chat stay in the chat only; people use the upload page"},
 }
+# Which switch decides each document DigiLocker can give (eko_digilocker.DOCUMENT_TYPES).
+DIGILOCKER_SWITCH = {"AADHAAR": "digilocker_aadhaar", "PAN": "digilocker_pan", "DRIVING_LICENSE": "digilocker_dl"}
 # The template agents' context, piece by piece (template_studio.prompt_context's sources).
 CONTEXT: Dict[str, dict] = {
     "approved_example": {"label": "Approved examples", "about": "Meta-approved templates in the same language"},
@@ -100,8 +116,18 @@ def _save(db: Session, data: dict) -> None:
     db.commit()
 
 
+def _default(agent: str) -> bool:
+    return AGENTS.get(agent, {}).get("default", True)
+
+
 def is_on(db: Session, agent: str) -> bool:
-    return (_load(db).get("agents") or {}).get(agent, {}).get("on", True)
+    return (_load(db).get("agents") or {}).get(agent, {}).get("on", _default(agent))
+
+
+def digilocker_types(db: Session) -> tuple:
+    """The documents the upload page may fetch from DigiLocker now, by their switches."""
+    from src.services import eko_digilocker
+    return tuple(t for t in eko_digilocker.DOCUMENT_TYPES if is_on(db, DIGILOCKER_SWITCH[t]))
 
 
 def context_on(db: Session, source: str) -> bool:
@@ -112,7 +138,7 @@ def state(db: Session) -> dict:
     data = _load(db)
     agents, context = data.get("agents") or {}, data.get("context") or {}
     return {
-        "agents": [{"key": k, **meta, "enabled": agents.get(k, {}).get("on", True),
+        "agents": [{"key": k, **meta, "enabled": agents.get(k, {}).get("on", _default(k)),
                     "changed_by": agents.get(k, {}).get("by"), "changed_at": agents.get(k, {}).get("at")}
                    for k, meta in AGENTS.items()],
         "context": [{"key": k, **meta, "enabled": context.get(k, {}).get("on", True),

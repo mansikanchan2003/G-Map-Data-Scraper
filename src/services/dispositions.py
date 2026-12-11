@@ -118,12 +118,12 @@ CATEGORIES: List[Category] = [
         Sub("int_not_sbi", "Not qualified for SBI branch code", "interested",
             "Journey continues; kept for another proposal (BT, HDFC...)", "Bot"),
         # Not in the sheet (11 Nov 2026): could not invest for SBI, and said yes to ESAF Small Finance
-        # Bank's banking agent. The team calls to take the ₹1,999 registration, arrange Aceware's
+        # Bank's banking agent. The team calls to take the ₹2,100 registration, arrange Aceware's
         # shop verification and the agreement.
         Sub("int_esaf", "Interested in ESAF", "interested",
-            "Call: ₹1,999 registration, Aceware's shop verification, agent agreement", "Human",
+            "Call: ₹2,100 registration, Aceware's shop verification, agent agreement", "Human",
             (Step("esaf_call", NOW, HUMAN, TASK, cancel_on_reply=False,
-                  task="Call them to register as an ESAF banking agent (₹1,999), then arrange Aceware's visit"),),
+                  task="Call them to register as an ESAF banking agent (₹2,100), then arrange Aceware's visit"),),
             email=True),
         # Not in the sheet (18 Nov 2026): ESAF's counterpart. Someone who chose SBI's CSP on a call
         # (often after being in the ESAF flow). The team confirms the ₹3–5 lakh, then sends SBI's

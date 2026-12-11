@@ -14,8 +14,8 @@ from DigiLocker in one go, and then upload only what DigiLocker did not give
    they do not have, or did not share, comes back refused, and costs nothing.
 
 Each document's details are turned into a one-page PDF and filed as its own
-record, which counts for that row of the upload page, so the inbox, Drive and
-the team see it like an upload. The Aadhaar number is kept as its last four
+record, which counts for that row of the upload page, so the inbox and the
+team see it like an upload. The Aadhaar number is kept as its last four
 digits only, whatever comes.
 
 Production's replies are not the documented shape: Aadhaar's details sit in
@@ -53,19 +53,10 @@ DOCUMENT_TYPE = "AADHAAR"
 # Every type Eko's DigiLocker API serves ("document_type should be AADHAAR/PAN/DRIVING_LICENSE").
 DOCUMENT_TYPES = ("AADHAAR", "PAN", "DRIVING_LICENSE")
 TITLES = {"AADHAAR": "Aadhaar", "PAN": "PAN Card", "DRIVING_LICENSE": "Driving Licence"}
-# The types the upload page asks for. PAN is left out: on 30 Oct 2026 production
-# answered a PAN fetch "success" with gender and date of birth only, no name or
-# number, so nothing could be filed and the fetch was likely billed. Set
-# EKO_DIGILOCKER_DOCUMENTS to add it back once Eko returns the details.
-DEFAULT_TYPES = ("AADHAAR", "DRIVING_LICENSE")
-
-
-def enabled_types() -> tuple:
-    raw = os.environ.get("EKO_DIGILOCKER_DOCUMENTS")
-    if not raw:
-        return DEFAULT_TYPES
-    picked = tuple(t for t in DOCUMENT_TYPES if t in {x.strip().upper() for x in raw.split(",")})
-    return picked or DEFAULT_TYPES
+# Which of them the upload page asks for is the admin's call, one switch each
+# (agent_controls.digilocker_types, 11 Dec 2026). PAN starts off: on 30 Oct 2026
+# production answered a PAN fetch "success" with gender and date of birth only,
+# no name or number, so nothing could be filed and the fetch was likely billed.
 TIMEOUT = 25
 
 # A DigiLocker session left this long is started afresh on the next tap.

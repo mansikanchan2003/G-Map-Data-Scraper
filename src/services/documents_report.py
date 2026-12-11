@@ -64,7 +64,7 @@ def build(db: Session, conv: WhatsAppConversation) -> Dict:
     if data.get("education") == "other":
         steps.append("Below 12th: not eligible for SBI or ESAF. Thank them and close politely.")
     elif esaf:
-        steps += ["ESAF Small Finance Bank: call them to take the ₹1,999 registration "
+        steps += ["ESAF Small Finance Bank: call them to take the ₹2,100 registration "
                   "(and ₹1,300 + GST if they want a Micro ATM device).",
                   "Arrange Aceware's shop verification and the agent agreement on ₹100 stamp paper."]
     elif not in_area:
@@ -76,10 +76,10 @@ def build(db: Session, conv: WhatsAppConversation) -> Dict:
         else:
             steps.append(f"Not qualified for our SBI branch codes: {where} could not be placed near any branch of ours.")
         steps.append("Call them and pitch ESAF Small Finance Bank's banking agent: no big investment, only the "
-                     "₹1,999 registration. " + keen)
+                     "₹2,100 registration. " + keen)
     elif invest is False:
         steps.append("Cannot invest ₹3–5 lakh for SBI: call them and pitch ESAF Small Finance Bank's banking agent "
-                     "(no big investment, ₹1,999 registration). " + keen)
+                     "(no big investment, ₹2,100 registration). " + keen)
     elif q["strongly_qualified"]:
         branch = f"{near['name']} (code {near['code']}), {near['km']:g} km away" if near else "our SBI branch"
         steps += [f"Strongly qualified for SBI: {branch}.",

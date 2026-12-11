@@ -14,7 +14,6 @@ import json
 import logging
 import os
 import re
-import uuid
 from datetime import timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
@@ -24,7 +23,7 @@ from sqlalchemy.orm import Session
 from src.database import get_db
 from src.models.inbox import OnboardingDocument, WhatsAppConversation
 from src.models.whatsapp import WhatsAppAccount
-from src.services import agent_controls, auth_service, drive_uploads, eko_digilocker, inbox, notifier, onboarding_bot
+from src.services import agent_controls, auth_service, document_store, eko_digilocker, inbox, notifier, onboarding_bot
 
 logger = logging.getLogger("gmap_scraper.onboarding")
 
@@ -118,8 +117,8 @@ operator with Eko. <span lang="hi">आपकी जानकारी का उ
 <p>To check whether we can serve your area, to process your application to run a CSP, and to contact you about it.</p>
 <h2>Who sees it</h2>
 <p>Eko's onboarding team. Your application and documents are shared with SBI, and with the service providers we use to
-run this (WhatsApp, Google Drive for document storage, and DigiLocker through Eko's own platform), only as needed for
-your onboarding. We do not sell your information.</p>
+run this (WhatsApp, and DigiLocker through Eko's own platform), only as needed for your onboarding. Your documents
+are stored on Eko's own server, not with any cloud storage service. We do not sell your information.</p>
 <h2>How long we keep it</h2>
 <p>Only as long as your onboarding needs it, under Eko's data retention policy. After that it is removed.</p>
 <h2>Your choices</h2>
@@ -169,7 +168,7 @@ def upload_page(token: str, db: Session = Depends(get_db)):
         "digilocker": {
             "enabled": eko_digilocker.configured() and agent_controls.is_on(db, "digilocker"),
             "rows": {d["row"]: d["label"] for d in onboarding_bot.DIGILOCKER_DOCS
-                     if d["eko"] in eko_digilocker.enabled_types()},
+                     if d["eko"] in agent_controls.digilocker_types(db)},
             "got": sorted(_got(conv)) if conv else [],
         },
     }
@@ -221,27 +220,8 @@ async def upload_file(
 
 
 def _store(db: Session, conv, doc_type: str, data: bytes, name: str, content_type: str, ext: str) -> None:
-    """Keep a document's file, replacing the last one of its kind. The caller commits."""
-    folder = os.path.join(DOCS_DIR, re.sub(r"\D", "", conv.phone))
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"{doc_type}-{uuid.uuid4().hex}.{ext}")
-    with open(path, "wb") as fh:
-        fh.write(data)
-
-    # One file per document: a new upload replaces the last.
-    for old in db.query(OnboardingDocument).filter(
-        OnboardingDocument.phone == conv.phone, OnboardingDocument.doc_type == doc_type
-    ).all():
-        try:
-            os.remove(old.stored_path)
-        except OSError:
-            pass
-        db.delete(old)
-
-    db.add(OnboardingDocument(
-        document_id=uuid.uuid4().hex, phone=conv.phone, doc_type=doc_type,
-        original_name=name, stored_path=path, content_type=content_type, size_bytes=len(data),
-    ))
+    """Keep a document's file in DISHA's database, replacing the last one of its kind. The caller commits."""
+    document_store.save(db, conv.phone, doc_type, data, name, content_type)
 
 
 # --- Documents from DigiLocker (see services/eko_digilocker) -----------------
@@ -280,7 +260,7 @@ def digilocker_start(token: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail="DigiLocker is not available just now. Please upload your documents instead.")
     got = _got(conv)
     types = [d["eko"] for d in onboarding_bot.DIGILOCKER_DOCS
-             if d["row"] not in got and d["eko"] in eko_digilocker.enabled_types()]
+             if d["row"] not in got and d["eko"] in agent_controls.digilocker_types(db)]
     if not types:
         raise HTTPException(status_code=409, detail="Your documents from DigiLocker are already here.")
     back = f"{onboarding_bot.public_base_url()}/onboard/{token}/digilocker/done"
@@ -378,7 +358,6 @@ def submit(token: str, background: BackgroundTasks, db: Session = Depends(get_db
         # The documents are in either way; the inbox shows the failed thank-you.
         logger.warning(f"onboarding event=THANKS_NOT_SENT phone=...{conv.phone[-4:]} reason={msg.error_reason}")
 
-    background.add_task(drive_uploads.save_in_background, conv.phone)
     # To the admin and every manager (Kavya), with the PIN against our SBI branches and the
     # next step (15 Nov 2026), so the call is not left to one inbox.
     from src.services import documents_report

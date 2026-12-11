@@ -4,7 +4,7 @@ import { CallRecordingsCard } from '../components/CallRecordings';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATTENTION_CHANGED, fetchBotSettings, fetchFaqAnswers, teachTheBot, type FaqAnswer, fetchChatSummary, fetchTickets, fetchConversation, fetchConversations, markConversationRead, setAttention, sendInboxMedia,
-  saveBotSettings, saveDocumentsToDrive, sendInboxMessage, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, erasePerson,
+  saveBotSettings, sendInboxMessage, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, erasePerson,
   type BotSettings, type ChatSummary, type ConversationDetail, type Ticket, type ConversationSummary, type ThreadMessage,
 } from '../api/inbox';
 import { DispositionChip, DispositionDialog, HandoverBar, useDispositionOptions } from '../components/Handover';
@@ -387,17 +387,8 @@ const BotSettingsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 PUBLIC_BASE_URL is not set, so upload links point at localhost and will not open on a phone.
               </div>
             )}
-            <div className={`rounded border p-2.5 ${settings.drive_configured
-              ? 'border-emerald-900 bg-emerald-950/50 text-emerald-300'
-              : 'border-amber-800 bg-amber-950/60 text-amber-300'}`}>
-              {settings.drive_configured
-                ? 'Submitted documents are copied to Google Drive.'
-                : 'Google Drive is not set up (GOOGLE_DRIVE_FOLDER_ID), so documents stay on the server.'}
-              {settings.drive_service_account && (
-                <span className="block mt-1 text-slate-400">
-                  The folder must be in a shared drive, with <span className="font-mono-code text-slate-300">{settings.drive_service_account}</span> as Content manager.
-                </span>
-              )}
+            <div className="rounded border p-2.5 border-emerald-900 bg-emerald-950/50 text-emerald-300">
+              Submitted documents stay on DISHA's own server and open only after signing in here. They are never copied to Google Drive.
             </div>
 
             {error && <div className="text-rose-400">{error}</div>}
@@ -679,19 +670,8 @@ const SummaryCard: React.FC<{
 const Details: React.FC<{
   conv: ConversationDetail;
   onChanged: () => void;
-}> = ({ conv, onChanged }) => {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+}> = ({ conv }) => {
   const coverage = conv.bot_data?.coverage;
-  const notInDrive = conv.document_files.filter(d => !d.drive_url);
-  const driveError = notInDrive.find(d => d.drive_error)?.drive_error;
-
-  const retryDrive = async () => {
-    setBusy(true); setError(null);
-    try { await saveDocumentsToDrive(conv.phone); onChanged(); }
-    catch (e) { setError(errMsg(e)); }
-    finally { setBusy(false); }
-  };
 
   const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div className="flex justify-between gap-3 py-1">
@@ -765,12 +745,6 @@ const Details: React.FC<{
           <h3 className="text-[10px] font-mono-code uppercase tracking-wider text-slate-500">
             Documents {conv.document_files.length > 0 && `(${conv.document_files.length})`}
           </h3>
-          {conv.drive_folder_url && (
-            <a href={conv.drive_folder_url} target="_blank" rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300">
-              <span className="material-symbols-outlined text-[14px]">folder</span>Drive folder
-            </a>
-          )}
         </div>
         {conv.documents_submitted_at && (
           <p className="text-emerald-400 mb-1.5">Submitted {since(conv.documents_submitted_at)} ago</p>
@@ -789,10 +763,8 @@ const Details: React.FC<{
                   <div className="text-[10px] text-slate-500 truncate">{d.original_name} · {sizeLabel(d.size_bytes)}</div>
                 </div>
                 {d.drive_url ? (
-                  <a href={d.drive_url} target="_blank" rel="noreferrer" title="Open in Google Drive"
-                    className="text-sky-400 hover:text-sky-300 shrink-0">
-                    <span className="material-symbols-outlined text-[18px]">add_to_drive</span>
-                  </a>
+                  <span title="Its only copy was in Google Drive and was removed there. Ask them to upload it again."
+                    className="text-[10px] font-semibold text-amber-400 shrink-0">Removed</span>
                 ) : (
                   <>
                     <a href={documentUrl(d.document_id)} target="_blank" rel="noreferrer" title="View"
@@ -809,18 +781,7 @@ const Details: React.FC<{
             ))}
           </ul>
         )}
-        {conv.documents_submitted_at && notInDrive.length > 0 && (
-          <div className="mt-2 rounded border border-amber-800 bg-amber-950/50 p-2 text-amber-300">
-            {notInDrive.length} file{notInDrive.length > 1 ? 's are' : ' is'} not in Google Drive yet.
-            {driveError && <span className="block text-amber-400/80 mt-1 break-words">{driveError}</span>}
-            <button data-edit onClick={retryDrive} disabled={busy}
-              className="mt-2 inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-700 hover:bg-amber-900/50 font-semibold cursor-pointer disabled:opacity-50">
-              <span className="material-symbols-outlined text-[14px]">refresh</span>Try again
-            </button>
-          </div>
-        )}
       </section>
-      {error && <div className="text-rose-400">{error}</div>}
     </div>
   );
 };

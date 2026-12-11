@@ -206,7 +206,7 @@ export interface OnboardingDocument {
   content_type: string;
   size_bytes: number;
   uploaded_at: string;
-  /** Set once the file is in Google Drive; the local copy is gone by then. */
+  /** Set only for files copied to Google Drive before 11 Dec 2026; those copies were removed there. */
   drive_url: string | null;
   /** Why it is not in Drive yet, if a copy was tried and failed. */
   drive_error: string | null;
@@ -234,9 +234,6 @@ export interface BotSettings {
   radius_km: number;
   documents: { key: string; label: string; hint: string | null; required: boolean }[];
   public_base_url_set: boolean;
-  drive_configured: boolean;
-  /** The address the Drive folder has to be shared with. */
-  drive_service_account: string | null;
 }
 
 const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
@@ -466,8 +463,6 @@ export const fetchBotSettings = () => call<BotSettings>('/bot-settings');
 export const saveBotSettings = (enabled: boolean, triggers: string[]) =>
   call<BotSettings>('/bot-settings', { method: 'PUT', body: JSON.stringify({ enabled, triggers }) });
 
-export const saveDocumentsToDrive = (phone: string) =>
-  call<{ copied: number; folder_url: string | null }>(`/conversations/${digits(phone)}/drive`, { method: 'POST' });
 
 /** A photo, video, voice note or document someone sent. */
 export const mediaUrl = (messageId: string, download = false) =>

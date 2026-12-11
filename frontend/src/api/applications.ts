@@ -8,6 +8,10 @@ export interface ApplicationDocument {
   type: string;
   label: string;
   name: string | null;
+  content_type: string;
+  size_bytes: number;
+  /** False when its only copy was in Google Drive (before 11 Dec 2026) and was removed there. */
+  available: boolean;
   drive_url: string | null;
   uploaded_at: string | null;
 }
@@ -142,7 +146,7 @@ export const removeApplication = (phone: string) =>
 export const restoreApplication = (phone: string) =>
   call<{ status: string }>(`/${digits(phone)}/restore`, { method: 'POST' });
 
-/** Opens an uploaded document (or its copy in Drive). */
+/** Opens an uploaded document, kept on DISHA's own server. */
 export const documentUrl = (documentId: string) => `${getApiBaseUrl()}/api/v1/inbox/documents/${documentId}`;
 
 /** Someone who reached Qualified or Strongly qualified, kept for good. */

@@ -24,7 +24,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from src.models import Business
 from src.models.application import ApplicationComment, ApplicationRemoval
-from src.models.inbox import OnboardingDocument, WhatsAppConversation, WhatsAppMessage
+from src.models.inbox import DocumentFile, OnboardingDocument, WhatsAppConversation, WhatsAppMessage
 from src.models.location import Location
 from src.models.sbi_branch import SbiBranch
 from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient
@@ -321,6 +321,12 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
     for d in (db.query(OnboardingDocument).filter(OnboardingDocument.phone.in_(phones))
               .order_by(OnboardingDocument.uploaded_at).all() if phones else []):
         docs.setdefault(d.phone, []).append(d)
+    # Which still have their file: in DISHA's database (document_files), or an older one on disk.
+    all_docs = [d for ds in docs.values() for d in ds]
+    stored = {i for (i,) in db.query(DocumentFile.document_id).filter(
+        DocumentFile.document_id.in_([d.document_id for d in all_docs]))} if all_docs else set()
+    stored |= {d.document_id for d in all_docs if d.stored_path and not d.stored_path.startswith("db:")
+               and os.path.isfile(d.stored_path)}
     comments: Dict[str, List] = {}
     for c in (db.query(ApplicationComment).filter(ApplicationComment.phone.in_(phones))
               .order_by(ApplicationComment.created_at).all() if phones else []):
@@ -391,6 +397,8 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
             **q,
             "documents": [{"document_id": d.document_id, "type": d.doc_type,
                            "label": DOC_LABELS.get(d.doc_type, d.doc_type), "name": d.original_name,
+                           "content_type": d.content_type, "size_bytes": d.size_bytes,
+                           "available": d.document_id in stored,
                            "drive_url": d.drive_url, "uploaded_at": _iso(d.uploaded_at)} for d in mine],
             "documents_count": len(have & {d["key"] for d in bot.documents_for(conv)}),
             "documents_total": len(bot.documents_for(conv)),

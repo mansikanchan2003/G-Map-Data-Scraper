@@ -630,7 +630,7 @@ def test_the_documents_email_hands_a_qualified_applicant_to_acquisition_and_an_e
     c.bot_data = {**c.bot_data, "can_invest": False, "esaf": True}
     db.commit()
     subject, body = documents_report.email(documents_report.build(db, c), "https://x")
-    assert "ESAF" in subject and "₹1,999 registration" in body and "Aceware" in body
+    assert "ESAF" in subject and "₹2,100 registration" in body and "Aceware" in body
     db.close()
 
 

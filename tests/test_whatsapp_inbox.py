@@ -19,12 +19,12 @@ from sqlalchemy.pool import StaticPool
 from src.database import Base, get_db
 from src.main import app
 from src.models import (  # noqa: F401  (registers the tables on Base)
-    AppSetting, AttentionTicket, ChatActivity, Location, OnboardingDocument, WhatsAppButtonClick, WhatsAppCampaign, WhatsAppTemplate,
+    AppSetting, AttentionTicket, ChatActivity, DocumentFile, Location, OnboardingDocument, WhatsAppButtonClick, WhatsAppCampaign, WhatsAppTemplate,
     WhatsAppCampaignRecipient, WhatsAppConversation, WhatsAppMessage, WhatsAppReply,
 )
 from src.routers.auth import current_user
 from src.routers import onboarding
-from src.services import bot_messages, campaign_buttons, drive_uploads, inbox, onboarding_bot, pincode_coverage
+from src.services import bot_messages, campaign_buttons, document_store, inbox, onboarding_bot, pincode_coverage
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -97,8 +97,9 @@ def stub_meta(monkeypatch, tmp_path):
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://link.example.in")
     # Nothing in these tests may reach a real geocoder.
     monkeypatch.setattr(pincode_coverage, "_locate_or_none", lambda pin: None)
-    # Nor a real Google Drive; the copy itself is tested on its own below.
-    monkeypatch.setattr(drive_uploads, "save_in_background", lambda phone: None)
+    # Nor send the documents report by email (it opens its own session); tested on its own.
+    from src.services import documents_report
+    monkeypatch.setattr(documents_report, "send", lambda phone, url, session_factory=None: True)
     # Personal guidance is offered for tomorrow whatever the hour the tests
     # run at; the tests of "today" set the hour themselves.
     monkeypatch.setattr(onboarding_bot, "GUIDANCE_TODAY_UNTIL", 0)
@@ -124,7 +125,7 @@ def db():
         from src.models.inbox import FollowUp
         from src.models.agent_runs import AgentRun
         from src.models.opt_out import OptOut
-        for model in (OptOut, AgentRun, FollowUp, ChatActivity, AttentionTicket, OnboardingDocument, WhatsAppMessage, WhatsAppConversation, WhatsAppReply,
+        for model in (OptOut, AgentRun, FollowUp, ChatActivity, AttentionTicket, DocumentFile, OnboardingDocument, WhatsAppMessage, WhatsAppConversation, WhatsAppReply,
                       WhatsAppButtonClick, WhatsAppCampaignRecipient, WhatsAppCampaign,
                       WhatsAppTemplate, Location, AppSetting):
             session.query(model).delete()
@@ -495,32 +496,7 @@ def test_pin_extraction():
     assert pincode_coverage.extract_pincode("012345") is None
 
 
-# --- Google Drive ------------------------------------------------------------
-
-class FakeResponse:
-    def __init__(self, status, body):
-        self.status_code, self._body = status, body
-
-    def json(self):
-        return self._body
-
-
-class FakeDrive:
-    """Answers the two Drive calls made: create a folder, upload a file."""
-    def __init__(self, fail_uploads=False):
-        self.folders, self.uploads, self.fail_uploads = [], [], fail_uploads
-
-    def post(self, url, params=None, json=None, data=None, headers=None, timeout=None):
-        assert params["supportsAllDrives"] == "true"
-        if url == drive_uploads.FILES_URL:
-            self.folders.append(json)
-            return FakeResponse(200, {"id": "folder1", "webViewLink": "https://drive/folder1"})
-        if self.fail_uploads:
-            return FakeResponse(403, {"error": {"errors": [{"reason": "storageQuotaExceeded"}],
-                                                "message": "quota"}})
-        self.uploads.append(data)
-        n = len(self.uploads)
-        return FakeResponse(200, {"id": f"file{n}", "webViewLink": f"https://drive/file{n}"})
+# --- Where documents are kept (services/document_store) -------------------------
 
 
 def _submitted(db, client):
@@ -532,37 +508,45 @@ def _submitted(db, client):
     return conv(db)
 
 
-def test_documents_are_copied_to_drive_and_then_removed_locally(db, client, monkeypatch):
-    c = _submitted(db, client)
-    fake = FakeDrive()
-    monkeypatch.setenv("GOOGLE_DRIVE_FOLDER_ID", "parent")
-    monkeypatch.setenv("GOOGLE_CREDENTIALS_BASE64", "x")
-    monkeypatch.setattr(drive_uploads, "_session", lambda: fake)
-
-    assert drive_uploads.save_conversation(db, c) == len(onboarding_bot.DOCUMENTS)
-    assert fake.folders[0]["parents"] == ["parent"]
-    assert "Ravi Kumar" in fake.folders[0]["name"] and PHONE in fake.folders[0]["name"]
-
-    docs = db.query(OnboardingDocument).all()
-    assert all(d.drive_url and not __import__("os").path.exists(d.stored_path) for d in docs)
-    # The inbox now sends people to Drive for the file.
-    r = client.get(f"/api/v1/inbox/documents/{docs[0].document_id}", follow_redirects=False)
-    assert r.status_code == 302 and r.headers["location"].startswith("https://drive/")
-    # Running again copies nothing twice.
-    assert drive_uploads.save_conversation(db, c) == 0
+def test_documents_are_kept_in_dishas_database_and_never_sent_to_drive(db, client, monkeypatch, tmp_path):
+    from src.services import google_drive
+    for name in ("session", "create_folder", "upload"):
+        monkeypatch.setattr(google_drive, name, lambda *a, **k: (_ for _ in ()).throw(AssertionError("Drive was called")))
+    _submitted(db, client)
+    docs = db.query(OnboardingDocument).filter_by(phone=PHONE).all()
+    assert len(docs) == len(onboarding_bot.DOCUMENTS)
+    assert all(d.stored_path.startswith(document_store.IN_DB) and d.drive_url is None for d in docs)
+    assert db.query(DocumentFile).count() == len(docs)
+    assert not any(tmp_path.rglob("*.pdf"))            # nothing written to the disk
+    r = client.get(f"/api/v1/inbox/documents/{docs[0].document_id}")
+    assert r.status_code == 200 and r.content == PDF and r.headers["content-disposition"].startswith("inline")
+    assert "no-store" in r.headers["cache-control"]
+    r = client.get(f"/api/v1/inbox/documents/{docs[0].document_id}?download=true")
+    assert r.headers["content-disposition"].startswith("attachment")
 
 
-def test_a_failed_drive_copy_keeps_the_file_and_says_why(db, client, monkeypatch):
-    c = _submitted(db, client)
-    monkeypatch.setenv("GOOGLE_DRIVE_FOLDER_ID", "parent")
-    monkeypatch.setenv("GOOGLE_CREDENTIALS_BASE64", "x")
-    monkeypatch.setattr(drive_uploads, "_session", lambda: FakeDrive(fail_uploads=True))
-
-    assert drive_uploads.save_conversation(db, c) == 0
+def test_a_file_whose_only_copy_was_in_drive_says_it_was_removed(db, client):
+    _submitted(db, client)
     doc = db.query(OnboardingDocument).first()
-    assert doc.drive_file_id is None and "shared drive" in doc.drive_error
-    assert __import__("os").path.exists(doc.stored_path)
-    assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").content == PDF
+    db.query(DocumentFile).filter_by(document_id=doc.document_id).delete()
+    doc.stored_path, doc.drive_file_id, doc.drive_url = "/gone/aadhaar.pdf", "file1", "https://drive/file1"
+    db.commit()
+    r = client.get(f"/api/v1/inbox/documents/{doc.document_id}")
+    assert r.status_code == 410 and "upload it again" in r.json()["detail"]
+    assert document_store.stored_ids(db, [doc.document_id]) == set()
+
+
+def test_older_files_on_disk_move_into_the_database(db, client, tmp_path):
+    _submitted(db, client)
+    doc = db.query(OnboardingDocument).first()
+    db.query(DocumentFile).filter_by(document_id=doc.document_id).delete()
+    old = tmp_path / "old.pdf"
+    old.write_bytes(PDF)
+    doc.stored_path = str(old)
+    db.commit()
+    assert document_store.import_local_files(db) == 1
+    assert not old.exists() and db.get(DocumentFile, doc.document_id).data == PDF
+    assert document_store.import_local_files(db) == 0
 
 
 def test_backfill_skips_a_tap_the_webhook_already_recorded(db):
@@ -3313,11 +3297,12 @@ def test_eko_signature_matches_the_documented_formula():
 
 
 @pytest.fixture
-def digilocker(monkeypatch):
+def digilocker(monkeypatch, db):
     """Eko's DigiLocker API, stubbed: nothing here reaches it (a fetch is billed)."""
-    for k, v in {"EKO_DEVELOPER_KEY": "dev", "EKO_ACCESS_KEY": "acc", "EKO_INITIATOR_ID": "9000000000",
-                 "EKO_DIGILOCKER_DOCUMENTS": "AADHAAR,PAN,DRIVING_LICENSE"}.items():
+    for k, v in {"EKO_DEVELOPER_KEY": "dev", "EKO_ACCESS_KEY": "acc", "EKO_INITIATOR_ID": "9000000000"}.items():
         monkeypatch.setenv(k, v)
+    from src.services import agent_controls
+    agent_controls.set_agent(db, "digilocker_pan", True, "test")   # off by default; these tests want all three
     calls = []
     # has: what is in this person's DigiLocker; production: Aadhaar in production's shape (30 Oct 2026).
     state = {"ready": True, "empty": 0, "production": False, "has": {"AADHAAR", "PAN"}}
@@ -3391,7 +3376,7 @@ def test_documents_from_digilocker_fill_their_rows_and_only_the_rest_is_uploaded
     kinds = {d.doc_type: d for d in db.query(OnboardingDocument).filter_by(phone=PHONE)}
     assert set(kinds) == {"aadhaar_digilocker", "pan_digilocker"}  # no licence in this DigiLocker
     assert kinds["pan_digilocker"].original_name == "PAN Card (from DigiLocker).pdf"
-    assert open(kinds["aadhaar_digilocker"].stored_path, "rb").read().startswith(b"%PDF-")
+    assert document_store.read(db, kinds["aadhaar_digilocker"]).startswith(b"%PDF-")
     got = conv(db).bot_data["digilocker"]["got"]
     assert got["aadhaar"]["masked_aadhaar"] == "XXXX-XXXX-2345" and got["pan"]["number"] == "ABCPV1234K"
     assert '"got": ["aadhaar", "pan"]' in client.get(f"/onboard/{token}").text
@@ -3476,8 +3461,11 @@ def test_digilocker_reads_productions_reply(db, client, digilocker):
 
 
 def test_pan_is_not_asked_for_by_default(db, client, digilocker, monkeypatch):
-    # Production's PAN reply had no name or number (30 Oct 2026): off until Eko returns them.
-    monkeypatch.delenv("EKO_DIGILOCKER_DOCUMENTS")
+    # Production's PAN reply had no name or number (30 Oct 2026): its switch starts off.
+    from src.services import agent_controls
+    db.query(AppSetting).filter(AppSetting.key == agent_controls.KEY).delete()
+    db.commit()
+    assert agent_controls.is_on(db, "digilocker_pan") is False
     token = _link(db)
     client.post(f"/onboard/{token}/digilocker")
     assert digilocker["calls"][-1][1]["document_requested"] == ["AADHAAR", "DRIVING_LICENSE"]
@@ -3488,6 +3476,48 @@ def test_pan_is_not_asked_for_by_default(db, client, digilocker, monkeypatch):
     monkeypatch.setattr(eko_digilocker, "_post", lambda path, body: {"status": 0, "data": {
         "gender": "FEMALE", "reference_id": 11050801, "dob": "03-05-1999", "tid": 3580749787}})
     assert eko_digilocker.fetch("PAN", "1", "2") is None
+
+
+def test_each_digilocker_document_has_its_own_switch(db, client, digilocker):
+    from src.services import agent_controls
+    agent_controls.set_agent(db, "digilocker_aadhaar", False, "admin@x")
+    token = _link(db)
+    client.post(f"/onboard/{token}/digilocker")
+    assert digilocker["calls"][-1][1]["document_requested"] == ["PAN", "DRIVING_LICENSE"]
+    names = {a["key"]: a for a in agent_controls.state(db)["agents"]}
+    assert names["digilocker_pan"]["enabled"] is True and names["digilocker_aadhaar"]["enabled"] is False
+    for k in ("digilocker_pan", "digilocker_dl"):
+        agent_controls.set_agent(db, k, False, "admin@x")
+    r = client.post(f"/onboard/{token}/digilocker")
+    assert r.status_code == 409
+
+
+def test_the_chat_document_reader_can_be_switched_off(db):
+    from src.services import agent_controls, chat_documents
+    tap_campaign(db)
+    agent_controls.set_agent(db, "chat_documents", False, "admin@x")
+    msg = WhatsAppMessage(message_id="wamid.photo", phone=PHONE, direction="IN", kind="image", body="",
+                          payload={"stored": "/nowhere.jpg", "mime_type": "image/jpeg"})
+    db.add(msg)
+    db.commit()
+    assert chat_documents.process(db, msg, read=lambda path, mime: "INCOME TAX DEPARTMENT ABCDE1234F") is None
+    assert db.query(OnboardingDocument).count() == 0
+
+
+def test_the_admin_sees_and_deletes_stored_documents(db, client):
+    _submitted(db, client)
+    listing = client.get("/api/v1/agents/documents").json()
+    person = listing["people"][0]
+    assert person["phone"] == PHONE and listing["files"] == len(onboarding_bot.DOCUMENTS) and listing["missing"] == 0
+    assert listing["bytes"] == len(PDF) * listing["files"]
+    one = person["files"][0]["document_id"]
+    assert client.post(f"/api/v1/agents/documents/{one}/delete", json={"reason": " "}).status_code == 400
+    assert client.post(f"/api/v1/agents/documents/{one}/delete", json={"reason": "Wrong file"}).status_code == 200
+    assert db.get(DocumentFile, one) is None and db.get(OnboardingDocument, one) is None
+    r = client.post(f"/api/v1/agents/documents/person/{PHONE}/delete", json={"reason": "Asked to be removed"})
+    assert r.status_code == 200 and r.json()["files"] == len(onboarding_bot.DOCUMENTS) - 1
+    assert db.query(DocumentFile).count() == 0 and client.get("/api/v1/agents/documents").json()["people"] == []
+    assert conv(db).bot_data["erased"]["scope"] == "documents"
 
 
 # --- The investment video, for a Gujarat campaign's leads (30 Oct 2026) --------
@@ -4247,7 +4277,7 @@ def test_cannot_invest_leads_to_esaf_and_a_yes_reaches_the_team(db, client, team
     tap(db, "esaf:yes")
     body, buttons = StubMeta.sent[-1][2], StubMeta.sent[-1][3]
     assert body == bot_messages.MESSAGES["en"]["esaf_details"]
-    assert "₹1,999" in body and "₹1,300 + GST" in body and [b["id"] for b in buttons] == ["esafgo:yes", "esafgo:no"]
+    assert "₹2,100" in body and "₹1,300 + GST" in body and [b["id"] for b in buttons] == ["esafgo:yes", "esafgo:no"]
     tap(db, "esafgo:yes")
     c = conv(db)
     # 12 Nov 2026: then ESAF's documents and "Do you have them?", as in the SBI flow.
@@ -4292,7 +4322,7 @@ def test_saying_it_must_be_free_before_the_education_question_leads_to_esaf(db):
     c = conv(db)
     body, buttons = StubMeta.sent[-1][2], StubMeta.sent[-1][3]
     assert c.bot_step == onboarding_bot.AWAIT_EDUCATION and (c.bot_data or {}).get("esaf_pending") is True
-    assert "ESAF Small Finance Bank" in body and "₹1,999" in body and "₹1,300 + GST" in body
+    assert "ESAF Small Finance Bank" in body and "₹2,100" in body and "₹1,300 + GST" in body
     assert [b["id"] for b in buttons] == ["edu:12", "edu:grad", "edu:other"]
     qualify(db, "grad")
     c = conv(db)
@@ -4324,7 +4354,7 @@ def test_the_fees_answer_names_esaf_small_finance_bank_and_its_fees():
     from src.services import eko_knowledge
     for lang in ("hinglish", "en", "hi", "gu", "pa"):
         text = eko_knowledge.answer("fees", lang)
-        assert "ESAF Small Finance Bank" in text and "₹1,999" in text and "₹1,300 + GST" in text and "₹3–5" in text
+        assert "ESAF Small Finance Bank" in text and "₹2,100" in text and "₹1,300 + GST" in text and "₹3–5" in text
         assert not eko_knowledge.vocabulary_problems(text), (lang, text)
 
 
@@ -4357,7 +4387,7 @@ def test_esaf_messages_exist_in_every_language_we_campaign_in():
     for lang in ("en", "hi", "gu", "pa", "mr", "bn"):
         for key in ("esaf_offer", "esaf_details", "esaf_yes", "esaf_no"):
             assert key in bot_messages.MESSAGES[lang], (lang, key)
-        assert "₹1,999" in bot_messages.MESSAGES[lang]["esaf_details"]
+        assert "₹2,100" in bot_messages.MESSAGES[lang]["esaf_details"]
     for key in ("esaf_offer", "esaf_details", "esaf_yes", "esaf_no"):
         assert key in bot_messages.HINGLISH
 

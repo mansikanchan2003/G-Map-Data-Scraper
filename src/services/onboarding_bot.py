@@ -145,7 +145,7 @@ DOCUMENTS = [
 ]
 REQUIRED_DOCUMENTS = [d for d in DOCUMENTS if d["required"]]
 # ESAF Small Finance Bank's banking agent (12 Nov 2026), from Aceware's onboarding list. Field
-# verification, the agreement and the Rs 1,999 receipt are done with the team, not uploaded.
+# verification, the agreement and the Rs 2,100 receipt are done with the team, not uploaded.
 # Aadhaar and PAN keep their keys, so DigiLocker fills them here too.
 ESAF_DOCUMENTS = [
     {"key": "aadhaar", "label": "Aadhaar Card (Self Attested)", "hint": "Front and back, in one file", "required": True},
@@ -1088,7 +1088,7 @@ def _ask_esaf_documents(db, conv, lang, record: bool = True):
     """
     Yes to ESAF: the documents ESAF needs and "Do you have them?" (the SBI flow's own
     question and buttons, so a yes sends the upload link and a no is reminded later),
-    and the team is told to call about the Rs 1,999 registration (12 Nov 2026).
+    and the team is told to call about the Rs 2,100 registration (12 Nov 2026).
     """
     _move(conv, AWAIT_DOCS, esaf=True)
     _say(db, conv, _t(db, conv, "ask_docs", documents=document_list(lang, ESAF_DOCUMENTS)),
@@ -1844,7 +1844,7 @@ def documents_submitted(db: Session, conv: WhatsAppConversation) -> WhatsAppMess
     conv.documents_submitted_at = inbox.now()
     _move(conv, SUBMITTED)
     if is_esaf(conv):
-        # ESAF's banking agent: the team takes the Rs 1,999 registration and arranges Aceware's visit.
+        # ESAF's banking agent: the team takes the Rs 2,100 registration and arranges Aceware's visit.
         from src.services import handover
         handover.record(db, conv, "int_esaf", "bot", note="ESAF documents submitted")
     else:

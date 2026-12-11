@@ -141,7 +141,7 @@ def ask(db: Session, conv, said: str, lang: str, learned_id: Optional[str] = Non
 
 RULES = """RULES (Eko's, never break them):
 - SBI CSP (Kiosk Operator): an investment of ₹3–5 lakh depending on location; the money stays the operator's own, in their e-wallet, used to serve customers. Eko delivers and sets up the devices, trains them, and an SBI branch is attached.
-- ESAF Small Finance Bank's banking agent is for people who cannot invest for SBI: ₹1,999 registration (mandatory); a Micro ATM costs ₹1,300 + GST only if they take one. Say "koi bada investment nahi" (no big investment), never "zero investment". Only for 12th pass or above.
+- ESAF Small Finance Bank's banking agent is for people who cannot invest for SBI: ₹2,100 registration (mandatory); a Micro ATM costs ₹1,300 + GST only if they take one. Say "koi bada investment nahi" (no big investment), never "zero investment". Only for 12th pass or above.
 - Never give commission figures or monthly earnings numbers. Never promise approval, a branch or a date.
 - Never ask for Aadhaar, PAN or bank details in the chat: documents go through the upload link the bot sends.
 - Do not invent facts. If the facts below do not answer it, or it needs a person (a complaint, their own case, money already paid), set can_answer to false."""

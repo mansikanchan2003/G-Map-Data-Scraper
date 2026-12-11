@@ -10,8 +10,8 @@ marked "not set up yet", and goes once they are. The lead is POSTed as JSON
 (`payload`), one request per lead; the field names are ours and are to be
 agreed with that team: change them here, in one place.
 
-Identity documents are not sent: their Drive links are, so access stays with
-Drive's own sharing. Sending is the eko_acquisition_client adapter's (Phase 2,
+Identity documents are not sent, nor any link to them: they stay on DISHA's own
+server (never in Google Drive since 11 Dec 2026), and the team opens them in DISHA. Sending is the eko_acquisition_client adapter's (Phase 2,
 22 Nov 2026); what the hand-over says is decided here.
 """
 from typing import Optional, Tuple
@@ -53,8 +53,7 @@ def payload(db: Session, conv: WhatsAppConversation) -> dict:
         "nearest_sbi_branch": {"code": q.branch_code, "name": q.branch_name, "ao": q.branch_ao,
                                "distance_km": q.branch_distance_km} if q and q.branch_code else None,
         "documents_submitted_at": inbox.aware(conv.documents_submitted_at).isoformat() if conv.documents_submitted_at else None,
-        "documents": [{"type": d.doc_type, "label": labels.get(d.doc_type, d.doc_type), "drive_url": d.drive_url}
-                      for d in docs],
+        "documents": [{"type": d.doc_type, "label": labels.get(d.doc_type, d.doc_type)} for d in docs],
         "requested_action": visit.action,
         "journey": [{"stage": s["key"], "what": s["what"], "at": s["at"], "our_action": s["action"],
                      "action_at": s["action_at"]} for s in journey["steps"] if s["kind"] == "stage"],

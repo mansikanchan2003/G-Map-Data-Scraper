@@ -5,7 +5,7 @@ and a warm, polite, empathetic call script in Hinglish for where they are now.
 
 Fixed text built from what we know; no language model. The script keeps Eko's word rules:
 ₹3–5 lakh (depending on location), no fixed income, no commission figures; for ESAF the
-₹1,999 registration and "koi bada investment nahi".
+₹2,100 registration and "koi bada investment nahi".
 """
 from typing import Dict, List, Optional
 
@@ -86,13 +86,13 @@ def _script(a: dict, conv: WhatsAppConversation, questions: List[str], missing: 
     talk = [f"Is call ka maqsad: {stage['goal']}."] + list(stage["points"])
     if esaf:
         talk = ["Is call ka maqsad: ESAF registration aage badhana.",
-                "ESAF mein koi bada investment nahi: sirf ₹1,999 registration; Micro ATM chahiye to ₹1,300 + GST alag.",
+                "ESAF mein koi bada investment nahi: sirf ₹2,100 registration; Micro ATM chahiye to ₹1,300 + GST alag.",
                 "Services: AEPS, Micro ATM, money transfer, bill payment, recharge, account opening.",
                 "Documents: Aadhaar, PAN, bank proof, dukaan ki photo aur 12th ya usse upar ki marksheet."]
     if missing:
         talk.append("Abhi ye documents baaki hain: " + ", ".join(missing) + ". Unhe batayein ki WhatsApp ke upload link se aaram se bhej sakte hain.")
     worries = [
-        "Paise ki chinta ho: \"Main samajh sakti hoon, ye ek bada faisla hai.\" SBI ke liye ₹3–5 lakh (location ke hisaab se), aur ye paisa unke apne e-wallet mein rehta hai jisse woh grahakon ka kaam karte hain. Agar abhi itna nahi ho sakta, to ESAF ka option batayein (₹1,999 registration).",
+        "Paise ki chinta ho: \"Main samajh sakti hoon, ye ek bada faisla hai.\" SBI ke liye ₹3–5 lakh (location ke hisaab se), aur ye paisa unke apne e-wallet mein rehta hai jisse woh grahakon ka kaam karte hain. Agar abhi itna nahi ho sakta, to ESAF ka option batayein (₹2,100 registration).",
         "Bharosa na ho: \"Aapka sawaal bilkul sahi hai.\" Eko 17+ saal se SBI ka Business Correspondent hai, 1,100+ CSP chal rahe hain; kiosk.eko.in par khud dekh sakte hain.",
         "Documents mein dikkat ho: \"Koi jaldi nahi, main aapke saath hoon.\" Aadhaar DigiLocker se apne aap aa jata hai; baaki ki photo WhatsApp link par bhej sakte hain.",
         "Samay na ho: \"Bilkul, aap apna time bataiye.\" Callback ka time note karein.",
@@ -100,7 +100,7 @@ def _script(a: dict, conv: WhatsAppConversation, questions: List[str], missing: 
     close = [
         "Agla kadam saaf batayein, ek hi baat: " + (
             "documents upload karna." if missing or conv.bot_step in (bot.AWAIT_DOCS, bot.AWAIT_UPLOAD) else
-            "₹1,999 registration aur shop verification." if esaf else
+            "₹2,100 registration aur shop verification." if esaf else
             "documents ki taiyaari aur upload link." if a.get("can_invest") else "aage ka option tay karna."),
         f"\"Aapka samay dene ke liye bahut shukriya, {ji}. Koi bhi sawaal ho to isi WhatsApp number par likh dijiye, hum hamesha madad ke liye hain.\"",
         "Call ke baad outcome record karein (Inbox → Disposition), aur yahan Comment likh dein.",
