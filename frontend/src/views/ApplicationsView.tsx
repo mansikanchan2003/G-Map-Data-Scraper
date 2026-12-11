@@ -15,6 +15,7 @@ import { LeadJourneyView } from './LeadJourneyView';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
 import { InterestChip, INTEREST } from '../components/InterestChip';
+import { KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
 
 /**
  * Everyone who started onboarding through the WhatsApp bot: how far they got,
@@ -24,7 +25,7 @@ import { InterestChip, INTEREST } from '../components/InterestChip';
  * purple), which the light theme redefines, so the page reads in both.
  */
 
-type Filter = 'all' | 'pin' | 'strong' | 'not' | 'submitted' | 'esaf';
+type Filter = 'all' | 'pin' | 'strong' | 'not' | 'submitted' | 'esaf' | 'kiosk';
 
 const FILTERS: { key: Filter; label: string; hint: string; icon: string; tint: string; ring: string; pick: (a: Application) => boolean }[] = [
   { key: 'all', label: 'All applications', hint: 'Started onboarding on WhatsApp', icon: 'groups',
@@ -40,6 +41,9 @@ const FILTERS: { key: Filter; label: string; hint: string; icon: string; tint: s
   // 19 Nov 2026: everyone who chose ESAF's banking agent (on the bot, on a call or by the team).
   { key: 'esaf', label: 'Interested in ESAF', hint: "Chose ESAF's banking agent (₹2,100 registration)", icon: 'account_balance',
     tint: 'bg-violet-950 text-violet-300', ring: 'ring-violet-500', pick: a => a.programme === 'esaf' },
+  // 11 Dec 2026: everyone who applied on the Kiosk Application Form, on its own or as well as on WhatsApp.
+  { key: 'kiosk', label: 'Kiosk form', hint: 'Applied on kiosk.eko.in (also or only)', icon: 'assignment',
+    tint: 'bg-teal-950 text-teal-300', ring: 'ring-teal-500', pick: a => !!a.kiosk },
 ];
 
 // The simple view (16 Nov 2026, Kavya's account: auth_service.ui_prefs): every part of the page
@@ -51,6 +55,7 @@ const PLAIN: Record<Filter, { label: string; hint: string }> = {
   not: { label: 'Not eligible for SBI', hint: 'Outside our area, below 12th, or cannot invest' },
   submitted: { label: 'Documents received', hint: 'Sent all their documents' },
   esaf: { label: 'Interested in ESAF', hint: 'Want ESAF (₹2,100), not SBI' },
+  kiosk: { label: 'Kiosk form', hint: 'Applied on the kiosk.eko.in form' },
 };
 const PLAIN_FUNNEL: Record<string, string> = {
   Applied: 'Started applying', 'PIN qualified': 'In our SBI area', 'Strongly qualified': 'Fully qualified', Submitted: 'Sent documents',
@@ -58,6 +63,7 @@ const PLAIN_FUNNEL: Record<string, string> = {
 
 /** What to do next with this person, in plain words, and how urgent (a colour). */
 export function nextStep(a: Application): { text: string; tone: 'emerald' | 'violet' | 'amber' | 'sky' | 'slate' } {
+  if (a.origin === 'kiosk' && a.kiosk) return kioskNextStep(a.kiosk);
   const reasons = a.not_qualified_reasons || [];
   const outside = reasons.length > 0 && reasons.every(r => r.startsWith('Not qualified for SBI'));
   if (reasons.includes('Below 12th')) return { text: 'Below 12th: not eligible. Nothing to do.', tone: 'slate' };
@@ -239,13 +245,14 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
       && (!stage || a.stage === stage)
       && has([a.name, a.phone], col.who)
       && (!col.next || nextStep(a).text === col.next)
-      && has([a.pincode, a.state, a.district, a.tehsil, a.category, a.source?.business_name, a.sbi_branch?.branch_name], col.place)
+      && has([a.pincode, a.state, a.district, a.tehsil, a.category, a.source?.business_name, a.sbi_branch?.branch_name, a.kiosk?.source], col.place)
       && (!col.programme || (a.programme || 'sbi') === col.programme)
       && (!col.verdict || a.verdict === col.verdict)
       && (!col.comment || (col.comment === 'with' ? a.comments.length > 0 : a.comments.length === 0))
       && (!col.interest || (col.interest === 'none' ? !a.interest : a.interest?.level === col.interest))
       && (!q || [a.name, a.phone, a.pincode, a.state, a.district, a.tehsil, a.category, a.source?.campaign,
-        a.sbi_branch?.branch_name, a.sbi_branch?.branch_code, a.sbi_branch?.ao].some(v => (v || '').toLowerCase().includes(q))));
+        a.sbi_branch?.branch_name, a.sbi_branch?.branch_code, a.sbi_branch?.ao, a.kiosk?.source, a.kiosk?.stage,
+        a.kiosk ? 'kiosk form' : null].some(v => (v || '').toLowerCase().includes(q))));
   }, [items, filter, search, stage, col]);
   const nextSteps = useMemo(() => Array.from(new Set(items.map(a => nextStep(a).text))).sort(), [items]);
   const verdicts = useMemo(() => Array.from(new Set(items.map(a => a.verdict))).sort(), [items]);
@@ -256,13 +263,18 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
     if (!(await noteExport('Applications', shown.length))) return;
     const head = ['Name', 'Phone', 'Lead at', 'Category (persona)', 'Qualification', 'Verdict', 'Not qualified because', 'Franchise background',
       'Can invest ₹5 lakh', 'Stage', 'Documents', 'Required documents', 'Submitted at', 'Campaign', 'Comments', 'PIN code', 'State', 'District', 'Tehsil',
-      'Nearest SBI branch', 'SBI branch code', 'AO', 'Distance to branch (km)'];
+      'Nearest SBI branch', 'SBI branch code', 'AO', 'Distance to branch (km)',
+      'Kiosk form', 'Kiosk form stage', 'Kiosk form qualification', 'Pincode matched (Kiosk form)', 'Kiosk form source', 'Bank (Kiosk form)',
+      'Kiosk form documents', 'Kiosk form submitted'];
     const rows = shown.map(a => [a.name, a.phone, a.lead_at ? formatDateTime(a.lead_at) : '', a.category, a.qualification, a.verdict, a.not_qualified_reasons.join('; '),
       yesNo(a.franchise_background), yesNo(a.can_invest), a.stage, `${a.documents_count}/${a.documents_total}`,
       a.required_documents_done ? 'Done' : 'Missing', a.submitted_at ? formatDateTime(a.submitted_at) : '',
       a.source?.campaign, a.comments.map(c => `${formatDateTime(c.created_at)} ${c.author}: ${c.body}`).join(' | '),
       a.pincode, a.state, a.district, a.tehsil,
-      a.sbi_branch?.branch_name, a.sbi_branch?.branch_code, a.sbi_branch?.ao, a.sbi_branch?.distance_km]);
+      a.sbi_branch?.branch_name, a.sbi_branch?.branch_code, a.sbi_branch?.ao, a.sbi_branch?.distance_km,
+      a.kiosk ? (a.origin === 'kiosk' ? 'Only' : 'Also') : '', a.kiosk?.stage, a.kiosk?.verdict_label,
+      a.kiosk ? (a.kiosk.pincode_matched ? 'Yes' : 'No') : '', a.kiosk?.source, a.kiosk?.bank, a.kiosk?.document_count,
+      a.kiosk?.submitted_at ? formatDateTime(a.kiosk.submitted_at) : '']);
     const csv = [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
@@ -283,7 +295,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const total = stats?.total || 0;
   const count = (key: Filter) => key === 'all' ? stats?.total : key === 'pin' ? stats?.pin_qualified
     : key === 'strong' ? stats?.strongly_qualified : key === 'not' ? stats?.not_qualified
-    : key === 'esaf' ? stats?.esaf : stats?.submitted;
+    : key === 'esaf' ? stats?.esaf : key === 'kiosk' ? (stats?.kiosk?.configured ? items.filter(a => a.kiosk).length : undefined)
+    : stats?.submitted;
   const funnel = [
     { label: 'Applied', value: total, icon: 'how_to_reg' },
     { label: 'PIN qualified', value: stats?.pin_qualified || 0, icon: 'location_on' },
@@ -360,8 +373,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
         {!showRemoved && (
           <>
             {/* The five totals; each one filters the list. */}
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-              {FILTERS.map(f => (
+            <div className={`grid grid-cols-2 md:grid-cols-3 gap-3 ${stats?.kiosk?.configured ? 'xl:grid-cols-7' : 'xl:grid-cols-6'}`}>
+              {FILTERS.filter(f => f.key !== 'kiosk' || stats?.kiosk?.configured).map(f => (
                 <button key={f.key} onClick={() => setFilter(f.key)}
                   className={`text-left p-4 rounded-xl border bg-slate-900 shadow-sm transition-all ${filter === f.key
                     ? `border-transparent ring-2 ${f.ring}` : 'border-slate-800 hover:border-slate-700 hover:-translate-y-0.5'}`}>
@@ -409,6 +422,10 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                 })}
               </ol>
             </section>
+
+            {/* The Kiosk Application Form's leads (11 Dec 2026). */}
+            <KioskSummary stats={stats?.kiosk} rows={items} active={filter === 'kiosk'}
+              onPick={() => setFilter(filter === 'kiosk' ? 'all' : 'kiosk')} />
           </>
         )}
 
@@ -519,6 +536,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                             {a.lead_at && <div className="text-[11px] text-slate-500 whitespace-nowrap mt-0.5" title="When the lead came in">
                               <Icon name="schedule" className="text-[13px] align-[-2px] mr-0.5" />{formatDateTime(a.lead_at)}</div>}
                             {a.interest && <div className="mt-1"><InterestChip interest={a.interest} /></div>}
+                            {a.kiosk && <div className="mt-1"><KioskChip only={a.origin === 'kiosk'} /></div>}
                           </div>
                         </div>
                       </td>
@@ -527,13 +545,13 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                         return (
                           <td className="px-3 py-3 min-w-[176px] max-w-[210px]">
                             <div className={`rounded-lg border px-2.5 py-2 text-[12.5px] leading-snug font-medium ${NEXT_TONE[n.tone]}`}>{n.text}</div>
-                            <button onClick={() => setBriefFor(a.phone)}
+                            {a.origin !== 'kiosk' && <button onClick={() => setBriefFor(a.phone)}
                               className="mt-2 w-full h-8 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1">
-                              <Icon name="summarize" className="text-[16px]" />Summary & script</button>
+                              <Icon name="summarize" className="text-[16px]" />Summary & script</button>}
                             <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                              <a href={`#inbox/${a.phone.replace(/\D/g, '')}`} className="h-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1"><Icon name="chat" className="text-[16px]" />Chat</a>
+                              {a.origin !== 'kiosk' && <a href={`#inbox/${a.phone.replace(/\D/g, '')}`} className="h-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1"><Icon name="chat" className="text-[16px]" />Chat</a>}
                               <button onClick={() => setOpen(open === a.phone ? null : a.phone)} className="h-8 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-[12.5px] font-semibold flex items-center justify-center gap-1"><Icon name={open === a.phone ? 'expand_less' : 'expand_more'} className="text-[16px]" />{open === a.phone ? 'Hide' : 'Details'}</button>
-                              {!readOnly && (showRemoved
+                              {!readOnly && a.origin !== 'kiosk' && (showRemoved
                                 ? <button onClick={() => restore(a)} className="h-8 rounded-lg border border-emerald-800 text-emerald-300 text-[12.5px] font-semibold flex items-center justify-center gap-1"><Icon name="restore_from_trash" className="text-[16px]" />Restore</button>
                                 : <button onClick={() => remove(a)} className="h-8 rounded-lg border border-slate-700 text-slate-400 hover:text-rose-300 text-[12.5px] font-semibold flex items-center justify-center gap-1"><Icon name="delete" className="text-[16px]" />Remove</button>)}
                             </div>
@@ -543,6 +561,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                       <td className="px-3 py-3">
                         {a.category
                           ? <span className="inline-block px-2 py-0.5 rounded-full bg-purple-950 border border-purple-800/60 text-purple-300 text-[11px] font-semibold whitespace-nowrap">{a.category}</span>
+                          : a.origin === 'kiosk' ? null
                           : <span className="text-[11px] text-slate-500" title="Not reached through a campaign from Business Data">No category</span>}
                         <div className="text-xs text-slate-300 mt-1 whitespace-nowrap">
                           {a.pincode ? <span className="font-mono">{a.pincode}</span> : <span className="text-slate-500">No PIN</span>}
@@ -558,8 +577,12 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                         {a.near_dc && (
                           <div className="mt-1"><NearDc a={a} /></div>
                         )}
+                        {a.kiosk && <div className="mt-1 flex items-center gap-1 text-[10.5px] text-slate-500">Form source <KioskSource k={a.kiosk} /></div>}
                       </td>
                       <td className="px-3 py-3">
+                        {a.origin === 'kiosk' && a.kiosk ? (
+                          <div className="space-y-1.5"><KioskBank k={a.kiosk} /><div><KioskVerdict k={a.kiosk} /></div></div>
+                        ) : <>
                         <div className="mb-1.5"><ProgrammeChip a={a} /></div>
                         <span className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${VERDICT_STYLE[a.verdict]}`}
                           title={a.not_qualified_reasons.join(', ') || undefined}>{simple ? PLAIN_VERDICT[a.verdict] || a.verdict : a.verdict}</span>
@@ -570,8 +593,21 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                             <Icon name="account_balance" className="text-[13px]" />For ESAF · can't invest ₹3–5 lakh for SBI
                           </div>
                         )}
+                        {a.kiosk && (
+                          <div className="mt-2 pt-1.5 border-t border-slate-800 text-[10.5px] text-slate-500">
+                            <div className="mb-0.5">On the Kiosk form</div><KioskVerdict k={a.kiosk} />
+                          </div>
+                        )}
+                        </>}
                       </td>
                       <td className="px-3 py-3">
+                        {a.origin === 'kiosk' && a.kiosk ? (
+                          <div className="space-y-1.5">
+                            <KioskStage k={a.kiosk} />
+                            <div className="text-[11px] text-slate-400 tabular-nums">Docs {a.kiosk.document_count} · Visits {a.kiosk.visit_count}</div>
+                            {a.kiosk.submitted_at && <div className="text-[11px] text-emerald-300">Submitted {formatDateTime(a.kiosk.submitted_at)}</div>}
+                          </div>
+                        ) : <>
                         <div className="text-xs text-slate-200 font-medium">{a.stage}</div>
                         <div className="mt-1.5"><Progress a={a} /></div>
                         <div className="flex items-center gap-2 mt-2" title={a.required_documents_done ? 'Required documents done' : 'Documents uploaded'}>
@@ -594,8 +630,19 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                           </button>
                         ) : <div className="mt-2 text-[11px] text-slate-500">No documents yet</div>}
                         {a.submitted && <div className={`text-[11px] text-amber-300 mt-1 ${simple ? 'max-w-[150px]' : 'whitespace-nowrap'}`}>Submitted {formatDateTime(a.submitted_at)}</div>}
+                        {a.kiosk && <div className="mt-1.5 flex items-center gap-1 text-[10.5px] text-slate-500">Form <KioskStage k={a.kiosk} /></div>}
+                        </>}
                       </td>
                       <td className="px-3 py-3 text-xs min-w-[130px] max-w-[200px]">
+                        {a.origin === 'kiosk' && a.kiosk ? (a.kiosk.notes.length ? (() => {
+                          const last = a.kiosk.notes[a.kiosk.notes.length - 1];
+                          return (
+                            <button onClick={() => setOpen(a.phone)} className="block w-full text-left rounded-lg bg-slate-950/60 border border-slate-800 px-2.5 py-1.5 hover:border-slate-700" title={last.note}>
+                              <span className="block truncate text-slate-200">{last.note}</span>
+                              <span className="block text-[10.5px] text-slate-500 mt-0.5">{formatDateTime(last.created_at)} · {last.author} · on the form</span>
+                            </button>
+                          );
+                        })() : <span className="text-slate-500">No comments on the form</span>) : <>
                         {a.comments.length ? (() => {
                           const last = a.comments[a.comments.length - 1];
                           return (
@@ -614,15 +661,16 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                             <Icon name="add_comment" className="text-[15px]" /> Add comment
                           </button>
                         )}
+                        </>}
                       </td>
                       {!simple && <td className="px-3 py-3">
                         {!simple && (
                         <div className="flex items-center justify-end gap-1.5">
                           <IconButton icon={open === a.phone ? 'expand_less' : 'expand_more'} title={open === a.phone ? 'Hide details' : 'Details'}
                             onClick={() => setOpen(open === a.phone ? null : a.phone)} />
-                          <IconButton icon="summarize" title="Summary and call script" onClick={() => setBriefFor(a.phone)} tone="text-violet-300 hover:text-violet-200" />
-                          <IconButton icon="chat" title="Open the chat" href={`#inbox/${a.phone.replace(/\D/g, '')}`} />
-                          {!readOnly && (showRemoved ? (
+                          {a.origin !== 'kiosk' && <IconButton icon="summarize" title="Summary and call script" onClick={() => setBriefFor(a.phone)} tone="text-violet-300 hover:text-violet-200" />}
+                          {a.origin !== 'kiosk' && <IconButton icon="chat" title="Open the chat" href={`#inbox/${a.phone.replace(/\D/g, '')}`} />}
+                          {!readOnly && a.origin !== 'kiosk' && (showRemoved ? (
                             <IconButton icon="restore_from_trash" title="Restore" onClick={() => restore(a)} tone="text-emerald-300 hover:text-emerald-300" />
                           ) : (
                             <IconButton icon="delete" title="Remove from Applications (the chat and documents are kept)" onClick={() => remove(a)} tone="text-slate-400 hover:text-rose-300" />
@@ -633,8 +681,9 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                     </tr>
                     {open === a.phone && (
                       <tr><td colSpan={6} className="px-4 pb-5 pt-1 bg-slate-950/60">
-                        <ApplicationDetails app={a} readOnly={readOnly} onChanged={load}
-                          focusComment={commentFocus === a.phone} onFocused={() => setCommentFocus(null)} />
+                        {a.origin !== 'kiosk' && <ApplicationDetails app={a} readOnly={readOnly} onChanged={load}
+                          focusComment={commentFocus === a.phone} onFocused={() => setCommentFocus(null)} />}
+                        {a.kiosk && <KioskDetails k={a.kiosk} />}
                       </td></tr>
                     )}
                   </React.Fragment>

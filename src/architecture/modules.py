@@ -32,7 +32,7 @@ MODULES: Dict[str, List[str]] = {
         "services/meta_whatsapp_service", "services/gemini_client",
         "services/google_sheets", "services/notifier", "services/email_html", "services/email_i18n",
         "services/eko_digilocker", "services/kiosk_kai", "services/kai_notify", "services/transcribe",
-        "services/google_drive", "services/eko_acquisition_client",
+        "services/google_drive", "services/eko_acquisition_client", "services/kiosk_form_api",
     ],
     # Finding businesses on Google Maps: places, categories, jobs, the scraper and its autopilot.
     "discovery": [
@@ -74,7 +74,7 @@ MODULES: Dict[str, List[str]] = {
         "services/followups", "services/contact_channels", "services/lead_journey",
         "services/lead_journey_store", "services/journey_checks", "services/report_store",
         "services/call_plan", "services/call_script", "services/call_programme", "services/ai_calls",
-        "services/call_recordings", "services/acquisition_handover",
+        "services/call_recordings", "services/acquisition_handover", "services/kiosk_form_leads", "services/kiosk_form_labels",
         "routers/applications", "routers/ai_calls", "routers/call_recorder",
         "models/application", "models/reports",
     ],

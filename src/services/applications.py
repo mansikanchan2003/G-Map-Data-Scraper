@@ -301,8 +301,9 @@ def _iso(value) -> Optional[str]:
     return value.isoformat() if value else None
 
 
-def list_applications(db: Session, removed: bool = False) -> Dict:
-    """Every application with its qualification, stage, documents and comments, and the totals."""
+def list_applications(db: Session, removed: bool = False, with_kiosk: bool = False) -> Dict:
+    """Every application with its qualification, stage, documents and comments, and the totals.
+    with_kiosk (the Applications tab) adds the Kiosk form's leads; other callers get DISHA's rows only."""
     removals = {r.phone: r for r in db.query(ApplicationRemoval).all()}
     candidates = [c for c in db.query(WhatsAppConversation)
                   .filter((WhatsAppConversation.bot_step.isnot(None)) | (WhatsAppConversation.documents_submitted_at.isnot(None)))
@@ -428,16 +429,28 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
         })
     if area_changed:
         db.commit()
+    # The Kiosk form's leads (11 Dec 2026): joined to these rows by mobile, the rest as rows of
+    # their own; none on the Removed list, which is DISHA's.
+    from src.services import kiosk_form_leads
+    if with_kiosk:
+        kiosk = kiosk_form_leads.merge(items, include_form_only=not removed)
+    else:
+        kiosk = None
+        for a in items:
+            a["origin"], a["kiosk"] = "disha", None
     items.sort(key=lambda a: a["last_message_at"] or "", reverse=True)
 
+    ours = [a for a in items if a["origin"] == "disha"]
     stats = {
-        "total": len(items),
-        "pin_qualified": sum(a["pin_qualified"] for a in items),
-        "strongly_qualified": sum(a["strongly_qualified"] for a in items),
-        "not_qualified": sum(a["not_qualified"] for a in items),
-        "submitted": sum(a["submitted"] for a in items),
-        "esaf": sum(a["programme"] == "esaf" for a in items),
-        "removed": len(removals) if not removed else len(items),
+        "total": len(ours),
+        "pin_qualified": sum(a["pin_qualified"] for a in ours),
+        "strongly_qualified": sum(a["strongly_qualified"] for a in ours),
+        "not_qualified": sum(a["not_qualified"] for a in ours),
+        "submitted": sum(a["submitted"] for a in ours),
+        "esaf": sum(a["programme"] == "esaf" for a in ours),
+        "removed": len(removals) if not removed else len(ours),
+        # The form's own counts; the totals above are DISHA's WhatsApp applications only.
+        "kiosk": kiosk,
     }
     return {"stats": stats, "items": items}
 

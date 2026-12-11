@@ -68,7 +68,60 @@ export interface CallToday {
   }[];
 }
 
+/** One lead from the Kiosk Application Form, labelled as the form's admin dashboard labels it (11 Dec 2026). */
+export interface KioskLead {
+  id: number | null;
+  name: string | null;
+  mobile: string | null;
+  /** Qualifying, Not pursuing, Ready to submit, Needs documents or Submitted. */
+  stage: string | null;
+  verdict: string;
+  /** Strongly qualified, Qualified, Not qualified, Not relevant or Not yet. */
+  verdict_label: string;
+  knocked_out_on: string | null;
+  flagged: string[];
+  pincode_matched: boolean;
+  /** Facebook, the utm_source (e.g. AutoGMap) or Direct. */
+  source: string;
+  source_detail: string | null;
+  /** SBI unless the form says otherwise. */
+  bank: string;
+  pan_verified: boolean;
+  aadhaar_verified: boolean;
+  document_count: number;
+  visit_count: number;
+  submitted_at: string | null;
+  started_at: string | null;
+  changed_at: string | null;
+  pincode: string | null;
+  district: string | null;
+  state: string | null;
+  /** Every column the form sends, with the dashboard's name for it. */
+  fields: { key: string; label: string; value: string }[];
+  answers: { id: string; question: string; answer: string }[];
+  documents: { key: string; label: string; filename: string; mime_type: string; size: number; uploaded_at: string }[];
+  notes: { author: string; note: string; created_at: string }[];
+  activity: { event: string; label: string; detail: string | null; actor: string | null; created_at: string }[];
+}
+
+export interface KioskStats {
+  configured: boolean;
+  error: string | null;
+  read_at: string | null;
+  total: number;
+  /** Form leads that are also one of DISHA's applications (same mobile). */
+  matched: number;
+  /** Form leads with no DISHA application: rows of their own. */
+  only: number;
+  by_stage: Record<string, number>;
+  by_source: Record<string, number>;
+}
+
 export interface Application {
+  /** "disha": a WhatsApp application; "kiosk": only on the Kiosk form. */
+  origin?: 'disha' | 'kiosk';
+  /** The same person's Kiosk form application, when they filled it. */
+  kiosk?: KioskLead | null;
   phone: string;
   name: string | null;
   /** The PIN the person gave in the chat. */
@@ -136,6 +189,8 @@ export interface ApplicationStats {
   /** Leads interested in ESAF (19 Nov 2026). */
   esaf?: number;
   removed: number;
+  /** The Kiosk form's own counts; the totals above are DISHA's WhatsApp applications only. */
+  kiosk?: KioskStats | null;
 }
 
 /** One lead on one page, for the person calling them (the Summary button). */

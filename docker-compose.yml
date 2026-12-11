@@ -206,6 +206,8 @@ services:
       DEMO_DISTRICT: ${DEMO_DISTRICT:-}
       DEMO_STATE: ${DEMO_STATE:-}
       KIOSK_KAI_URL: ${KIOSK_KAI_URL:-https://indev.eko.in/kiosk-kai/mcp}
+      KIOSK_FORM_API_KEY: ${KIOSK_FORM_API_KEY:-}
+      KIOSK_FORM_LEADS_URL: ${KIOSK_FORM_LEADS_URL:-https://kiosk.eko.in/api/leads/v1}
 
       # Campaign link tracking. PUBLIC_BASE_URL must be an address a phone can
       # reach over the internet, otherwise the tracking links will not open.

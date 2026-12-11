@@ -31,8 +31,9 @@ def _phone(digits: str) -> str:
 
 @router.get("")
 def list_applications(removed: bool = False, db: Session = Depends(get_db)):
-    """Applications with their totals; removed=true lists the ones taken off the tab."""
-    return applications.list_applications(db, removed=removed)
+    """Applications with their totals, and the Kiosk form's leads beside them (11 Dec 2026);
+    removed=true lists the ones taken off the tab."""
+    return applications.list_applications(db, removed=removed, with_kiosk=True)
 
 
 @router.get("/qualified")

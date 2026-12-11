@@ -119,6 +119,7 @@ def test_people_in_the_onboarding_or_guidance_flow_are_applications(client):
 
 def test_the_totals_follow_the_teams_definitions(client):
     stats, apps = _by_phone(client)
+    stats.pop("kiosk")  # the Kiosk form's own counts (test_kiosk_form_leads)
     assert stats == {"total": 7, "pin_qualified": 4, "strongly_qualified": 2,
                      "not_qualified": 3, "submitted": 1, "esaf": 0, "removed": 0}
     assert apps["+919000000001"]["verdict"] == "Strongly qualified"
