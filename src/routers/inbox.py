@@ -511,6 +511,35 @@ def set_bot_state(digits: str, payload: BotStateRequest, db: Session = Depends(g
     return {"bot_paused": conv.bot_paused}
 
 
+class ClaudeDraftSend(BaseModel):
+    # The answer as the person sends it: Claude's draft, or their edit of it.
+    text: Optional[str] = None
+
+
+@router.post("/conversations/{digits}/claude-draft/send")
+def send_claude_draft(digits: str, payload: ClaudeDraftSend, db: Session = Depends(get_db),
+                      user: User = Depends(current_user)):
+    """Send Claude's drafted answer after reading it (SBI audit AGM-F07: Claude never sends by itself)."""
+    from src.services import claude_answers
+    conv = _get_conversation(db, digits)
+    try:
+        return claude_answers.send_draft(db, conv, user.email, payload.text)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/conversations/{digits}/claude-draft/discard")
+def discard_claude_draft(digits: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Drop Claude's drafted answer; the ticket stays with the team."""
+    from src.services import claude_answers
+    conv = _get_conversation(db, digits)
+    try:
+        claude_answers.discard_draft(db, conv, user.email)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"discarded": True}
+
+
 @router.post("/conversations/{digits}/handover")
 def hand_over(digits: str, payload: HandoverRequest, db: Session = Depends(get_db),
               user: User = Depends(current_user)):
@@ -802,13 +831,20 @@ def update_bot_settings(payload: BotSettings, db: Session = Depends(get_db)):
 
 
 @router.get("/documents/{document_id}")
-def get_document(document_id: str, download: bool = False, db: Session = Depends(get_db)):
+def get_document(document_id: str, request: Request, download: bool = False, db: Session = Depends(get_db)):
     doc = db.query(OnboardingDocument).filter(OnboardingDocument.document_id == document_id).first()
     if doc is not None and not _may_see(db, doc.phone):
         raise HTTPException(status_code=404, detail="Document not found")
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    data = document_store.read(db, doc)
+    from src.services import audit
+    audit.note(request, document=doc.doc_type, download=bool(download))
+    try:
+        data = document_store.read(db, doc)
+    except document_store.KeyMissing as e:
+        logger.error(f"inbox event=DOCUMENT_LOCKED doc={doc.document_id} reason={e}")
+        raise HTTPException(status_code=503, detail="This document is encrypted and the server's key is missing. "
+                                                    "Ask the admin to check DOCUMENTS_ENCRYPTION_KEY.")
     if data is None:
         # Before 11 Dec 2026 a file's only copy could be in Google Drive; those were removed there.
         if doc.drive_file_id:
@@ -821,7 +857,10 @@ def get_document(document_id: str, download: bool = False, db: Session = Depends
     disposition = f"{'inline' if inline else 'attachment'}; filename*=utf-8''{quote(name)}"
     return Response(content=data, media_type=doc.content_type,
                     headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store",
-                             "X-Content-Type-Options": "nosniff"})
+                             "X-Content-Type-Options": "nosniff",
+                             # DISHA's own documents viewer shows PDFs in a frame; no other site may.
+                             "X-Frame-Options": "SAMEORIGIN",
+                             "Content-Security-Policy": "frame-ancestors 'self'"})
 
 
 # Shown in the page itself; anything else is only ever downloaded, so a file

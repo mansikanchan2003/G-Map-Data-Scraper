@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { noteExport } from '../api/agents';
 import { SubPageButton } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
@@ -248,7 +249,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const filtering = Object.values(col).some(Boolean) || !!stage;
   const clearFilters = () => { setCol({ who: '', next: '', place: '', programme: '', verdict: '', comment: '', interest: '' }); setStage(''); };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    if (!(await noteExport('Applications', shown.length))) return;
     const head = ['Name', 'Phone', 'Lead at', 'Category (persona)', 'Qualification', 'Verdict', 'Not qualified because', 'Franchise background',
       'Can invest ₹5 lakh', 'Stage', 'Documents', 'Required documents', 'Submitted at', 'Campaign', 'Comments', 'PIN code', 'State', 'District', 'Tehsil',
       'Nearest SBI branch', 'SBI branch code', 'AO', 'Distance to branch (km)'];
@@ -416,7 +418,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
               <option value="">{simple ? 'Any step' : 'All stages'}</option>
               {stages.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
-            <button onClick={exportCsv} disabled={!shown.length}
+            <button onClick={exportCsv} disabled={!shown.length || readOnly} title={readOnly ? 'View-only accounts cannot export' : undefined}
               className="h-10 px-4 rounded-lg bg-emerald-500 hover:opacity-90 text-white text-sm font-semibold disabled:opacity-40 flex items-center gap-1.5">
               <Icon name="download" className="text-[18px]" /> Export CSV
             </button>
@@ -571,7 +573,11 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                           <span className="text-[11px] text-slate-400 tabular-nums">{a.documents_count}/{a.documents_total}</span>
                           {a.required_documents_done && <span className="text-[11px] text-emerald-300">✓</span>}
                         </div>
-                        {a.documents.length > 0 ? (
+                        {a.documents.length > 0 && readOnly ? (
+                          <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-500" title="View-only accounts cannot open applicants' documents (SBI audit)">
+                            <Icon name="lock" className="text-[14px]" />{a.documents.length} document{a.documents.length > 1 ? 's' : ''} · view-only
+                          </div>
+                        ) : a.documents.length > 0 ? (
                           <button onClick={() => setDocsFor(a.phone)}
                             className="mt-2 inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-sky-800/70 bg-sky-950/60 text-[11.5px] font-semibold text-sky-300 hover:bg-sky-900/60 hover:text-sky-200">
                             <Icon name="folder_open" className="text-[15px]" />View documents ({a.documents.length})

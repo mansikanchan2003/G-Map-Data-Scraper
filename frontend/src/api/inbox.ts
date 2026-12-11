@@ -257,6 +257,14 @@ export const fetchInboxSummary = () => call<{ unread_conversations: number }>('/
 export const fetchConversation = (phone: string) =>
   call<ConversationDetail>(`/conversations/${digits(phone)}`);
 
+/** Claude's drafted answer (SBI audit AGM-F07): a person sends it, as it is or edited, or discards it. */
+export const sendClaudeDraft = (phone: string, text: string) =>
+  call<{ sent: boolean; edited: boolean }>(`/conversations/${digits(phone)}/claude-draft/send`, {
+    method: 'POST', body: JSON.stringify({ text }),
+  });
+export const discardClaudeDraft = (phone: string) =>
+  call<{ discarded: boolean }>(`/conversations/${digits(phone)}/claude-draft/discard`, { method: 'POST' });
+
 export const sendInboxMessage = (phone: string, message: string, suggested?: string) =>
   call<ThreadMessage>(`/conversations/${digits(phone)}/messages`, {
     method: 'POST', body: JSON.stringify({ message, suggested }),

@@ -72,12 +72,18 @@ def ui_prefs(user: "User") -> dict:
     return {"home_tab": mine.get("home_tab"), "simple_view": bool(mine.get("simple_view"))}
 
 
+# What a view-only account may not take away, even to read (SBI audit AGM-F05, 11 Dec 2026):
+# applicants' documents and every export. Chat photos and voice notes stay visible in the Inbox.
+READ_ONLY_REFUSED_READS = re.compile(
+    r"^/api/v1/(inbox/documents/[^/]+|export/businesses|call-recordings/([^/]+/audio|export|numbers\.xlsx))$")
+
+
 def may_make_request(user: "User", method: str, path: str) -> bool:
     """Whether this user's role allows the request at all."""
     if user.role not in READ_ONLY_ROLES:
         return True
     if method.upper() in ("GET", "HEAD", "OPTIONS"):
-        return True
+        return not READ_ONLY_REFUSED_READS.match(path)
     return path in READ_ONLY_SAFE_POSTS
 
 TOKEN_TTL_HOURS = 12

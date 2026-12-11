@@ -20,11 +20,12 @@ psutil
 # Authentication: signed session tokens and password hashing
 PyJWT==2.10.1
 bcrypt==4.2.1
-# Template Studio: free models (g4f), FLUX photos from Hugging Face Spaces,
-# and Pillow to turn the Spaces' WebP into the JPEG Meta takes as a header.
+# Template Studio: text from Google's Gemini API, FLUX photos from Hugging Face
+# Spaces, and Pillow to turn the Spaces' WebP into the JPEG Meta takes as a header.
 gradio_client
-g4f
 Pillow
+# Applicants' documents encrypted in the database (AES-256-GCM, services/document_store)
+cryptography
 # Voice notes in the WhatsApp inbox, transcribed on this server with Whisper
 faster-whisper==1.1.1
 # faster-whisper 1.1 opens audio with an option PyAV dropped in later versions.

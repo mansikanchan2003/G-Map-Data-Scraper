@@ -11,12 +11,15 @@ script on the server (scripts/run_claude_answers.sh, every minute) takes the wai
 What goes out: the question with names, numbers and emails taken out, the person's language
 and which programme they are in (SBI or ESAF), and Eko's confirmed facts. Nothing else.
 
-An answer is sent only if it is sound: Claude says it can answer, and it keeps Eko's word
+An answer is kept only if it is sound: Claude says it can answer, and it keeps Eko's word
 rules (eko_knowledge.vocabulary_problems: never "zero investment", no commission figures...).
-Then the ticket is solved "by Claude CLI", and the answer joins the learning loop as an
-accepted entry: the next time someone asks the same question, in other words too, the bot
-sends it itself (same matching as "Teach the bot"), with no call to Claude. Undoing the entry
-in the learning loop stops that. Otherwise the ticket stays with the team, as before.
+
+Claude never writes to anyone itself (11 Dec 2026, SBI audit AGM-F07): a sound answer is a
+DRAFT on the ticket, shown in the Inbox. A person reads it, may edit it, and sends it
+(send_draft) or discards it. Only then is the ticket solved, by that person, and the answer
+they sent joins the learning loop as an accepted entry, approved by them: the next time
+someone asks the same question, in other words too, the bot sends that approved answer
+itself (same matching as "Teach the bot"). Undoing the entry in the learning loop stops that.
 
 AGENT switch "claude_answers" on the Agent quality page turns it off.
 """
@@ -186,8 +189,8 @@ def asked_today(db: Session) -> int:
     n = 0
     for conv in db.query(WhatsAppConversation).all():
         a = (conv.bot_data or {}).get("claude_ask") or {}
-        done = _iso(a.get("answered_at") or a.get("left_at"))
-        if a.get("state") in ("answered", "left") and done and done.date() == today:
+        done = _iso(a.get("drafted_at") or a.get("answered_at") or a.get("left_at"))
+        if a.get("state") in ("draft", "answered", "left") and done and done.date() == today:
             n += 1
     return n
 
@@ -243,7 +246,7 @@ def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
         from src.services import dc_visit
         return {"id": ask_id, **dc_visit.plan_ingest(db, claude_output)}
     from src.models.inbox import WhatsAppConversation
-    from src.services import eko_knowledge as ek, learning_loop, onboarding_bot as bot, tickets
+    from src.services import eko_knowledge as ek, tickets
 
     conv = next((c for c in db.query(WhatsAppConversation).filter(WhatsAppConversation.needs_attention.is_(True)).all()
                  if ((c.bot_data or {}).get("claude_ask") or {}).get("id") == ask_id), None)
@@ -279,36 +282,89 @@ def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
     if not tickets.open_ticket(db, conv.phone):
         return leave("the ticket was already solved")
 
-    bot._say(db, conv, answer)
-    ticket = tickets.resolve(db, conv.phone, BY)
+    # A draft for the team, never sent by Claude (AGM-F07).
+    a.update(state="draft", answer=answer, answers=answers, drafted_at=_now().isoformat())
+    conv.bot_data = {**conv.bot_data, "claude_ask": a}
+    flag_modified(conv, "bot_data")
+    db.commit()
+    return {"id": ask_id, "done": True, "draft": True}
+
+
+def draft_of(conv) -> Optional[dict]:
+    a = (conv.bot_data or {}).get("claude_ask") or {}
+    return a if a.get("state") == "draft" else None
+
+
+def send_draft(db: Session, conv, by: str, text: Optional[str] = None) -> dict:
+    """A person sends Claude's draft (as it is, or edited): the ticket is solved by them and the bot learns it."""
+    from src.services import eko_knowledge as ek, onboarding_bot as bot, tickets
+    a = draft_of(conv)
+    if a is None:
+        raise ValueError("There is no answer from Claude waiting here.")
+    answer = " ".join((text if text is not None else a.get("answer") or "").split())
+    if not answer:
+        raise ValueError("The answer is empty.")
+    if len(answer) > MAX_ANSWER_CHARS:
+        raise ValueError(f"Keep the answer under {MAX_ANSWER_CHARS} characters.")
+    problems = ek.vocabulary_problems(answer)
+    if problems:
+        raise ValueError("This breaks Eko's word rules: " + "; ".join(problems[:3]))
+    msg = bot._say(db, conv, answer)
+    if getattr(msg, "status", None) == "FAILED":
+        db.commit()
+        raise ValueError(f"WhatsApp did not take it: {msg.error_reason or 'unknown reason'}")
+    answers = dict(a.get("answers") or {})
+    lang = a.get("lang") if a.get("lang") in LANGS else "hi"
+    edited = answer != a.get("answer")
+    answers[lang] = answer
+    if edited:
+        # The other languages were Claude's versions of the old wording: only what was sent is kept.
+        answers = {lang: answer}
+    ticket = tickets.resolve(db, conv.phone, by)
     if ticket is not None:
         ticket.bot_answer = answer
     conv.needs_attention = False
-    conv.attention_resolved_by, conv.attention_resolved_at = LABEL, _now()
-    a.update(state="answered", answered_at=_now().isoformat())
+    conv.attention_resolved_by, conv.attention_resolved_at = by, _now()
+    a.update(state="answered", answered_at=_now().isoformat(), sent_by=by, edited=edited)
+    conv.bot_data = {**conv.bot_data, "claude_ask": a}
+    flag_modified(conv, "bot_data")
+    db.commit()
+    _learn(db, a, answer, answers, by, ticket)
+    return {"sent": True, "edited": edited, "ticket": ticket.ticket_id if ticket is not None else None}
+
+
+def discard_draft(db: Session, conv, by: str) -> None:
+    """A person drops Claude's draft; the ticket stays with the team."""
+    a = draft_of(conv)
+    if a is None:
+        raise ValueError("There is no answer from Claude waiting here.")
+    a.update(state="left", why=f"discarded by {by}"[:300], left_at=_now().isoformat())
     conv.bot_data = {**conv.bot_data, "claude_ask": a}
     flag_modified(conv, "bot_data")
     db.commit()
 
+
+def _learn(db: Session, a: dict, answer: str, answers: dict, by: str, ticket) -> None:
+    """The answer a person approved joins the learning loop, so the bot gives it next time."""
+    from src.services import learning_loop
     data = learning_loop._load(db)
     known = next((p for p in data.get("accepted", []) if p.get("id") == a.get("learned_id")), None)
     if known is not None:
         # The same question in another language: its answer joins the one already learned.
         known.setdefault("answers", {}).update({k: v for k, v in answers.items() if k not in known["answers"]})
         learning_loop._save(db, data)
-        return {"id": ask_id, "done": True, "ticket": ticket.ticket_id if ticket is not None else None}
+        return
     eid = learning_loop._id(KIND, learning_loop._norm(a["question"]))
     if not any(p.get("id") == eid for p in data.get("accepted", [])):
         entry = {"id": eid, "kind": KIND, "agent": AGENT, "question": a["question"], "lang": a.get("lang"),
                  "answers": answers, "programme": a.get("programme"), "title": "Claude CLI answered a new question",
                  "lesson": f"Asked “{a['question'][:160]}”, the bot now answers: “{answer[:200]}”",
-                 "before": a["question"], "after": answer, "accepted_by": LABEL, "accepted_at": _now().isoformat(),
-                 "ticket_id": ticket.ticket_id if ticket is not None else None}
+                 "before": a["question"], "after": answer, "accepted_by": by, "accepted_at": _now().isoformat(),
+                 "drafted_by": LABEL, "ticket_id": ticket.ticket_id if ticket is not None else None}
         data["accepted"] = [entry] + data.get("accepted", [])
-        data.setdefault("log", []).insert(0, {"what": "learned", "id": eid, "lesson": entry["lesson"], "by": LABEL,
+        data.setdefault("log", []).insert(0, {"what": "learned", "id": eid, "lesson": entry["lesson"], "by": by,
                                               "at": _now().isoformat()})
         learning_loop._save(db, data)
-    return {"id": ask_id, "done": True, "ticket": ticket.ticket_id if ticket is not None else None}
 
 
 # --- How interested someone is, after our nudges went unanswered (19 Nov 2026) --------------

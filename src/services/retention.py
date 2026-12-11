@@ -158,7 +158,14 @@ def stored_documents(db: Session) -> dict:
                            "available": ok})
         p["bytes"] += d.size_bytes if ok else 0
     out = list(people.values())
+    # Sealed files start with document_store.SEALED (AES-256-GCM, DOCUMENTS_ENCRYPTION_KEY).
+    from sqlalchemy import func
+    sealed = (db.query(func.count(DocumentFile.document_id))
+              .filter(func.substr(DocumentFile.data, 1, 9) == b"DISHAENC1").scalar() or 0)
+    stored = db.query(func.count(DocumentFile.document_id)).scalar() or 0
     return {"people": out, "files": sum(len(p["files"]) for p in out),
+            "encryption_on": bool((os.environ.get("DOCUMENTS_ENCRYPTION_KEY") or "").strip()),
+            "encrypted": sealed, "not_encrypted": stored - sealed,
             "missing": sum(1 for p in out for f in p["files"] if not f["available"]),
             "bytes": sum(p["bytes"] for p in out)}
 

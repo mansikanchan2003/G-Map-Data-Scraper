@@ -549,6 +549,39 @@ def test_older_files_on_disk_move_into_the_database(db, client, tmp_path):
     assert document_store.import_local_files(db) == 0
 
 
+KEY = __import__("base64").b64encode(b"k" * 32).decode()
+
+
+def test_documents_are_encrypted_in_the_database_with_the_key(db, client, monkeypatch):
+    # SBI audit AGM-F02 (11 Dec 2026): a copy of the database shows no one's documents.
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", KEY)
+    _submitted(db, client)
+    doc = db.query(OnboardingDocument).first()
+    blob = db.get(DocumentFile, doc.document_id).data
+    assert blob.startswith(document_store.SEALED) and PDF not in blob
+    assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").content == PDF
+    # Without the key, or with another, it cannot be read; the team is told why.
+    monkeypatch.delenv("DOCUMENTS_ENCRYPTION_KEY")
+    r = client.get(f"/api/v1/inbox/documents/{doc.document_id}")
+    assert r.status_code == 503 and "DOCUMENTS_ENCRYPTION_KEY" in r.json()["detail"]
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", __import__("base64").b64encode(b"x" * 32).decode())
+    assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").status_code == 503
+
+
+def test_files_saved_before_the_key_are_encrypted_once_it_is_set(db, client, monkeypatch):
+    _submitted(db, client)
+    n = db.query(DocumentFile).count()
+    listing = client.get("/api/v1/agents/documents").json()
+    assert listing["encryption_on"] is False and listing["not_encrypted"] == n
+    assert document_store.encrypt_existing(db) == 0          # no key: nothing to do
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", KEY)
+    assert document_store.encrypt_existing(db) == n and document_store.encrypt_existing(db) == 0
+    listing = client.get("/api/v1/agents/documents").json()
+    assert listing["encryption_on"] is True and listing["encrypted"] == n and listing["not_encrypted"] == 0
+    doc = db.query(OnboardingDocument).first()
+    assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").content == PDF
+
+
 def test_backfill_skips_a_tap_the_webhook_already_recorded(db):
     # The live webhook stores the tap under a new id, and the old leads
     # table keeps its own row for the same tap: copying it again would
@@ -3946,6 +3979,41 @@ def test_a_refused_change_is_recorded_too(db, client, launching, monkeypatch):
     assert row.status == 403 and row.detail == {"refused": "view-only"}
 
 
+def test_opening_a_document_and_exporting_are_in_the_audit_log(db, client, launching):
+    # SBI audit AGM-F05 (11 Dec 2026): reads that take personal data away are logged.
+    _submitted(db, client)
+    doc = db.query(OnboardingDocument).first()
+    r = client.get(f"/api/v1/inbox/documents/{doc.document_id}")
+    assert r.status_code == 200 and r.headers["x-frame-options"] == "SAMEORIGIN"   # DISHA's own viewer frames it
+    assert client.post("/api/v1/agents/exports", json={"what": "Applications", "rows": 7}).status_code == 200
+    rows = {r.action: r for r in db.query(AuditEntry).all()}
+    opened = rows["Opened an applicant's document"]
+    assert opened.method == "GET" and opened.detail == {"document": doc.doc_type, "download": False}
+    assert rows["Exported data from the screen"].detail == {"what": "Applications", "rows": 7}
+    # Other reads stay out of the log.
+    n = db.query(AuditEntry).count()
+    client.get("/api/v1/applications")
+    assert db.query(AuditEntry).count() == n
+
+
+def test_a_view_only_account_cannot_open_documents_or_export(db, client, launching, monkeypatch):
+    from types import SimpleNamespace
+    from src.services import auth_service
+    _submitted(db, client)
+    doc = db.query(OnboardingDocument).first()
+    member = SimpleNamespace(email="viewer@eko.co.in", role="member", inbox_scope=None)
+    monkeypatch.setattr(auth_service, "user_from_token", lambda db, token: member)
+    for path in (f"/api/v1/inbox/documents/{doc.document_id}", "/api/v1/export/businesses",
+                 "/api/v1/call-recordings/export"):
+        r = client.get(path)
+        assert r.status_code == 403 and "view-only" in r.json()["detail"], path
+    assert client.post("/api/v1/agents/exports", json={"what": "Applications", "rows": 1}).status_code == 403
+    refused = db.query(AuditEntry).filter_by(actor="viewer@eko.co.in").all()
+    assert len(refused) == 4 and all(r.status == 403 for r in refused)
+    # Reading the lists is still theirs.
+    assert client.get("/api/v1/applications").status_code == 200
+
+
 def test_only_the_admin_and_managers_read_the_audit_log(db, client, launching):
     _as("op@eko.co.in", "operator")
     assert client.get("/api/v1/agents/audit").status_code == 403
@@ -4591,13 +4659,21 @@ def test_claude_answers_a_new_question_and_the_bot_learns_it(db, client):
         answer_en="Yes, you can write to us on WhatsApp on Sunday too.",
         answer_hi="हाँ जी, रविवार को भी आप हमें WhatsApp पर लिख सकते हैं।",
         answer_hinglish="Haan ji, Sunday ko bhi aap humein WhatsApp par likh sakte hain."))
-    assert done["done"]
+    assert done["done"] and done["draft"]
+    # Claude never sends by itself (SBI audit AGM-F07): a draft waits for the team.
+    assert _sent_kinds(count) == []
+    c = conv(db)
+    assert c.needs_attention and c.bot_data["claude_ask"]["state"] == "draft"
+    assert not any(p["kind"] == "claude_answer" for p in learning_loop._load(db).get("accepted", []))
+    r = client.post(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/claude-draft/send", json={})
+    assert r.status_code == 200 and r.json()["edited"] is False
     assert any("Sunday ko bhi aap" in b for _k, b in _sent_kinds(count))
     c = conv(db)
-    assert not c.needs_attention and c.attention_resolved_by == "Claude CLI"
+    assert not c.needs_attention and c.attention_resolved_by == "admin@eko.co.in"
     t = tickets.history(db, status="resolved")[0]
-    assert t["resolved_by_claude"] and "Sunday" in t["bot_answer"]
-    assert any(p["kind"] == "claude_answer" for p in learning_loop._load(db)["accepted"])
+    assert not t["resolved_by_claude"] and "Sunday" in t["bot_answer"]
+    entry = next(p for p in learning_loop._load(db)["accepted"] if p["kind"] == "claude_answer")
+    assert entry["accepted_by"] == "admin@eko.co.in" and entry["drafted_by"] == "Claude CLI"
     # Asked again in other words: the bot answers it itself, with no call to Claude.
     c.bot_data = {k: v for k, v in c.bot_data.items() if k not in ("fallback_at", "fallback_streak")}
     db.commit()
@@ -4605,7 +4681,36 @@ def test_claude_answers_a_new_question_and_the_bot_learns_it(db, client):
     say(db, "Sunday ko bhi aap log baat karte ho kya?")
     assert any("Sunday ko bhi aap" in b for _k, b in _sent_kinds(count))
     assert not conv(db).needs_attention and claude_answers.pending(db) == []
-    assert tickets.history(db, status="resolved")[0]["resolved_by_claude"]
+
+
+def test_the_team_edits_or_discards_claudes_draft(db, client):
+    from src.services import claude_answers, learning_loop
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    digits = PHONE.lstrip("+")
+    claude_answers.ingest(db, claude_answers.pending(db)[0]["id"], _claude_json(
+        can_answer=True, answer="Haan ji, Sunday ko bhi likh sakte hain.", answer_en="Yes, write on Sunday too."))
+    # An edit that breaks Eko's word rules is refused, and nothing goes out.
+    count = len(StubMeta.sent)
+    r = client.post(f"/api/v1/inbox/conversations/{digits}/claude-draft/send", json={"text": "Zero investment hai!"})
+    assert r.status_code == 409 and "word rules" in r.json()["detail"] and _sent_kinds(count) == []
+    r = client.post(f"/api/v1/inbox/conversations/{digits}/claude-draft/send",
+                    json={"text": "Haan ji, Sunday ko bhi WhatsApp par likhiye, hum jawab denge."})
+    assert r.json()["edited"] is True
+    assert [b for _k, b in _sent_kinds(count)] == ["Haan ji, Sunday ko bhi WhatsApp par likhiye, hum jawab denge."]
+    entry = next(p for p in learning_loop._load(db)["accepted"] if p["kind"] == "claude_answer")
+    assert list(entry["answers"].values()) == ["Haan ji, Sunday ko bhi WhatsApp par likhiye, hum jawab denge."]
+    assert client.post(f"/api/v1/inbox/conversations/{digits}/claude-draft/send", json={}).status_code == 409
+
+    # Discarded: nothing sent, nothing learned, the ticket stays with the team.
+    say(db, "Kya aap holiday par bhi kaam karte ho?")
+    waiting = claude_answers.pending(db)
+    claude_answers.ingest(db, waiting[0]["id"], _claude_json(can_answer=True, answer="Haan ji, holiday par bhi."))
+    count = len(StubMeta.sent)
+    assert client.post(f"/api/v1/inbox/conversations/{digits}/claude-draft/discard").status_code == 200
+    assert _sent_kinds(count) == [] and conv(db).needs_attention
+    assert conv(db).bot_data["claude_ask"]["state"] == "left"
 
 
 def test_an_answer_that_breaks_ekos_word_rules_is_not_sent(db, client):
@@ -4660,6 +4765,7 @@ def test_a_learned_answer_missing_in_their_language_goes_back_to_claude(db, clie
     ask_id = claude_answers.pending(db)[0]["id"]
     claude_answers.ingest(db, ask_id, _claude_json(can_answer=True, answer="Haan ji, Sunday ko bhi likh sakte hain.",
                                                    answer_en="Yes, you can write on Sunday too."))
+    claude_answers.send_draft(db, conv(db), "admin@eko.co.in")
     entry = [p for p in learning_loop._load(db)["accepted"] if p["kind"] == "claude_answer"][0]
     # No Gujarati version: nothing to reuse (no English sent instead).
     assert claude_answers.answer_in(entry, "gu") == "" and claude_answers.answer_in(entry, "en")
@@ -4673,6 +4779,7 @@ def test_a_learned_answer_missing_in_their_language_goes_back_to_claude(db, clie
     waiting = claude_answers.pending_questions(db)
     assert len(waiting) == 1
     claude_answers.ingest(db, waiting[0]["id"], _claude_json(can_answer=True, answer="હા, રવિવારે પણ લખી શકો છો."))
+    claude_answers.send_draft(db, conv(db), "admin@eko.co.in")
     entries = [p for p in learning_loop._load(db)["accepted"] if p["kind"] == "claude_answer"]
     assert len(entries) == 1 and entries[0]["answers"]["gu"] == "હા, રવિવારે પણ લખી શકો છો."
 
@@ -4801,6 +4908,8 @@ def test_claude_answers_once_in_every_language_and_never_loops(db, client):
     count = len(StubMeta.sent)
     claude_answers.ingest(db, waiting[0]["id"], json.dumps({"result": json.dumps(
         {"can_answer": True, "answer": "Haan, Sunday ko bhi likhiye.", "answers": every})}))
+    assert _sent_kinds(count) == []                                                    # a draft, not sent
+    claude_answers.send_draft(db, conv(db), "admin@eko.co.in")
     assert [b for _k, b in _sent_kinds(count)] == ["Haan, Sunday ko bhi likhiye."]     # only their language
     entry = [p for p in learning_loop._load(db)["accepted"] if p["kind"] == "claude_answer"][0]
     assert entry["answers"]["gu"] == "હા, રવિવારે પણ લખો."

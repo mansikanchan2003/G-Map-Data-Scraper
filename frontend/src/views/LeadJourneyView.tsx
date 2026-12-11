@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { noteExport } from '../api/agents';
 import { fetchCallPlan, fetchJourney, fetchJourneys, type ActionItem, type CallPlan, type DispositionBlock, type Journey, type JourneyRow, type NextItem } from '../api/inbox';
 import { CallPlanCard } from '../components/CallPlan';
 import { AICallsCard } from '../components/AICalls';
@@ -254,7 +255,8 @@ export const LeadJourneyView: React.FC<{ onBack: () => void }> = ({ onBack }) =>
     (!q || `${r.name || ''} ${r.phone} ${r.place || ''} ${r.pincode || ''}`.toLowerCase().includes(q.toLowerCase())));
   const top = Math.max(1, ...byWhere.map(([, n]) => n));
 
-  const download = () => {
+  const download = async () => {
+    if (!(await noteExport('Lead journeys', shown.length))) return;
     const head = ['Name', 'Phone', 'Place', 'PIN', 'Outcome', 'Where now', 'Steps done', 'Started', 'Last thing that happened', 'When', 'Last thing we did', 'When'];
     const lines = shown.map(r => [r.name, r.phone, r.place, r.pincode, OUTCOME[r.outcome]?.label, r.where, `${r.steps_done}/${r.steps_total}`,
       r.started_at ? formatDateTime(r.started_at) : '', r.last?.what, r.last?.at ? formatDateTime(r.last.at) : '',

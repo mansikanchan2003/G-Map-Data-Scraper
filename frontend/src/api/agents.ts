@@ -185,7 +185,11 @@ export interface StoredPerson {
   bytes: number;
 }
 
-export interface StoredDocuments { people: StoredPerson[]; files: number; missing: number; bytes: number }
+export interface StoredDocuments {
+  people: StoredPerson[]; files: number; missing: number; bytes: number;
+  /** AES-256-GCM at rest, once DOCUMENTS_ENCRYPTION_KEY is set on the server (SBI audit AGM-F02). */
+  encryption_on: boolean; encrypted: number; not_encrypted: number;
+}
 
 const post = <T,>(path: string, body: unknown) =>
   call<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -193,6 +197,19 @@ const post = <T,>(path: string, body: unknown) =>
 export const fetchStoredDocuments = () => call<StoredDocuments>('/documents');
 export const deleteDocument = (documentId: string, reason: string) =>
   post<{ phone: string; type: string }>(`/documents/${documentId}/delete`, { reason });
+/**
+ * Logs an export made in the browser before the file is built (SBI audit AGM-F05). False when it
+ * was refused (a view-only account) or could not be logged: then no file is made.
+ */
+export const noteExport = async (what: string, rows: number): Promise<boolean> => {
+  try {
+    await post<{ ok: boolean }>('/exports', { what, rows });
+    return true;
+  } catch (e: any) {
+    window.alert(e?.message || 'This export could not be logged, so it was not made.');
+    return false;
+  }
+};
 export const deletePersonsDocuments = (phone: string, reason: string) =>
   post<{ files: number }>(`/documents/person/${encodeURIComponent(phone)}/delete`, { reason });
 

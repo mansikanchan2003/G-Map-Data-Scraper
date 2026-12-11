@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { noteExport } from '../api/agents';
 import { fetchPartners, type PartnerList, type PartnerOrganisation } from '../api/partners';
 
 /**
@@ -12,7 +13,8 @@ import { fetchPartners, type PartnerList, type PartnerOrganisation } from '../ap
 
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
-const downloadCsv = (rows: PartnerOrganisation[]) => {
+const downloadCsv = async (rows: PartnerOrganisation[]) => {
+  if (!(await noteExport('Partner organisations', rows.length))) return;
   const head = ['Name', 'Type', 'Phone', 'Email', 'Website', 'Address', 'District', 'State', 'PIN', 'SBI branch', 'Google Maps'];
   const lines = [head.map(csvCell).join(',')].concat(rows.map(p => [
     p.name, p.type, p.phone, p.email, p.website, p.address, p.district, p.state, p.pincode,

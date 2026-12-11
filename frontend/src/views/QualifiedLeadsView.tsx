@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { noteExport } from '../api/agents';
 import {
   fetchQualifiedLeads, addApplicationComment, type QualifiedLead, type QualifiedStats,
 } from '../api/applications';
@@ -154,7 +155,8 @@ export const QualifiedLeadsView: React.FC<{ readOnly?: boolean; onBack: () => vo
         .some(v => (v || '').toLowerCase().includes(q))));
   }, [items, level, search]);
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    if (!(await noteExport('Qualified leads', shown.length))) return;
     const head = ['Name', 'Phone', 'Level', 'Why', 'Status', 'Lead came in', 'Qualified on', 'Strongly qualified on', 'Submitted on',
       'PIN code', 'Tehsil', 'District', 'State', 'Nearest SBI branch code', 'Branch name', 'AO', 'Region (RBO)', 'Distance (km)',
       'Category', 'Campaign', 'Comments'];

@@ -351,54 +351,6 @@ def test_poster_html_carries_every_rule():
 
 # --- models the key cannot use -----------------------------------------------
 
-class FakeG4F:
-    """Stands in for g4f: answers per model name, recording the order tried."""
-
-    def __init__(self, answers):
-        self.answers, self.calls = answers, []
-        self.chat = self
-        self.completions = self
-
-    def create(self, model, messages, **kwargs):
-        self.calls.append(model)
-        answer = self.answers.get(model)
-        if isinstance(answer, Exception) or answer is None:
-            raise answer or RuntimeError("no reply received (gate rejection)")
-        msg = type("M", (), {"content": answer})()
-        return type("R", (), {"choices": [type("C", (), {"message": msg})()]})()
-
-
-def test_text_models_fall_back_and_photo_failure_keeps_the_copy(db, monkeypatch):
-    """A model that does not answer is skipped; a photo failure keeps the copy."""
-    from src.services import gemini_client as gc
-
-    fake = FakeG4F({"llama-3.3-70b": "Here it is:\n```json\n" + json.dumps({"variants": [PA_VARIANT]}) + "\n```"})
-    monkeypatch.setattr(gc, "G4FClient", lambda: fake)
-    monkeypatch.setattr(template_studio, "GeminiClient", gc.GeminiClient)
-
-    def no_photo(self, prompt, seed=None):
-        raise gc.GeminiError("No free image model answered (tried: FLUX.1-dev, FLUX.1-schnell).")
-
-    monkeypatch.setattr(gc.GeminiClient, "generate_image", no_photo)
-
-    [draft] = generate(db)
-    assert fake.calls[:2] == ["gemini-2.0-flash", "llama-3.3-70b"]
-    assert draft.status == template_studio.GENERATION_FAILED
-    assert "FLUX" in draft.generation["error"]
-    # The writing survived, so the draft can be finished once photos work.
-    assert draft.body == PA_VARIANT["body"]
-    assert draft.generation["poster"]["cta"] == PA_POSTER["cta"]
-    assert draft.generation["models"]["text"] == "llama-3.3-70b (via g4f)"
-
-
-def test_no_made_up_draft_when_every_model_fails(monkeypatch):
-    from src.services import gemini_client as gc
-
-    monkeypatch.setattr(gc, "G4FClient", lambda: FakeG4F({}))
-    with pytest.raises(gc.GeminiError, match="No free text model answered"):
-        gc.GeminiClient().generate_json("write")
-
-
 class FakeGeminiAPI:
     """Google's generateContent endpoint: per model, an answer, or an HTTP error code."""
 
@@ -423,7 +375,6 @@ def test_the_gemini_api_writes_first_and_the_next_model_takes_over_when_one_is_u
     api = FakeGeminiAPI({"gemini-flash-latest": 503, "gemini-3.5-flash-lite": '{"variants": [1]}'})
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(gc.requests, "post", api)
-    monkeypatch.setattr(gc, "G4FClient", lambda: FakeG4F({}))
     client = gc.GeminiClient()
     assert client.generate_json("write", temperature=0.3) == {"variants": [1]}
     assert [c[0] for c in api.calls] == ["gemini-flash-latest", "gemini-3.5-flash-lite"]
@@ -431,17 +382,18 @@ def test_the_gemini_api_writes_first_and_the_next_model_takes_over_when_one_is_u
     assert client.text_model() == "gemini-3.5-flash-lite (via Gemini API)"
 
 
-def test_g4f_is_still_tried_when_every_gemini_model_is_used_up(monkeypatch):
+def test_nothing_but_the_gemini_api_writes(monkeypatch):
+    # 11 Dec 2026 (SBI audit AGM-F03): g4f is gone; with every Gemini model used up the round fails.
     from src.services import gemini_client as gc
 
+    assert not hasattr(gc, "G4FClient")
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(gc.requests, "post", FakeGeminiAPI({}))
-    monkeypatch.setattr(gc, "G4FClient", lambda: FakeG4F({"llama-3.3-70b": '{"ok": true}'}))
-    client = gc.GeminiClient()
-    assert client.generate_json("write") == {"ok": True}
-    assert client.text_model() == "llama-3.3-70b (via g4f)"
-    monkeypatch.setattr(gc, "G4FClient", lambda: FakeG4F({}))
     with pytest.raises(gc.GeminiError, match="tomorrow"):
+        gc.GeminiClient().generate_json("write")
+    monkeypatch.delenv("GEMINI_API_KEY")
+    assert gc.GeminiClient().is_configured() is False
+    with pytest.raises(gc.GeminiError, match="GEMINI_API_KEY is not set"):
         gc.GeminiClient().generate_json("write")
 
 
@@ -710,33 +662,36 @@ def test_poster_labels_are_not_sent_to_the_fact_check(db):
 
 # --- a cut-off answer from the vision model -----------------------------------
 
-class SeqG4F:
-    """A g4f stand-in answering each call with the next of `answers`."""
+class SeqGeminiAPI:
+    """Google's generateContent endpoint answering each call with the next of `answers`."""
 
     def __init__(self, answers):
         self.answers, self.calls = list(answers), 0
-        self.chat = self.completions = self
 
-    def create(self, model, messages, **kwargs):
+    def __call__(self, url, headers=None, json=None, timeout=None):
         self.calls += 1
-        msg = type("M", (), {"content": self.answers.pop(0)})()
-        return type("R", (), {"choices": [type("C", (), {"message": msg})()]})()
+        body = {"candidates": [{"content": {"parts": [{"text": self.answers.pop(0)}]}}]}
+        return type("R", (), {"status_code": 200, "text": "", "json": lambda self: body})()
 
 
 def test_a_cut_off_vision_answer_is_asked_again(monkeypatch):
     from src.services import gemini_client as gc
 
-    fake = SeqG4F(['```json\n{"sign_text": "ਆਪਣਾ ਕਾਰ', '{"sign_text": "ਆਪਣਾ ਕਾਰੋਬਾਰ ਵਧਾਓ", "issues": []}'])
-    monkeypatch.setattr(gc, "G4FClient", lambda: fake)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODELS", "gemini-flash-latest")
+    api = SeqGeminiAPI(['```json\n{"sign_text": "ਆਪਣਾ ਕਾਰ', '{"sign_text": "ਆਪਣਾ ਕਾਰੋਬਾਰ ਵਧਾਓ", "issues": []}'])
+    monkeypatch.setattr(gc.requests, "post", api)
     check = gc.GeminiClient().inspect_image(PNG, "image/png", "read the sign")
     assert check["sign_text"] == "ਆਪਣਾ ਕਾਰੋਬਾਰ ਵਧਾਓ"
-    assert fake.calls == 2
+    assert api.calls == 2
 
 
 def test_two_unreadable_vision_answers_give_up(monkeypatch):
     from src.services import gemini_client as gc
 
-    monkeypatch.setattr(gc, "G4FClient", lambda: SeqG4F(['{"sign_text": "ਆ', "sorry"]))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODELS", "gemini-flash-latest")
+    monkeypatch.setattr(gc.requests, "post", SeqGeminiAPI(['{"sign_text": "ਆ', "sorry"]))
     with pytest.raises(gc.GeminiError, match="could not be read"):
         gc.GeminiClient().inspect_image(PNG, "image/png", "read the sign")
 

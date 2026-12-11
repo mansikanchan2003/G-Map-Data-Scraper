@@ -1,12 +1,12 @@
 """
-The agent's models, all free: writing, photographs, and checking photographs.
+The agent's models: writing, photographs, and checking photographs.
 
-- Text and image checks go first to Google's Gemini API on its free tier, with
-  GEMINI_API_KEY (21 Nov 2026: g4f's free endpoints stopped answering. One
-  asked for paid "cake credits", one sent back audio, one a "Copilot moved"
-  page). Each model has its own daily free allowance, so when the first is
-  used up for the day the next takes over (GEMINI_MODELS).
-- g4f (GPT4Free) stays behind it, for a day it answers again.
+- Text and image checks go to Google's Gemini API, with GEMINI_API_KEY. Each
+  model has its own daily allowance, so when the first is used up for the day
+  the next takes over (GEMINI_MODELS).
+- Nothing else writes (11 Dec 2026, SBI audit AGM-F03): g4f (GPT4Free), which
+  sent prompts to unknown free servers, was removed. It had answered nothing
+  since 21 Nov 2026.
 - Photos come from FLUX.1 on Hugging Face Spaces, called with gradio_client.
   Spaces run on a free daily GPU allowance tied to HF_TOKEN; the Inference API
   that this used to call no longer serves FLUX for free.
@@ -23,8 +23,6 @@ import re
 from typing import List, Optional
 
 import requests
-
-from g4f.client import Client as G4FClient
 
 logger = logging.getLogger("gmap_scraper.gemini")
 
@@ -105,11 +103,6 @@ def _gemini(model: str, parts: list, temperature: float) -> str:
 
 
 class GeminiClient:
-    # Best Hindi first. These answered through g4f on 2026-10-09; the earlier
-    # list (llama-3.1-*, mixtral, gpt-4o-mini first) no longer did.
-    TEXT_MODELS = ["gemini-2.0-flash", "llama-3.3-70b", "gpt-4o-mini"]
-    # The only free model found that reads images (and reads Devanagari).
-    VISION_MODELS = ["gemini-2.0-flash"]
     # Dev draws lettering and faces better; Schnell is the quicker fallback
     # when Dev's queue or the day's GPU allowance runs out.
     IMAGE_SPACES = [
@@ -118,14 +111,12 @@ class GeminiClient:
     ]
 
     def __init__(self):
-        self.client = G4FClient()
-        self.text_models = list(self.TEXT_MODELS)
-        self.last_used_text_model = self.text_models[0]
+        self.last_used_text_model = (_gemini_models() or ["gemini"])[0]
         self.last_used_image_model = self.IMAGE_SPACES[0][0]
-        self.last_text_via = "g4f"
+        self.last_text_via = "Gemini API"
 
     def is_configured(self) -> bool:
-        return True  # g4f needs no key; GEMINI_API_KEY and HF_TOKEN only make it work better.
+        return bool(_gemini_key())
 
     def text_model(self) -> str:
         return f"{self.last_used_text_model} (via {self.last_text_via})"
@@ -143,21 +134,10 @@ class GeminiClient:
                     return answer
                 except Exception as e:
                     logger.warning(f"gemini event=GEMINI_API_FAILED model={model} reason={str(e)[:200]}")
-        for model in self.text_models:
-            tried.append(f"{model} (g4f)")
-            try:
-                self.last_used_text_model, self.last_text_via = model, "g4f"
-                response = self.client.chat.completions.create(
-                    model=model,
-                    messages=[{"role": "user", "content": prompt + "\n\nReply ONLY with valid JSON, no markdown or explanation."}],
-                )
-                return _json_in(response.choices[0].message.content)
-            except Exception as e:
-                logger.warning(f"gemini event=TEXT_MODEL_FAILED model={model} reason={str(e)[:160]}")
 
         # No made-up draft: a stand-in English one once reached the Studio as
         # if the agent had written it. The round fails and says why instead.
-        raise GeminiError(f"No free text model answered (tried: {', '.join(tried)}). "
+        raise GeminiError(f"No text model answered (tried: {', '.join(tried) or 'none'}). "
                           + ("Try again in a few minutes; if the free daily allowance is used up, tomorrow."
                              if _gemini_key() else "GEMINI_API_KEY is not set on the server."))
 
@@ -198,33 +178,22 @@ class GeminiClient:
             retry_after=min(waits) if waits else None,
         )
 
-    # Free vision answers sometimes stop part-way through the JSON. Reading an
+    # Vision answers sometimes stop part-way through the JSON. Reading an
     # image costs none of the photo allowance, so it is simply asked again.
     VISION_TRIES = 2
 
     def inspect_image(self, image: bytes, mime_type: str, question: str) -> dict:
         """Asks a vision model a question about an image; answers with JSON."""
-        ext = "png" if mime_type == "image/png" else "jpg"
         ask = (question + "\n\nReply with the JSON object only, on a single line, no code fence. "
                "Keep every string short.")
         if _gemini_key():
             parts = [{"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode()}},
                      {"text": ask}]
             for model in _gemini_models():
-                try:
-                    return _json_in(_gemini(model, parts, 0.2))
-                except Exception as e:
-                    logger.warning(f"gemini event=GEMINI_API_VISION_FAILED model={model} reason={str(e)[:200]}")
-        for model in self.VISION_MODELS:
-            for attempt in range(1, self.VISION_TRIES + 1):
-                try:
-                    response = self.client.chat.completions.create(
-                        model=model,
-                        messages=[{"role": "user", "content": ask}],
-                        images=[[image, f"image.{ext}"]],
-                    )
-                    return _json_in(response.choices[0].message.content)
-                except Exception as e:
-                    logger.warning(f"gemini event=VISION_MODEL_FAILED model={model} attempt={attempt} "
-                                   f"reason={str(e)[:160]}")
-        raise GeminiError("the free vision model's answer could not be read")
+                for attempt in range(1, self.VISION_TRIES + 1):
+                    try:
+                        return _json_in(_gemini(model, parts, 0.2))
+                    except Exception as e:
+                        logger.warning(f"gemini event=GEMINI_API_VISION_FAILED model={model} attempt={attempt} "
+                                       f"reason={str(e)[:200]}")
+        raise GeminiError("the vision model's answer could not be read")

@@ -71,6 +71,7 @@ def no_call_transcription(monkeypatch):
 def no_gemini_api(monkeypatch):
     """Tests never reach Google's Gemini API with a real key (gemini_client); a test sets its own."""
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("DOCUMENTS_ENCRYPTION_KEY", raising=False)
     monkeypatch.delenv("GEMINI_MODELS", raising=False)
 
 

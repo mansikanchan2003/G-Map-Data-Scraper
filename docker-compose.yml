@@ -112,8 +112,8 @@ services:
       META_APP_SECRET: ${META_APP_SECRET:-}
       META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-gmap_scraper_verify_token}
 
-      # Template Studio. Free models: text and photo checks through Google's
-      # Gemini API free tier (GEMINI_API_KEY; g4f behind it), photos from
+      # Template Studio: text and photo checks through Google's Gemini API
+      # (GEMINI_API_KEY; nothing else writes since g4f was removed), photos from
       # FLUX.1 on Hugging Face Spaces with this token's daily allowance.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODELS: ${GEMINI_MODELS:-}
@@ -184,6 +184,9 @@ services:
       EKO_ACCESS_KEY: ${EKO_ACCESS_KEY:-}
       EKO_INITIATOR_ID: ${EKO_INITIATOR_ID:-}
       EKO_BASE_URL: ${EKO_BASE_URL:-https://api.eko.in/ekoicici/v3}
+      # Applicants' documents are encrypted in the database with this key (AES-256-GCM,
+      # services/document_store). Keep a copy outside the server: without it they cannot be read.
+      DOCUMENTS_ENCRYPTION_KEY: ${DOCUMENTS_ENCRYPTION_KEY:-}
       # What the upload page fetches from DigiLocker; PAN is off until Eko returns its details.
       EKO_DIGILOCKER_DOCUMENTS: ${EKO_DIGILOCKER_DOCUMENTS:-AADHAAR,DRIVING_LICENSE}
       # Where people ask to see, correct or erase their data (the privacy notice). Empty: "reply on WhatsApp".

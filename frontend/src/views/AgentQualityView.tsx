@@ -1508,15 +1508,29 @@ const DocumentsCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     { icon: 'database', label: 'In DISHA\'s database', value: MB(s.bytes), tint: '#34d399' },
     { icon: 'cloud_off', label: 'Lost with Drive', value: num(s.missing), tint: s.missing ? '#fb7185' : '#64748b' },
   ];
+  const sealedPct = s.encrypted + s.not_encrypted ? Math.round((s.encrypted / (s.encrypted + s.not_encrypted)) * 100) : 100;
 
   return (
     <Card title="Documents" icon="folder_shared"
       sub="Every applicant's documents, kept in DISHA's own database and never sent to Google Drive"
       right={(
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-emerald-950 text-emerald-300">
-          <Icon name="lock" className="text-[15px]" />On DISHA's server only
+        <span className="flex flex-wrap gap-1.5 justify-end">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-sky-950 text-sky-300">
+            <Icon name="dns" className="text-[15px]" />On DISHA's server only
+          </span>
+          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold ${s.encryption_on && !s.not_encrypted ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'}`}>
+            <Icon name={s.encryption_on ? 'lock' : 'lock_open'} className="text-[15px]" />
+            {s.encryption_on ? (s.not_encrypted ? `Encrypting · ${sealedPct}%` : 'Encrypted (AES-256)') : 'Not encrypted yet'}
+          </span>
         </span>
       )}>
+      {!s.encryption_on && (
+        <div className="mb-3 p-2.5 rounded-lg border border-amber-800/60 bg-amber-950/60 text-[12.5px] text-amber-300 flex items-start gap-2">
+          <Icon name="key" className="text-[17px] mt-px" />
+          <span>Documents are stored unencrypted. Set <span className="font-mono-code">DOCUMENTS_ENCRYPTION_KEY</span> in the server's .env (see .env.example) and restart:
+            every file is then encrypted, and new ones as they come. Keep a copy of the key off the server.</span>
+        </div>
+      )}
       {msg && <div className={`mb-3 p-2.5 rounded-lg border text-[12.5px] ${msg.ok ? 'border-emerald-800/60 bg-emerald-950 text-emerald-300' : 'border-rose-800/60 bg-rose-950 text-rose-300'}`}>{msg.text}</div>}
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-4">
         {tiles.map(t => (

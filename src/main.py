@@ -45,6 +45,8 @@ async def lifespan(app: FastAPI):
         db = SessionLocal()
         try:
             document_store.import_local_files(db)
+            # And every file not yet encrypted is sealed, once DOCUMENTS_ENCRYPTION_KEY is set.
+            document_store.encrypt_existing(db)
         finally:
             db.close()
     except Exception as e:
@@ -213,8 +215,10 @@ async def require_session(request, call_next):
         if not auth_service.may_make_request(user, request.method, path):
             if who:
                 audit.write(who, request.method, path, 403, {"refused": "view-only"})
+            reading = request.method in ("GET", "HEAD")
             return JSONResponse(
-                {"detail": "You have view-only access, so this cannot be changed from your account."},
+                {"detail": "You have view-only access, so documents and exports cannot be opened from your account."
+                 if reading else "You have view-only access, so this cannot be changed from your account."},
                 status_code=403,
             )
 

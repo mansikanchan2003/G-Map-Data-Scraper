@@ -4,7 +4,7 @@ import { CallRecordingsCard } from '../components/CallRecordings';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATTENTION_CHANGED, fetchBotSettings, fetchFaqAnswers, teachTheBot, type FaqAnswer, fetchChatSummary, fetchTickets, fetchConversation, fetchConversations, markConversationRead, setAttention, sendInboxMedia,
-  saveBotSettings, sendInboxMessage, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, erasePerson,
+  saveBotSettings, sendInboxMessage, sendClaudeDraft, discardClaudeDraft, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, erasePerson,
   type BotSettings, type ChatSummary, type ConversationDetail, type Ticket, type ConversationSummary, type ThreadMessage,
 } from '../api/inbox';
 import { DispositionChip, DispositionDialog, HandoverBar, useDispositionOptions } from '../components/Handover';
@@ -665,6 +665,51 @@ const SummaryCard: React.FC<{
   );
 };
 
+// --- Claude's drafted answer (11 Dec 2026, SBI audit AGM-F07) ------------------
+// Claude never writes to anyone: its answer waits here until a person reads it,
+// edits it if needed, and sends it. What they send is what the bot learns.
+
+const ClaudeDraftCard: React.FC<{ conv: ConversationDetail; onChanged: () => void }> = ({ conv, onChanged }) => {
+  const ask = conv.bot_data?.claude_ask;
+  const [text, setText] = useState<string>(ask?.answer || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setText(ask?.answer || ''); setError(null); }, [ask?.id, ask?.answer]);
+  if (!ask || ask.state !== 'draft') return null;
+  const edited = text.trim() !== (ask.answer || '').trim();
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError(null);
+    try { await fn(); onChanged(); } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="border-b border-violet-900/70 bg-gradient-to-r from-violet-950/80 via-slate-950 to-sky-950/50 px-3 py-2.5 text-xs" data-edit>
+      <div className="flex items-center gap-2 mb-1.5">
+        <span className="h-6 w-6 rounded-full bg-violet-900/80 text-violet-200 flex items-center justify-center">
+          <span className="material-symbols-outlined text-[15px]">auto_awesome</span>
+        </span>
+        <span className="font-semibold text-violet-200">Claude's suggested answer</span>
+        <span className="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px] font-semibold">Not sent · needs your OK</span>
+        {ask.drafted_at && <span className="text-slate-500 ml-auto">{since(ask.drafted_at)} ago</span>}
+      </div>
+      {ask.question && <div className="text-slate-400 mb-1.5 break-words">They asked: <span className="text-slate-300">“{ask.question}”</span></div>}
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={900}
+        className="w-full rounded-lg border border-violet-800/70 bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-100 outline-none focus:border-violet-500" />
+      <div className="flex items-center gap-2 mt-1.5">
+        <button onClick={() => act(() => sendClaudeDraft(conv.phone, text))} disabled={busy || !text.trim()}
+          className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold disabled:opacity-50">
+          <span className="material-symbols-outlined text-[16px]">send</span>{edited ? 'Send my edit' : 'Send as it is'}
+        </button>
+        <button onClick={() => act(() => discardClaudeDraft(conv.phone))} disabled={busy}
+          className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-900 disabled:opacity-50">
+          <span className="material-symbols-outlined text-[16px]">delete</span>Discard
+        </button>
+        <span className="text-[11px] text-slate-500 ml-auto">What you send, the bot learns for next time.</span>
+      </div>
+      {error && <div className="text-rose-400 mt-1.5">{error}</div>}
+    </div>
+  );
+};
+
 // --- Details: who, the bot, documents ----------------------------------------
 
 const Details: React.FC<{
@@ -1204,6 +1249,9 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
                 {detail && (
                   <OptOutBar conv={detail} readOnly={readOnly} isAdmin={isAdmin}
                     onChanged={() => { loadThread(selected); loadList(); }} />
+                )}
+                {detail && !readOnly && (
+                  <ClaudeDraftCard conv={detail} onChanged={() => { loadThread(selected); loadList(); }} />
                 )}
                 {detail?.needs_attention && (
                   <div className="flex items-start gap-2 px-3 py-2 border-b border-rose-900 bg-rose-950/60 text-xs text-rose-200 select-text">

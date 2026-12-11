@@ -3,7 +3,9 @@ The audit log: every change someone makes through the app (the standards
 review, 1 Nov 2026: auditability, separation of duties).
 
 The session middleware (main.py) writes one row for every request that
-changes something (anything but GET), from the signed-in user it already
+changes something (anything but GET), and for every read of personal data
+that leaves the screen (SENSITIVE_READS: a document, a chat file, a call
+recording, an export; SBI audit AGM-F05, 11 Dec 2026), from the signed-in user it already
 checked: who, their role, what (a label from ACTIONS), the path, whether it
 went through (the status code), and what the route chose to add through
 `note(request, ...)` (counts, a decision, a reason; never message text). One
@@ -33,8 +35,26 @@ SKIP = (
     re.compile(r"^/api/v1/whatsapp/insights/(ask|snapshot)$"),
 )
 
+# Reads that hand out personal data: each is written to the log like a change (AGM-F05).
+SENSITIVE_READS = (
+    re.compile(r"^/api/v1/inbox/documents/[^/]+$"),
+    re.compile(r"^/api/v1/inbox/media/[^/]+$"),
+    re.compile(r"^/api/v1/whatsapp/media/[^/]+$"),
+    re.compile(r"^/api/v1/export/businesses$"),
+    re.compile(r"^/api/v1/call-recordings/[^/]+/audio$"),
+    re.compile(r"^/api/v1/call-recordings/(export|numbers\.xlsx)$"),
+)
+
 # (method, path pattern, label). The first match names the action.
 ACTIONS = [
+    ("GET", r"^/api/v1/inbox/documents/", "Opened an applicant's document"),
+    ("GET", r"^/api/v1/inbox/media/", "Opened a file from a chat"),
+    ("GET", r"^/api/v1/whatsapp/media/", "Opened a WhatsApp media file"),
+    ("GET", r"^/api/v1/export/businesses$", "Exported business data"),
+    ("GET", r"^/api/v1/call-recordings/[^/]+/audio$", "Played a call recording"),
+    ("GET", r"^/api/v1/call-recordings/export$", "Exported call recordings"),
+    ("GET", r"^/api/v1/call-recordings/numbers\.xlsx$", "Downloaded the recorder numbers"),
+    ("POST", r"^/api/v1/agents/exports$", "Exported data from the screen"),
     ("POST", r"^/api/v1/whatsapp/campaigns$", "Launched a campaign"),
     ("POST", r"^/api/v1/whatsapp/campaigns/[^/]+/approve$", "Approved a campaign"),
     ("POST", r"^/api/v1/whatsapp/campaigns/[^/]+/reject$", "Rejected a campaign"),
@@ -58,6 +78,8 @@ ACTIONS = [
     ("DELETE", r"^/api/v1/inbox/conversations/[^/]+/opt-out$", "Took a number off the do-not-message list"),
     ("POST", r"^/api/v1/inbox/conversations/[^/]+/disposition$", "Recorded a disposition"),
     ("POST", r"^/api/v1/inbox/conversations/[^/]+/handover$", "Handed a chat over"),
+    ("POST", r"^/api/v1/inbox/conversations/[^/]+/claude-draft/send$", "Sent Claude's drafted answer"),
+    ("POST", r"^/api/v1/inbox/conversations/[^/]+/claude-draft/discard$", "Discarded Claude's drafted answer"),
     ("POST", r"^/api/v1/inbox/conversations/[^/]+/bot$", "Paused or resumed the bot in a chat"),
     ("POST", r"^/api/v1/inbox/conversations/[^/]+/messages$", "Sent a message"),
     ("POST", r"^/api/v1/inbox/conversations/[^/]+/media$", "Sent a file"),
@@ -91,7 +113,13 @@ def label(method: str, path: str) -> str:
     return f"{method} {masked(path)}"[:120]
 
 
+def sensitive_read(method: str, path: str) -> bool:
+    return method == "GET" and any(p.search(path) for p in SENSITIVE_READS)
+
+
 def wanted(method: str, path: str) -> bool:
+    if sensitive_read(method, path):
+        return True
     return method not in ("GET", "HEAD", "OPTIONS") and path.startswith("/api/") and \
         not any(p.search(path) for p in SKIP)
 

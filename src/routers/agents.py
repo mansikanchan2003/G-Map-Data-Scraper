@@ -4,7 +4,7 @@ and each run's full chain, with the context it used, for the "why".
 """
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -247,6 +247,26 @@ def delete_persons_documents(phone: str, req: DeleteDocuments, db: Session = Dep
         raise HTTPException(status_code=404, detail=str(e))
     db.commit()
     return out
+
+
+# --- Exports made in the browser (the CSVs of Applications, Qualified leads, ...) ----
+
+class ExportNote(BaseModel):
+    # What was exported ("Applications", "Qualified leads", ...) and how many rows.
+    what: str
+    rows: int = 0
+
+
+@router.post("/exports")
+def note_export(req: ExportNote, request: Request, user: User = Depends(current_user)):
+    """
+    Logged before the browser builds a CSV, so an export made on the screen is in the
+    audit log like one made by the server (AGM-F05). A view-only account is refused at
+    the session gate, so it cannot export at all.
+    """
+    from src.services import audit
+    audit.note(request, what=req.what[:80], rows=max(0, int(req.rows)))
+    return {"ok": True}
 
 
 # --- The audit log (services/audit) ---------------------------------------------------

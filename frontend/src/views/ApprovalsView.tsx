@@ -118,7 +118,7 @@ const CreateUserForm: React.FC<{ onCreated: (u: AuthUser) => void; onClose: () =
           {withPassword ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <input type={show ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
-                autoComplete="new-password" placeholder="At least 8 characters" className={`${field} max-w-sm`} />
+                autoComplete="new-password" placeholder="At least 10 characters" minLength={10} className={`${field} max-w-sm`} />
               <button type="button" onClick={() => setShow(v => !v)} className="text-[12px] text-sky-300 hover:underline cursor-pointer">{show ? 'Hide' : 'Show'}</button>
               <span className="text-[11px] text-slate-500">Tell it to them yourself; they change it after signing in.</span>
             </div>

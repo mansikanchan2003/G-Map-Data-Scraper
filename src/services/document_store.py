@@ -8,7 +8,14 @@ other outside service, and opens only for someone signed in to DISHA
 server's disk (data/onboarding_documents/); they are read from there and
 moved into the table the first time they are opened, or all at once by
 import_local_files() at start-up.
+
+Encrypted at rest (SBI audit AGM-F02, 11 Dec 2026): with DOCUMENTS_ENCRYPTION_KEY
+set (32 bytes, base64), each file is sealed with AES-256-GCM before it is
+written, so a copy of the database or a backup does not show anyone's
+documents. encrypt_existing() seals the files saved before the key was set.
+Without the key files are stored as they are, and the Documents card says so.
 """
+import base64
 import hashlib
 import logging
 import os
@@ -24,6 +31,64 @@ logger = logging.getLogger("gmap_scraper.document_store")
 # What stored_path holds for a file kept in the table (the column predates it and may not be empty).
 IN_DB = "db:"
 
+# A sealed file starts with this, then a 12-byte nonce, then the AES-GCM ciphertext and tag.
+# No PDF, JPEG or PNG starts with it, so sealed and plain files can sit side by side.
+SEALED = b"DISHAENC1"
+
+
+class KeyMissing(RuntimeError):
+    """A file is sealed but DOCUMENTS_ENCRYPTION_KEY is not set (or is not the one it was sealed with)."""
+
+
+def _key() -> Optional[bytes]:
+    raw = (os.environ.get("DOCUMENTS_ENCRYPTION_KEY") or "").strip()
+    if not raw:
+        return None
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise KeyMissing("DOCUMENTS_ENCRYPTION_KEY must be 32 random bytes, base64 (44 characters)")
+    return key
+
+
+def encryption_on() -> bool:
+    try:
+        return _key() is not None
+    except KeyMissing:
+        return False
+
+
+def _seal(data: bytes, doc_id: str) -> bytes:
+    key = _key()
+    if key is None:
+        return data
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(12)
+    # The document's id is bound in, so a sealed file cannot be passed off as another's.
+    return SEALED + nonce + AESGCM(key).encrypt(nonce, data, doc_id.encode())
+
+
+def _open(blob: bytes, doc_id: str) -> bytes:
+    if not blob.startswith(SEALED):
+        return blob
+    key = _key()
+    if key is None:
+        raise KeyMissing("This document is encrypted and DOCUMENTS_ENCRYPTION_KEY is not set on the server")
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    body = blob[len(SEALED):]
+    try:
+        return AESGCM(key).decrypt(body[:12], body[12:], doc_id.encode())
+    except InvalidTag:
+        raise KeyMissing("This document was encrypted with a different DOCUMENTS_ENCRYPTION_KEY")
+
+
+def _row(doc_id: str, data: bytes) -> DocumentFile:
+    return DocumentFile(document_id=doc_id, data=_seal(data, doc_id), sha256=hashlib.sha256(data).hexdigest(),
+                        size_bytes=len(data))
+
 
 def save(db: Session, phone: str, doc_type: str, data: bytes, name: str, content_type: str,
          replace: bool = True) -> OnboardingDocument:
@@ -37,8 +102,7 @@ def save(db: Session, phone: str, doc_type: str, data: bytes, name: str, content
                              stored_path=IN_DB + doc_id, content_type=content_type, size_bytes=len(data))
     db.add(doc)
     db.flush()
-    db.add(DocumentFile(document_id=doc_id, data=data, sha256=hashlib.sha256(data).hexdigest(),
-                        size_bytes=len(data)))
+    db.add(_row(doc_id, data))
     return doc
 
 
@@ -51,7 +115,7 @@ def read(db: Session, doc: OnboardingDocument) -> Optional[bytes]:
     """The file's bytes, or None when there is none (e.g. its only copy was in Google Drive)."""
     row = db.get(DocumentFile, doc.document_id)
     if row is not None:
-        return row.data
+        return _open(row.data, doc.document_id)
     path = _on_disk(doc)
     if path is None:
         return None
@@ -63,8 +127,7 @@ def read(db: Session, doc: OnboardingDocument) -> Optional[bytes]:
 
 def _move_in(db: Session, doc: OnboardingDocument, data: bytes, path: str) -> None:
     """Move an older file from the disk into the table."""
-    db.add(DocumentFile(document_id=doc.document_id, data=data, sha256=hashlib.sha256(data).hexdigest(),
-                        size_bytes=len(data)))
+    db.add(_row(doc.document_id, data))
     doc.stored_path = IN_DB + doc.document_id
     db.commit()
     try:
@@ -110,3 +173,22 @@ def import_local_files(db: Session) -> int:
     if moved:
         logger.info(f"document_store event=IMPORTED files={moved}")
     return moved
+
+
+def encrypt_existing(db: Session) -> int:
+    """Seal every file stored before the key was set. Safe to run again; returns how many it sealed."""
+    if not encryption_on():
+        return 0
+    from sqlalchemy import func
+    sealed = 0
+    ids = [i for (i,) in db.query(DocumentFile.document_id)
+           .filter(func.substr(DocumentFile.data, 1, len(SEALED)) != SEALED)]
+    for doc_id in ids:
+        row = db.get(DocumentFile, doc_id)
+        if row is not None and not row.data.startswith(SEALED):
+            row.data = _seal(row.data, doc_id)
+            sealed += 1
+            db.commit()
+    if sealed:
+        logger.info(f"document_store event=ENCRYPTED files={sealed}")
+    return sealed
