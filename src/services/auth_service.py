@@ -38,6 +38,9 @@ BOOTSTRAP_ADMIN = (os.environ.get("BOOTSTRAP_ADMIN_EMAIL") or "admin@eko.co.in")
 # "admin" is deliberately absent: the approvals queue belongs to the bootstrap
 # admin alone, and nothing in the app can hand it to anyone else.
 GRANTABLE_ROLES = ("member", "manager", "operator")
+# Roles only the admin can give, never asked for at sign-up: "demo" is the
+# account that shows the demo setup alone (services/demo_account).
+ADMIN_SET_ROLES = GRANTABLE_ROLES + ("demo",)
 
 # Roles that may only look. Enforced on every request, not by hiding buttons.
 READ_ONLY_ROLES = ("member",)

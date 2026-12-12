@@ -167,8 +167,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Real Action: Execute Pipeline (POST /api/v1/discovery/batch) */}
-        <div className="space-y-1" data-edit>
+        {/* Real Action: Execute Pipeline (POST /api/v1/discovery/batch). Not on the demo account. */}
+        {role !== 'demo' && <div className="space-y-1" data-edit>
           <button
             onClick={handleExecutePipeline}
             disabled={executing || !isBackendConnected}
@@ -187,7 +187,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {execFeedback}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Navigation Items */}
         <nav className="flex flex-col gap-1 mt-1">

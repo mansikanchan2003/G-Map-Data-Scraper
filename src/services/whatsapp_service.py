@@ -769,6 +769,19 @@ class WhatsAppCampaignService:
                   # One recipient must never take the campaign down with it:
                   # anything unexpected here fails that recipient and moves on.
                   try:
+                    # A demo campaign reaches its one number and nobody else
+                    # (services/demo_account), checked here again, right
+                    # before Meta is called, whatever the recipient list holds.
+                    if campaign.locked_to_phone and rec.phone != campaign.locked_to_phone:
+                        rec.status = "SKIPPED"
+                        rec.reason = "Demo campaign: only the demo number may be messaged"
+                        campaign.skipped_count += 1
+                        campaign.pending_count -= 1
+                        db.commit()
+                        logger.warning(f"whatsapp_campaign campaign_id={campaign_id} event=DEMO_LOCK_REFUSED "
+                                       f"recipient_id={rec.recipient_id}")
+                        continue
+
                     components = []
 
                     # Header - already uploaded once for this campaign

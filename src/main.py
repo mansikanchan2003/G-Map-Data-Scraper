@@ -192,6 +192,19 @@ async def require_session(request, call_next):
         who = user if audit.wanted(request.method, path) else None
         # Which chats this account's Inbox may show; the inbox routes read it.
         request.state.inbox_scope = getattr(user, "inbox_scope", None)
+
+        # The demo account (services/demo_account, 12 Dec 2026) may make only the
+        # requests its demo needs: its own dashboard, campaigns to the one demo
+        # number, and that number's chat. Everything else is refused here.
+        from src.services import demo_account
+        if getattr(user, "role", None) == demo_account.DEMO_ROLE:
+            # "demo:+91..." keeps the Inbox to the demo number's chat (routers/inbox).
+            request.state.inbox_scope = f"demo:{demo_account.demo_number() or '-'}"
+            request.state.demo = True
+            if not demo_account.may_request(request.method, path):
+                if who:
+                    audit.write(who, request.method, path, 403, {"refused": "demo account"})
+                return JSONResponse({"detail": "The demo account shows the demo setup only."}, status_code=403)
         # An account kept to part of the Inbox (Amit's: the chats not from
         # AutoGMap) may reply and work in the Inbox, and change nothing else:
         # no campaigns, templates or settings, whatever it calls.
@@ -202,7 +215,8 @@ async def require_session(request, call_next):
                      and getattr(user, "role", None) in ("manager", "operator")
                      and request.method == "POST"
                      and re.fullmatch(r"/api/v1/whatsapp/campaigns/[^/]+/(approve|reject)", path) is not None)
-        if (request.state.inbox_scope and request.method not in ("GET", "HEAD", "OPTIONS")
+        if (request.state.inbox_scope and not request.state.inbox_scope.startswith("demo:")
+                and request.method not in ("GET", "HEAD", "OPTIONS")
                 and not approving
                 and not path.startswith(("/api/v1/inbox/", "/api/v1/auth/"))):
             if who:
@@ -266,6 +280,8 @@ app.include_router(partners.router)
 app.include_router(applications.router)
 app.include_router(agents.router)
 app.include_router(system.router)
+from src.routers import demo as demo_router  # noqa: E402
+app.include_router(demo_router.router)
 # The document upload page, opened from WhatsApp by people with no account.
 # Outside /api/, so the session gate never applies to it.
 app.include_router(onboarding.router)

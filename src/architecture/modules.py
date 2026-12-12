@@ -52,6 +52,8 @@ MODULES: Dict[str, List[str]] = {
         "services/whatsapp_normalizer", "services/click_filter", "services/opt_out", "services/pricing",
         "services/number_usage", "services/sheet_templates",
         "routers/whatsapp", "routers/tracking", "routers/audience",
+        # The demo account: one-number campaigns and its dashboard figure (12 Dec 2026).
+        "services/demo_account", "routers/demo",
         "models/whatsapp", "models/opt_out", "schemas/whatsapp",
     ],
     # The conversation: the Inbox, the onboarding bot, its knowledge, tickets and reminders.

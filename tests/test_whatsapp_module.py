@@ -93,6 +93,7 @@ def mock_db_session():
     mock_campaign.campaign_id = "camp1"
     mock_campaign.status = "PENDING"
     mock_campaign.template_id = "temp1"
+    mock_campaign.locked_to_phone = None
 
     mock_template = MagicMock()
     mock_template.template_id = "temp1"
@@ -877,3 +878,33 @@ def test_an_audience_carries_where_each_business_is_and_what_it_does():
         assert {"name", "category", "district", "state"} <= set(summary["usable_fields"])
     finally:
         db.close()
+
+
+# --- A demo campaign reaches its one number only (services/demo_account) ---
+
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+@patch("src.database.SessionLocal")
+def test_a_demo_campaign_never_messages_another_number(mock_session_local, mock_sleep, mock_db_session, mock_env):
+    mock_db, camp, rec = mock_db_session
+    mock_session_local.return_value = mock_db
+    camp.locked_to_phone = "+918700000000"
+    camp.skipped_count, camp.pending_count = 0, 1
+
+    service = WhatsAppCampaignService(mock_db)
+    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
+        service.execute_campaign("camp1")
+    assert mock_send.call_count == 0
+    assert rec.status == "SKIPPED" and "demo number" in rec.reason
+
+
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+@patch("src.database.SessionLocal")
+def test_a_demo_campaign_messages_its_own_number(mock_session_local, mock_sleep, mock_db_session, mock_env):
+    mock_db, camp, rec = mock_db_session
+    mock_session_local.return_value = mock_db
+    camp.locked_to_phone = rec.phone
+
+    service = WhatsAppCampaignService(mock_db)
+    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
+        service.execute_campaign("camp1")
+    assert mock_send.call_count == 1

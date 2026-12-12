@@ -103,6 +103,9 @@ class WhatsAppCampaign(Base):
     approved_by = Column(String(200), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
     review_note = Column(String(500), nullable=True)
+    # A demo campaign (services/demo_account) may reach this one number and no
+    # other: checked when it is made and again before each message is sent.
+    locked_to_phone = Column(String(20), nullable=True)
 
     template = relationship("WhatsAppTemplate")
     account = relationship("WhatsAppAccount")

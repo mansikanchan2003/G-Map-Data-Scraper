@@ -54,6 +54,9 @@ def _scoped(db: Session, query):
     scope = _SCOPE.get()
     if not scope:
         return query
+    if scope.startswith("demo:"):
+        # The demo account (services/demo_account) sees the demo number's chat alone.
+        return query.filter(WhatsAppConversation.phone == scope[len("demo:"):])
     ours = (db.query(WhatsAppCampaignRecipient.phone)
             .filter(WhatsAppCampaignRecipient.provider_message_id.isnot(None)))
     inside = WhatsAppConversation.phone.in_(ours)
@@ -64,6 +67,8 @@ def _may_see(db: Session, phone: str) -> bool:
     scope = _SCOPE.get()
     if not scope:
         return True
+    if scope.startswith("demo:"):
+        return phone == scope[len("demo:"):]
     ours = inbox.from_campaign(db, phone)
     return ours if scope == "autogmap" else not ours
 
@@ -985,3 +990,33 @@ async def send_media(
         payload=_public_payload(msg), status=msg.status, sent_by=msg.sent_by,
         created_at=inbox.aware(msg.created_at),
     )
+
+
+@router.post("/demo/reset")
+def reset_demo_chat(db: Session = Depends(get_db)):
+    """
+    The demo account's chat back to the start, for the next demo (services/demo_account):
+    the bot's step, the handover, the outcome and any open question are cleared, so the
+    next demo campaign starts the journey again. The messages are kept. Only for the
+    demo account, and only its one chat.
+    """
+    scope = _SCOPE.get() or ""
+    if not scope.startswith("demo:"):
+        raise HTTPException(status_code=403, detail="Only the demo account resets its chat.")
+    number = scope[len("demo:"):]
+    conv = db.query(WhatsAppConversation).filter(WhatsAppConversation.phone == number).first()
+    if conv is None:
+        return {"reset": False, "reason": "No chat with the demo number yet."}
+    conv.bot_step = None
+    conv.bot_data = None
+    conv.bot_paused = False
+    conv.handled_by = None
+    conv.handled_since = None
+    conv.needs_attention = False
+    conv.attention_reason = None
+    conv.disposition = None
+    conv.disposition_note = None
+    conv.disposition_by = None
+    conv.disposition_at = None
+    db.commit()
+    return {"reset": True}

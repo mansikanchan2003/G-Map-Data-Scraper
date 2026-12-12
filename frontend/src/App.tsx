@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AttentionAlerts } from './components/AttentionAlerts';
 import { useTheme } from './hooks/useTheme';
 import type { NavTab } from './components/Header';
 import { useAuth } from './hooks/useAuth';
-import { canOpen, homeTab, isReadOnly } from './utils/permissions';
+import { canOpen, homeTab, isDemo, isReadOnly } from './utils/permissions';
 import { LoginView } from './views/LoginView';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { ChangePasswordForm } from './components/ChangePasswordForm';
@@ -31,6 +31,8 @@ const ApplicationsView = lazy(() => import('./views/ApplicationsView').then(m =>
 const DispositionsView = lazy(() => import('./views/DispositionsView').then(m => ({ default: m.DispositionsView })));
 const AgentQualityView = lazy(() => import('./views/AgentQualityView').then(m => ({ default: m.AgentQualityView })));
 const InboxView = lazy(() => import('./views/InboxView').then(m => ({ default: m.InboxView })));
+const DemoDashboardView = lazy(() => import('./views/DemoDashboardView').then(m => ({ default: m.DemoDashboardView })));
+const DemoCampaignView = lazy(() => import('./views/DemoCampaignView').then(m => ({ default: m.DemoCampaignView })));
 const WhatsAppHistoryView = lazy(() => import('./views/WhatsAppHistoryView').then(m => ({ default: m.WhatsAppHistoryView })));
 
 export default function App() {
@@ -49,6 +51,9 @@ export default function App() {
   const [latencyMs, setLatencyMs] = useState<number | undefined>(undefined);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const { user, loading: authLoading, login, google, logout, signup } = useAuth();
+  // The demo account's pages read their own figures: the real stats are not its to load.
+  const demoRef = useRef(false);
+  demoRef.current = isDemo(user?.role);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [changingPassword, setChangingPassword] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
@@ -96,7 +101,7 @@ export default function App() {
     try {
       const [healthRes, statsRes] = await Promise.all([
         checkBackendHealth().catch((e) => ({ status: 'error', latencyMs: e.latencyMs, err: e })),
-        fetchStats().catch((e) => {
+        demoRef.current ? Promise.resolve(null) : fetchStats().catch((e) => {
           setStatsError(e);
           return null;
         }),
@@ -116,7 +121,7 @@ export default function App() {
       }
 
       // Fetch discovery status
-      try {
+      if (!demoRef.current) try {
         const disc = await fetchDiscoveryStatus();
         setDiscoveryStatus(disc);
       } catch {
@@ -207,7 +212,8 @@ export default function App() {
               <div className="w-7 h-7 border-3 border-sky-400 border-t-transparent rounded-full animate-spin" />
             </div>
           }>
-          {shownTab === 'dashboard' && (
+          {shownTab === 'dashboard' && isDemo(user.role) && <DemoDashboardView onNavigate={handleTabChange} />}
+          {shownTab === 'dashboard' && !isDemo(user.role) && (
             <DashboardView
               stats={stats}
               discoveryStatus={discoveryStatus}
@@ -235,7 +241,7 @@ export default function App() {
           {shownTab === 'config' && <ConfigView />}
           {shownTab === 'approvals' && user?.role === 'admin' && <ApprovalsView />}
 
-          {shownTab === 'whatsapp-campaign' && <WhatsAppCampaignView />}
+          {shownTab === 'whatsapp-campaign' && (isDemo(user.role) ? <DemoCampaignView /> : <WhatsAppCampaignView />)}
 
           {shownTab === 'whatsapp-templates' && <WhatsAppTemplatesView can={can} />}
 

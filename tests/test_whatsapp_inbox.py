@@ -5085,3 +5085,105 @@ def test_dishas_claude_budget_runs_out_on_tokens_too(db, monkeypatch):
     claude_budget.record(db, "question", json.dumps({"usage": {"input_tokens": 30, "output_tokens": 0}}))
     assert claude_budget.room(db) == 0 and not claude_budget.can_call(db)
     assert claude_budget.summary(db)["today_ist"]["calls"] == 2
+
+
+# --- The demo account (services/demo_account, 12 Dec 2026) ----------------------------
+
+from src.services import demo_account  # noqa: E402
+
+DEMO = "+918700000000"
+
+
+def test_estimated_leads_are_about_three_percent_of_messages(monkeypatch):
+    monkeypatch.delenv("DEMO_LEAD_RATE", raising=False)
+    assert demo_account.estimated_leads(50000) == 1500
+    assert demo_account.estimated_leads(0) == 0
+    monkeypatch.setenv("DEMO_LEAD_RATE", "0.05")
+    assert demo_account.estimated_leads(1000) == 50
+    monkeypatch.setenv("DEMO_LEAD_RATE", "nonsense")
+    assert demo_account.estimated_leads(1000) == 30
+
+
+@pytest.fixture
+def as_demo(monkeypatch):
+    from types import SimpleNamespace
+    from src.services import auth_service
+    person = SimpleNamespace(email="demo@eko.co.in", role="demo", inbox_scope=None)
+    monkeypatch.setattr(auth_service, "user_from_token", lambda db, token: person)
+    monkeypatch.setenv("DEMO_NUMBER", "87000 00000")
+    _as("demo@eko.co.in", "demo")
+    return person
+
+
+def test_the_demo_account_sends_to_the_demo_number_alone(db, client, launching, as_demo):
+    contacts = [{"name": "Someone", "phone": "+919000002222"}, {"name": "Other", "phone": "+919000003333"}]
+    r = client.post("/api/v1/whatsapp/campaigns", json={
+        "name": "Live demo", "template_id": launching["template"], "account_id": launching["account"],
+        "data_source_type": "upload", "contacts": contacts})
+    assert r.status_code == 200, r.text
+    camp = r.json()
+    assert camp["locked_to_phone"] == DEMO
+    phones = [p for (p,) in db.query(WhatsAppCampaignRecipient.phone).filter_by(campaign_id=camp["campaign_id"])]
+    assert phones == [DEMO]
+    # Its list holds its demo campaigns only; the real ones are as if missing.
+    listed = client.get("/api/v1/whatsapp/campaigns").json()
+    assert [c["campaign_id"] for c in listed] == [camp["campaign_id"]]
+    real = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.locked_to_phone.is_(None)).first()
+    assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}").status_code == 404
+    assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/recipients").status_code == 404
+
+
+def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launching, as_demo, monkeypatch):
+    monkeypatch.delenv("DEMO_NUMBER")
+    r = client.post("/api/v1/whatsapp/campaigns", json={
+        "name": "Live demo", "template_id": launching["template"], "account_id": launching["account"],
+        "data_source_type": "upload", "contacts": [{"phone": "+919000002222"}]})
+    assert r.status_code == 409
+
+
+def test_the_demo_account_sees_nothing_else(db, client, as_demo):
+    for path in ("/api/v1/stats", "/api/v1/businesses", "/api/v1/applications", "/api/v1/inbox/tickets",
+                 "/api/v1/export/businesses", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}"):
+        assert client.get(path).status_code == 403, path
+    for path in ("/api/v1/whatsapp/campaigns/x/cancel", "/api/v1/whatsapp/templates",
+                 f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages"):
+        assert client.post(path, json={}).status_code == 403, path
+    assert client.put("/api/v1/inbox/bot-settings", json={}).status_code == 403
+
+
+def test_the_demo_inbox_holds_the_demo_chat_alone(db, client, as_demo):
+    from src.models.inbox import WhatsAppConversation
+    db.add(WhatsAppConversation(phone=PHONE))
+    db.add(WhatsAppConversation(phone=DEMO, bot_step="ask_invest", handled_by="admin@eko.co.in",
+                                disposition="interested"))
+    db.commit()
+    chats = client.get("/api/v1/inbox/conversations").json()
+    assert [c["phone"] for c in chats] == [DEMO]
+    assert client.get(f"/api/v1/inbox/conversations/{DEMO.lstrip('+')}").status_code == 200
+    # Reset for the next demo: the journey starts again, the messages stay.
+    assert client.post("/api/v1/inbox/demo/reset").json() == {"reset": True}
+    conv = db.query(WhatsAppConversation).filter_by(phone=DEMO).one()
+    db.refresh(conv)
+    assert conv.bot_step is None and conv.handled_by is None and conv.disposition is None
+
+
+def test_the_demo_summary_is_estimated_from_messages_sent(db, client, as_demo):
+    # The fixture's campaign has 50 people and sent one message.
+    db.query(WhatsAppCampaignRecipient).update({"sent_at": inbox.now()})
+    db.commit()
+    out = client.get("/api/v1/demo/summary").json()
+    assert out["messages_sent"] == 1 and out["label"] == "Estimated"
+    assert out["estimated_leads"] == round(out["messages_sent"] * out["lead_rate"])
+    assert out["demo_number"] == DEMO and out["can_send"] is True
+
+
+def test_only_the_demo_account_and_admin_read_the_demo_summary(db, client, monkeypatch):
+    _as("op@eko.co.in", "operator")
+    assert client.get("/api/v1/demo/summary").status_code == 403
+    # Nor can any other account reset a chat through the demo route.
+    assert client.post("/api/v1/inbox/demo/reset").status_code == 403
+
+
+def test_the_demo_count_leaves_out_tests_as_insights_does():
+    from src.services import campaign_insights
+    assert demo_account.TEST_CAMPAIGN_MAX == campaign_insights.TEST_CAMPAIGN_MAX

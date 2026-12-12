@@ -466,10 +466,10 @@ def approve_user(user_id: str, background: BackgroundTasks, payload: ApproveRequ
 
     role = ((payload.role if payload else None) or "").strip().lower() or None
     if role is not None:
-        if role not in auth.GRANTABLE_ROLES:
+        if role not in auth.ADMIN_SET_ROLES:
             raise HTTPException(
                 status_code=400,
-                detail=f"Role must be one of: {', '.join(auth.GRANTABLE_ROLES)}.",
+                detail=f"Role must be one of: {', '.join(auth.ADMIN_SET_ROLES)}.",
             )
         if user.role == "admin":
             raise HTTPException(status_code=400, detail="The administrator's role cannot be changed.")
@@ -608,8 +608,8 @@ def create_user(payload: CreateUserRequest, background: BackgroundTasks, db: Ses
     if not auth.email_is_allowed(email):
         raise HTTPException(status_code=400, detail=f"Only @{auth.ALLOWED_DOMAIN} addresses can have an account.")
     role = (payload.role or "member").strip().lower()
-    if role not in auth.GRANTABLE_ROLES:
-        raise HTTPException(status_code=400, detail=f"Role must be one of: {', '.join(auth.GRANTABLE_ROLES)}.")
+    if role not in auth.ADMIN_SET_ROLES:
+        raise HTTPException(status_code=400, detail=f"Role must be one of: {', '.join(auth.ADMIN_SET_ROLES)}.")
     password = payload.password or None
     if password:
         problem = auth.password_problem(password)

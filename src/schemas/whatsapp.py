@@ -142,6 +142,8 @@ class WhatsAppCampaignResponse(BaseModel):
     approved_by: Optional[str] = None
     approved_at: Optional[datetime] = None
     review_note: Optional[str] = None
+    # Set for a demo campaign: the one number it may reach (services/demo_account).
+    locked_to_phone: Optional[str] = None
 
     # Real clicks on this campaign's tracking links.
     # unique_visits  = recipients who opened the link at least once

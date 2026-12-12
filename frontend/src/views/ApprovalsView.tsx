@@ -37,6 +37,7 @@ const ROLE_INFO: [GrantRole, string, string][] = [
   ['member', 'Member', 'Sees the data, changes nothing'],
   ['operator', 'Operator', 'Works on everything: campaigns, Inbox, Applications'],
   ['manager', 'Manager', 'Everything an operator does, and approves large campaigns'],
+  ['demo', 'Demo', 'For client demos: estimated leads, and campaigns to the one demo number only'],
 ];
 
 /** A new account, let in at once (23 Nov 2026). The person is emailed that they have access; never the password. */
@@ -96,7 +97,7 @@ const CreateUserForm: React.FC<{ onCreated: (u: AuthUser) => void; onClose: () =
 
         <div className="md:col-span-2">
           <span className="text-[11px] font-semibold text-slate-400">Role</span>
-          <div className="mt-1 grid gap-2 sm:grid-cols-3">
+          <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {ROLE_INFO.map(([k, label, note]) => (
               <button type="button" key={k} onClick={() => setRole(k)}
                 className={`text-left rounded-lg border px-3 py-2 cursor-pointer transition-colors ${role === k
@@ -239,7 +240,7 @@ export const ApprovalsView: React.FC = () => {
 
   // The role each pending request will be approved with; member unless changed.
   const [roles, setRoles] = useState<Record<string, GrantRole>>({});
-  const roleFor = (u: AuthUser) => roles[u.user_id] || (u.role === 'manager' || u.role === 'operator' ? u.role : 'member');
+  const roleFor = (u: AuthUser) => roles[u.user_id] || (u.role === 'manager' || u.role === 'operator' || u.role === 'demo' ? u.role : 'member');
 
   const changeRole = async (user: AuthUser, role: GrantRole) => {
     setBusyId(user.user_id);
@@ -418,6 +419,12 @@ export const ApprovalsView: React.FC = () => {
                           member · view only
                         </span>
                       )}
+                      {u.role === 'demo' && u.status === 'APPROVED' && (
+                        <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold
+                                         border text-pink-300 border-pink-800 bg-pink-950/50">
+                          demo
+                        </span>
+                      )}
                       {u.role === 'manager' && u.status === 'APPROVED' && (
                         <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold
                                          border text-violet-300 border-violet-800 bg-violet-950/50">
@@ -455,6 +462,7 @@ export const ApprovalsView: React.FC = () => {
                             <option value="member">Member (view only)</option>
                             <option value="manager">Manager</option>
                             <option value="operator">Operator</option>
+                            <option value="demo">Demo (client demos)</option>
                           </select>
                         )}
                         {u.status === 'PENDING' ? (
