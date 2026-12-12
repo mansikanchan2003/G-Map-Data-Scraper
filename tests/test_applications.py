@@ -729,3 +729,127 @@ def test_a_comment_sets_the_disposition_its_words_point_to(client):
     assert r.json()["applied"] is None
     _, apps = _by_phone(client)
     assert apps["+919000000002"]["disposition"] == "unr_switched_off"
+
+
+# --- Notes, better (12 Dec 2026): latest event wins, times, Undo, corrections, approved phrases, chips ---
+
+def _admin():
+    from src.models import User
+    from src.routers.auth import current_user
+    app.dependency_overrides[current_user] = lambda: User(email="mansi@eko.co.in", full_name="Mansi",
+                                                          role="admin", status="APPROVED")
+
+
+def _comment(client, body, phone="919000000002"):
+    return client.post(f"/api/v1/applications/{phone}/comments", json={"body": body}).json()
+
+
+def test_the_last_thing_a_note_says_decides_and_the_rest_is_offered(client):
+    r = _comment(client, "RNR tha, phir baat hui, docs kal bhejega")
+    assert r["applied"]["key"] == "int_docs_pending"
+    assert [a["key"] for a in r["applied"]["also"]] == ["rnr_not_picked"]
+    assert r["can_undo"]
+
+
+def test_a_time_in_a_note_is_when_the_call_back_falls(client):
+    from src.models.inbox import FollowUp
+    r = _comment(client, "Busy tha, kal 11 baje call karna")
+    assert r["applied"]["key"] == "busy_at_time"
+    db = TestingSessionLocal()
+    due = db.query(FollowUp).filter(FollowUp.phone == "+919000000002", FollowUp.purpose == "callback_due").one()
+    from src.services import inbox
+    assert (inbox.aware(due.due_at) - datetime.fromisoformat(r["applied"]["at"])).total_seconds() == 0
+    db.close()
+
+
+def test_undo_puts_back_what_the_lead_had_and_its_follow_ups(client):
+    from src.models.inbox import FollowUp
+    first = _comment(client, "Call kiya, phone nahi uthaya")
+    assert first["applied"]["key"] == "rnr_not_picked"
+    db = TestingSessionLocal()
+    rnr_pending = {f.followup_id for f in db.query(FollowUp).filter(
+        FollowUp.phone == "+919000000002", FollowUp.disposition == "rnr_not_picked",
+        FollowUp.status.in_(("scheduled", "waiting")))}
+    db.close()
+    wrong = _comment(client, "Phone switch off tha")
+    assert wrong["applied"]["key"] == "unr_switched_off"
+
+    r = client.post(f"/api/v1/applications/comments/{wrong['comment_id']}/undo")
+    assert r.status_code == 200 and r.json()["key"] == "rnr_not_picked"
+    db = TestingSessionLocal()
+    rows = db.query(FollowUp).filter(FollowUp.phone == "+919000000002").all()
+    assert not [f for f in rows if f.disposition == "unr_switched_off" and f.status in ("scheduled", "waiting")]
+    assert rnr_pending <= {f.followup_id for f in rows if f.status in ("scheduled", "waiting")}
+    db.close()
+    _, apps = _by_phone(client)
+    comments = apps["+919000000002"]["comments"]
+    assert comments[-1]["undone"] and not comments[-1]["can_undo"]
+    assert comments[-2]["can_undo"]          # the first note's disposition is the lead's again
+    # Twice is refused.
+    assert client.post(f"/api/v1/applications/comments/{wrong['comment_id']}/undo").status_code == 409
+
+
+def test_undo_is_refused_once_the_disposition_changed_again(client):
+    wrong = _comment(client, "Phone switch off tha")
+    _comment(client, "Baat hui, SBI interested")
+    assert client.post(f"/api/v1/applications/comments/{wrong['comment_id']}/undo").status_code == 409
+
+
+def test_a_change_by_hand_soon_after_is_a_correction_the_rules_learn_from(client):
+    wrong = _comment(client, "Dukaan band thi, kal aana")
+    assert wrong["applied"] is None or wrong["applied"]["key"] != "busy_later"
+    note = _comment(client, "Phone switch off tha, shayad network")
+    assert note["applied"]["key"]
+    client.post("/api/v1/applications/919000000002/comments/apply",
+                json={"comment_id": note["comment_id"], "disposition": "unr_no_coverage"})
+    rules = client.get("/api/v1/applications/note-rules").json()
+    c = next(x for x in rules["corrections"] if x["comment_id"] == note["comment_id"])
+    assert c["corrected_to"] == "unr_no_coverage" and c["read_as_key"] == note["applied"]["key"]
+
+
+def test_notes_no_rule_reads_are_listed_and_the_admin_teaches_a_phrase(client):
+    unread = _comment(client, "Bhai sahab abhi shaadi mein hain")
+    assert unread["applied"] is None
+    rules = client.get("/api/v1/applications/note-rules").json()
+    assert any(u["comment_id"] == unread["comment_id"] for u in rules["unread"])
+    # Only the admin approves phrases.
+    assert client.post("/api/v1/applications/note-rules",
+                       json={"phrase": "shaadi mein", "disposition": "busy_later"}).status_code == 403
+    _admin()
+    r = client.post("/api/v1/applications/note-rules", json={"phrase": "Shaadi mein", "disposition": "busy_later"})
+    assert r.status_code == 200
+    assert {"phrase": "shaadi mein", "key": "busy_later"}.items() <= r.json()["learned"][0].items()
+    again = _comment(client, "Abhi bhi shaadi mein hain")
+    assert again["applied"]["key"] == "busy_later"
+    r = client.post("/api/v1/applications/note-rules/forget", json={"phrase": "shaadi mein"})
+    assert r.json()["learned"] == []
+
+
+def test_every_quick_note_reads_as_its_own_disposition():
+    from src.services import comment_dispositions as cd
+    for chip in cd.CHIPS:
+        found = cd.suggest(chip["text"])
+        assert found and found["key"] == chip["key"], chip
+
+
+def test_who_to_call_first_puts_the_ones_closest_to_applying_on_top():
+    from datetime import timedelta
+    from src.services import call_plan
+    now = datetime.now(timezone.utc)
+    asked = {"why": ["Unhone isi time call back karne ko kaha tha (Callback requested)."]}
+    hot = call_plan.score(asked, "Strongly qualified", 2, "docs_ready", now - timedelta(days=1), now)
+    cold = call_plan.score({"why": []}, None, 0, "interested", now - timedelta(days=20), now)
+    assert hot["chance"] == "high" and cold["chance"] == "low"
+    assert "Unhone khud yeh time diya tha" in hot["reasons"] and "2 documents bhej chuke hain" in hot["reasons"]
+
+
+def test_the_call_list_comes_back_ranked(client, monkeypatch):
+    from src.services import call_plan
+    now = datetime.now(timezone.utc)
+    plans = [{"phone": p, "name": p, "call_at": now.isoformat(), "overdue": True, "disposition": "-",
+              "goal": "g", "language": "Hindi", "why": []} for p in ("+919000000006", "+919000000002")]
+    monkeypatch.setattr(call_plan, "due", lambda db, now=None: plans)
+    out = client.get("/api/v1/applications/call-today").json()
+    # +919000000002 has sent a document: it comes first.
+    assert [c["phone"] for c in out["calls"]] == ["+919000000002", "+919000000006"]
+    assert out["calls"][0]["reasons"]

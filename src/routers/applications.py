@@ -42,6 +42,68 @@ def list_qualified(db: Session = Depends(get_db)):
     return qualified_leads.list_leads(db)
 
 
+class TeachIn(BaseModel):
+    phrase: str = Field(..., min_length=3, max_length=80)
+    disposition: str = Field(..., max_length=40)
+
+
+class ForgetIn(BaseModel):
+    phrase: str = Field(..., min_length=1, max_length=80)
+
+
+@router.get("/note-chips")
+def note_chips():
+    """The quick notes above the note box: one click writes words the rules read as their disposition."""
+    from src.services import comment_dispositions
+    return comment_dispositions.CHIPS
+
+
+@router.get("/note-rules")
+def note_rules(db: Session = Depends(get_db)):
+    """How the team's notes are read: corrections, notes no rule read, approved phrases (Agent quality)."""
+    return applications.note_rules(db)
+
+
+@router.post("/note-rules")
+def teach_note_rule(payload: TeachIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """The admin approves words for a disposition; notes are read with them from now on."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only the admin approves note rules.")
+    from src.services import comment_dispositions
+    try:
+        comment_dispositions.teach(db, payload.phrase, payload.disposition, user.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return applications.note_rules(db)
+
+
+@router.post("/note-rules/forget")
+def forget_note_rule(payload: ForgetIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only the admin approves note rules.")
+    from src.services import comment_dispositions
+    comment_dispositions.forget(db, payload.phrase)
+    return applications.note_rules(db)
+
+
+@router.get("/call-today")
+def call_today(db: Session = Depends(get_db)):
+    """Who to call today, most likely to apply first, with why (12 Dec 2026)."""
+    from src.services import call_plan
+    return call_plan.ranked_today(db)
+
+
+@router.post("/comments/{comment_id}/undo")
+def undo_comment_disposition(comment_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Puts back the disposition a note's words replaced, when they were read wrongly."""
+    try:
+        return applications.undo_note(db, comment_id, user.email)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 @router.get("/{digits}/brief")
 def lead_brief(digits: str, db: Session = Depends(get_db)):
     """One lead on one page: what was said, everything they told us, and a warm call script (19 Nov 2026)."""
@@ -61,16 +123,17 @@ def add_comment(digits: str, payload: CommentIn, db: Session = Depends(get_db),
         raise HTTPException(status_code=404, detail=str(e))
     # The disposition the comment's words point to is set at once, as the person who wrote it
     # (12 Dec 2026, Mansi; before, it was only suggested for a click). Changed like any other if wrong.
+    # The last thing the note says decides; the other readings come back as "also" (comment_dispositions).
     from src.services import comment_dispositions
     conv = applications._conversation(db, _phone(digits))
-    found = comment_dispositions.suggest(c.body, conv.disposition)
+    found = comment_dispositions.suggest(c.body, conv.disposition, taught=comment_dispositions.learned(db))
     applied = None
     if found:
-        at = datetime.fromisoformat(found["at"]) if found.get("at") else None
-        applications.apply_suggestion(db, _phone(digits), c.comment_id, found["key"], user.email, at=at)
+        applications.apply_note(db, _phone(digits), c, found, user.email)
         applied = found
     return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
-            "created_at": applications._iso(c.created_at), "suggestion": None, "applied": applied}
+            "created_at": applications._iso(c.created_at), "suggestion": None, "applied": applied,
+            "can_undo": bool(applied)}
 
 
 @router.post("/{digits}/comments/apply")

@@ -207,7 +207,7 @@ def _set_programme(conv: WhatsAppConversation, wanted: str) -> None:
 
 def record(db: Session, conv: WhatsAppConversation, key: str, by: str, note: Optional[str] = None,
            at: Optional[datetime] = None, attempt: int = 1, run_now: bool = True, ticket: bool = True,
-           tell: bool = True) -> dict:
+           tell: bool = True, from_note: bool = False) -> dict:
     """
     Record the chat's disposition and plan what it calls for. `at` is the
     time to call back or the date to follow up on, for those that ask.
@@ -223,6 +223,10 @@ def record(db: Session, conv: WhatsAppConversation, key: str, by: str, note: Opt
         # A person's disposition judges the bot's reading of their reply (agent_telemetry).
         from src.services import agent_telemetry
         agent_telemetry.disposition_overridden(db, conv.phone, key, by)
+        if not from_note:
+            # ...and a note's reading, when one set a different one shortly before (Note rules).
+            from src.services import applications
+            applications.note_corrected(db, conv.phone, key, by)
     if key in PROGRAMME_DISPOSITIONS:
         _set_programme(conv, PROGRAMME_DISPOSITIONS[key])
     conv.disposition, conv.disposition_by, conv.disposition_at = key, by, inbox.now()
@@ -234,6 +238,15 @@ def record(db: Session, conv: WhatsAppConversation, key: str, by: str, note: Opt
         # Not marketed to again; the disposition's own closing message still goes.
         opt_out.record(db, conv.phone, opt_out.DISPOSITION, by, reason=DISPOSITIONS[key][0])
     return current(conv)
+
+
+def lift_opt_out(db: Session, phone: str, undone_key: str, back_to: Optional[str], by: str) -> None:
+    """A disposition that put them on the do-not-contact list was undone: take them off it again."""
+    from src.services import opt_out
+    if undone_key in opt_out.OPT_OUT_DISPOSITIONS and back_to not in opt_out.OPT_OUT_DISPOSITIONS:
+        e = opt_out.entry(db, phone)
+        if e is not None and e.source == opt_out.DISPOSITION:
+            opt_out.remove(db, phone, by, "A note's disposition was undone")
 
 
 def take_over(db: Session, conv: WhatsAppConversation, by: str) -> None:

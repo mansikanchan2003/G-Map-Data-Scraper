@@ -4,6 +4,7 @@ import { SubPageButton } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
   fetchApplications, addApplicationComment, deleteApplicationComment, removeApplication, applyCommentSuggestion,
+  undoCommentDisposition, fetchNoteChips, fetchCallToday, type NoteChip, type CallToday, type CommentSuggestion,
   restoreApplication, documentUrl, maskDocument, fetchLeadBrief, type MaskBox, type Application, type ApplicationStats, type LeadBrief,
 } from '../api/applications';
 import { formatDateTime } from '../utils/datetime';
@@ -352,6 +353,9 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
         {/* Not on the demo account (12 Dec 2026): its card above stands in for this section. */}
         {!showRemoved && !demo && <LeadsBlock leads={leads} onOpen={openRow} />}
 
+        {/* Who to call today, most likely to apply first (12 Dec 2026). */}
+        {!showRemoved && !demo && <CallTodayBlock onOpen={openRow} />}
+
         {!showRemoved && (
           <>
             {/* The five totals; each one filters the list. */}
@@ -649,6 +653,92 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
 };
 
 /** Leads: everyone who has submitted their documents, newest first. */
+const CHANCE: Record<'high' | 'medium' | 'low', { label: string; chip: string; bar: string }> = {
+  high: { label: 'High', chip: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/50', bar: 'from-emerald-400 to-emerald-300' },
+  medium: { label: 'Medium', chip: 'bg-amber-500/20 text-amber-200 border-amber-500/50', bar: 'from-amber-400 to-amber-300' },
+  low: { label: 'Low', chip: 'bg-slate-700/40 text-slate-300 border-slate-600', bar: 'from-slate-500 to-slate-400' },
+};
+
+/**
+ * Who to call today (12 Dec 2026): every call due by tonight from the call plan, the most likely
+ * to apply first, with why in plain words. An order to call in, not a measured chance.
+ */
+const CallTodayBlock: React.FC<{ onOpen: (phone: string) => void }> = ({ onOpen }) => {
+  const [data, setData] = useState<CallToday | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { fetchCallToday().then(setData).catch(() => setFailed(true)); }, []);
+  const calls = data?.calls || [];
+  const more = useShowMore(calls, 6);
+  if (failed) return null;
+  const top = Math.max(1, ...calls.map(c => c.points));
+  return (
+    <section className="rounded-2xl overflow-hidden shadow-md"
+      style={{ background: 'linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #3730a3 100%)' }}>
+      <div className="relative px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-white">
+        <span className="material-symbols-outlined absolute -right-4 -bottom-10 text-[140px] text-white/10 pointer-events-none select-none">call</span>
+        <div className="flex items-center gap-2.5">
+          <span className="h-9 w-9 rounded-lg flex items-center justify-center bg-emerald-400 text-indigo-950">
+            <Icon name="phone_in_talk" className="text-[20px]" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-semibold">Who to call today
+              <span className="ml-1.5 px-2 py-0.5 rounded-full bg-white/15 text-xs font-bold align-middle">{data ? calls.length : '…'}</span></h2>
+            <p className="text-xs text-white/65">Most likely to apply first · from the call plan, overdue ones too</p>
+          </div>
+        </div>
+        {data && calls.length > 0 && (
+          <div className="relative flex gap-2 text-[11.5px]">
+            {(['high', 'medium', 'low'] as const).map(k => (
+              <span key={k} className={`px-2 py-0.5 rounded-full border ${CHANCE[k].chip}`}>{CHANCE[k].label} {data.counts[k]}</span>
+            ))}
+          </div>
+        )}
+      </div>
+      {!data ? (
+        <div className="px-5 pb-5"><div className="h-20 rounded-xl bg-white/5 animate-pulse" /></div>
+      ) : calls.length === 0 ? (
+        <div className="px-5 pb-5 text-sm text-white/70">No calls due today. New ones appear as leads stop answering on WhatsApp or ask for a call back.</div>
+      ) : (
+        <div className="px-4 pb-4">
+          <ol className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+            {more.shown.map((c, i) => (
+              <li key={c.phone} className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 shadow-sm flex gap-3">
+                <span className="h-7 w-7 shrink-0 rounded-full bg-indigo-950 text-indigo-200 text-[12px] font-bold flex items-center justify-center">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-100 truncate">{c.name || c.phone}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full border text-[10.5px] font-semibold ${CHANCE[c.chance].chip}`}>{CHANCE[c.chance].label}</span>
+                    <span className={`text-[11px] ${c.overdue ? 'text-rose-300' : 'text-slate-400'}`}>
+                      <Icon name="schedule" className="text-[13px] align-[-2px]" /> {c.overdue ? 'Due, ' : ''}{formatDateTime(c.call_at)}</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className={`h-full rounded-full bg-gradient-to-r ${CHANCE[c.chance].bar}`} style={{ width: `${Math.max(6, (c.points / top) * 100)}%` }} />
+                  </div>
+                  {c.reasons.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {c.reasons.map(r => <span key={r} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10.5px] text-slate-300">{r}</span>)}
+                    </div>
+                  )}
+                  <div className="mt-1.5 text-[11.5px] text-slate-400 line-clamp-2"><b className="text-slate-300">Goal:</b> {c.goal} · {c.language}</div>
+                  <div className="mt-2 flex gap-2 text-xs">
+                    <a href={`tel:${c.phone}`} className="h-7 px-2.5 rounded-lg bg-emerald-600 text-white hover:opacity-90 flex items-center gap-1">
+                      <Icon name="call" className="text-[15px]" />Call</a>
+                    <button onClick={() => onOpen(c.phone)} className="h-7 px-2.5 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-950 flex items-center gap-1">
+                      <Icon name="description" className="text-[15px]" />Application</button>
+                    <a href={`#inbox/${c.phone.replace(/\D/g, '')}`} className="h-7 px-2.5 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-950 flex items-center gap-1">
+                      <Icon name="chat" className="text-[15px]" />Chat</a>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+          {more.hidden > 0 && <ShowMoreButton hidden={more.hidden} open={more.open} onClick={more.toggle} noun={`more call${more.hidden === 1 ? '' : 's'}`} className="bg-white/10 border-white/20 text-white hover:bg-white/20" />}
+        </div>
+      )}
+    </section>
+  );
+};
+
 const LeadsBlock: React.FC<{ leads: Application[]; onOpen: (phone: string) => void }> = ({ leads, onOpen }) => {
   const more = useShowMore(leads, 6);
   return (
@@ -949,7 +1039,8 @@ const ApplicationDetails: React.FC<{
     // The box empties and keeps focus, ready for the next comment.
     try {
       const saved = await addApplicationComment(app.phone, draft.trim());
-      setSetFromNote(saved.applied ? { label: saved.applied.label, phrase: saved.applied.phrase } : null);
+      setSetFromNote(saved.applied ? { commentId: saved.comment_id, label: saved.applied.label, phrase: saved.applied.phrase,
+                                       also: saved.applied.also || [], undone: false } : null);
       setDraft(''); onChanged(); box.current?.focus();
     }
     catch (e: any) { alert(e.message); }
@@ -961,8 +1052,34 @@ const ApplicationDetails: React.FC<{
     try { return JSON.parse(localStorage.getItem(IGNORED) || '[]'); } catch { return []; }
   });
   const [applying, setApplying] = useState<string | null>(null);
-  // The disposition the last saved comment set (12 Dec 2026: set at once from the comment's words).
-  const [setFromNote, setSetFromNote] = useState<{ label: string; phrase: string | null } | null>(null);
+  // The disposition the last saved comment set (12 Dec 2026: set at once from the comment's words),
+  // with Undo and the other readings of the note for a click.
+  const [setFromNote, setSetFromNote] = useState<{ commentId: string; label: string; phrase: string | null;
+    also: CommentSuggestion[]; undone: boolean } | null>(null);
+  const [chips, setChips] = useState<NoteChip[]>([]);
+  useEffect(() => { if (!readOnly) fetchNoteChips().then(setChips).catch(() => setChips([])); }, [readOnly]);
+  const useChip = (c: NoteChip) => {
+    setDraft(d => (d.trim() ? `${d.trim().replace(/[.,]$/, '')}, ${c.text}` : c.text));
+    box.current?.focus();
+  };
+  const undo = async (commentId: string) => {
+    setApplying(commentId);
+    try {
+      await undoCommentDisposition(commentId);
+      setSetFromNote(s => (s && s.commentId === commentId ? { ...s, undone: true, also: [] } : s));
+      onChanged();
+    } catch (e: any) { alert(e.message); }
+    finally { setApplying(null); }
+  };
+  const useInstead = async (commentId: string, s: CommentSuggestion) => {
+    setApplying(commentId);
+    try {
+      await applyCommentSuggestion(app.phone, commentId, s);
+      setSetFromNote(f => (f ? { ...f, label: s.label, phrase: s.phrase, also: [], undone: false } : f));
+      onChanged();
+    } catch (e: any) { alert(e.message); }
+    finally { setApplying(null); }
+  };
   const ignore = (id: string) => {
     const next = [...ignored, id].slice(-200);
     setIgnored(next);
@@ -1046,6 +1163,20 @@ const ApplicationDetails: React.FC<{
                     <Icon name="delete" className="text-[16px]" /></button>}
                 </div>
                 <div className="text-slate-200 whitespace-pre-wrap mt-0.5">{c.body}</div>
+                {c.applied && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${c.undone
+                      ? 'border-slate-700 text-slate-500 line-through' : 'border-emerald-800/70 bg-emerald-950/50 text-emerald-300'}`}>
+                      <Icon name="label" className="text-[13px]" />{c.applied.label}</span>
+                    {c.undone && <span className="text-slate-500">Undone</span>}
+                    {c.can_undo && !readOnly && (
+                      <button onClick={() => undo(c.comment_id)} disabled={applying === c.comment_id}
+                        className="inline-flex items-center gap-0.5 text-slate-400 hover:text-amber-300 disabled:opacity-50"
+                        title="Put back the disposition the lead had before this note">
+                        <Icon name="undo" className="text-[14px]" />Undo</button>
+                    )}
+                  </div>
+                )}
                 {c.suggestion && !readOnly && !ignored.includes(c.comment_id) && (
                   <div className="mt-2 rounded-lg border border-violet-800/70 bg-gradient-to-r from-violet-950/70 to-slate-900 px-2.5 py-2 flex flex-wrap items-center gap-2">
                     <Icon name="auto_awesome" className="text-[17px] text-violet-300" />
@@ -1067,16 +1198,47 @@ const ApplicationDetails: React.FC<{
           {!app.comments.length && <li className="text-sm text-slate-500">No comments yet.</li>}
         </ol>
         {setFromNote && (
-          <div className="mt-2 rounded-lg border border-emerald-800/70 bg-gradient-to-r from-emerald-950/70 to-slate-900 px-2.5 py-2 flex items-center gap-2 text-[12px] text-slate-300">
-            <Icon name="task_alt" className="text-[17px] text-emerald-300" />
-            <span className="flex-1">Disposition set to <b className="text-emerald-200">{setFromNote.label}</b>
-              {setFromNote.phrase && <span className="text-slate-500"> (from “{setFromNote.phrase}”)</span>}. Change it from the disposition if it is wrong.</span>
-            <button onClick={() => setSetFromNote(null)} className="text-slate-500 hover:text-slate-200" title="Dismiss">
-              <Icon name="close" className="text-[16px]" /></button>
+          <div className={`mt-2 rounded-lg border px-2.5 py-2 text-[12px] text-slate-300 ${setFromNote.undone
+            ? 'border-slate-700 bg-slate-900' : 'border-emerald-800/70 bg-gradient-to-r from-emerald-950/70 to-slate-900'}`}>
+            <div className="flex items-center gap-2">
+              <Icon name={setFromNote.undone ? 'undo' : 'task_alt'} className={`text-[17px] ${setFromNote.undone ? 'text-slate-400' : 'text-emerald-300'}`} />
+              <span className="flex-1">
+                {setFromNote.undone
+                  ? <>Undone: the disposition before this note is back. Messages already sent stay sent.</>
+                  : <>Disposition set to <b className="text-emerald-200">{setFromNote.label}</b>
+                      {setFromNote.phrase && <span className="text-slate-500"> (from “{setFromNote.phrase}”)</span>}.</>}
+              </span>
+              {!setFromNote.undone && (
+                <button onClick={() => undo(setFromNote.commentId)} disabled={applying === setFromNote.commentId}
+                  className="h-7 px-2.5 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:border-amber-500 hover:text-amber-200 inline-flex items-center gap-1 disabled:opacity-50">
+                  <Icon name="undo" className="text-[15px]" />Undo</button>
+              )}
+              <button onClick={() => setSetFromNote(null)} className="text-slate-500 hover:text-slate-200" title="Dismiss">
+                <Icon name="close" className="text-[16px]" /></button>
+            </div>
+            {!setFromNote.undone && setFromNote.also.length > 0 && (
+              <div className="mt-1.5 pl-6 flex flex-wrap items-center gap-1.5">
+                <span className="text-slate-500">The note also reads as:</span>
+                {setFromNote.also.map(a => (
+                  <button key={a.key} onClick={() => useInstead(setFromNote.commentId, a)} disabled={applying === setFromNote.commentId}
+                    className="h-6 px-2 rounded-full border border-violet-800/70 bg-violet-950/50 text-violet-200 hover:bg-violet-900/60 text-[11.5px] disabled:opacity-50"
+                    title={a.phrase ? `From “${a.phrase}”` : undefined}>Use “{a.label}”</button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {!readOnly && (
           <div className="mt-2.5 rounded-lg border border-slate-800 bg-slate-900 p-2 focus-within:border-sky-500">
+            {chips.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pb-2 mb-1 border-b border-slate-800/80" aria-label="Quick notes">
+                {chips.map(c => (
+                  <button key={c.label} type="button" onClick={() => useChip(c)} title={c.text}
+                    className="h-6 px-2 rounded-full bg-slate-800 hover:bg-sky-900/60 border border-slate-700 hover:border-sky-600 text-[11.5px] text-slate-300 hover:text-sky-100 transition-colors">
+                    {c.label}</button>
+                ))}
+              </div>
+            )}
             <textarea ref={box} value={draft} onChange={e => setDraft(e.target.value)} rows={2} maxLength={2000}
               onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) add(); }}
               placeholder={app.comments.length ? 'Add another comment, e.g. what happened on the call (Ctrl+Enter to save)'

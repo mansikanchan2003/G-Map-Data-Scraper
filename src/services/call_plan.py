@@ -27,9 +27,11 @@ from collections import Counter
 from datetime import datetime, time, timedelta, timezone
 from typing import Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.models.inbox import ChatActivity, FollowUp, OnboardingDocument, WhatsAppConversation, WhatsAppMessage
+from src.models.application import QualifiedLead
+from src.models.inbox import ChatActivity, FollowUp, LeadJourney, OnboardingDocument, WhatsAppConversation, WhatsAppMessage
 from src.services import dispositions as dz, inbox
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -310,3 +312,98 @@ def due(db: Session, now: Optional[datetime] = None) -> List[dict]:
     people = [c for c in growth_plan._people(db) if c.phone not in tests and c.bot_step]
     plans = [p for p in (for_lead(db, c, now, window) for c in people) if p["call"]]
     return sorted(plans, key=lambda p: p["call_at"])
+
+
+# --- Who to call today, most likely to apply first (12 Dec 2026) ---------------------------
+"""
+Who to call today, most likely to apply first (12 Dec 2026).
+
+The calls are this module's (when to call each lead, and what to say): every
+call due by tonight, the overdue ones too. This puts them in order for a
+team with only so many calls in a day, by what the lead has already shown:
+
+- they gave this time themselves (a callback they asked for);
+- they reached Qualified or Strongly qualified;
+- they have sent some documents already;
+- how far they got through the bot's questions;
+- they wrote to us in the last few days.
+
+Each counts for points; the reasons are shown, in plain words, beside the
+name, and the total becomes High, Medium or Low. It is an order to call in,
+not a probability: nothing here is a measured chance of applying.
+"""
+
+# How far through the bot's questions, from the lead journey (furthest stage reached).
+STAGE_POINTS = {"docs_ready": (15, "Documents ready bola tha"),
+                "investment": (12, "Investment ke sawaal tak pahunche"),
+                "education": (8, "Education ke sawaal tak pahunche"),
+                "pin": (6, "PIN code bata chuke hain"),
+                "language": (4, "Bhasha chun chuke hain"),
+                "interested": (3, "Interest dikhaya tha")}
+HIGH, MEDIUM = 40, 20
+
+
+def _end_of_today(now: datetime) -> datetime:
+    day = now.astimezone(IST).date() + timedelta(days=1)
+    return datetime.combine(day, time(0, 0), tzinfo=IST).astimezone(timezone.utc)
+
+
+def score(plan: dict, qualified: Optional[str], docs: int, stage: Optional[str],
+          last_in: Optional[datetime], now: datetime) -> dict:
+    points, why = 0, []
+    if any("call back karne ko kaha" in w for w in plan.get("why") or []):
+        points += 30
+        why.append("Unhone khud yeh time diya tha")
+    if qualified == "Strongly qualified":
+        points += 25
+        why.append("Strongly qualified")
+    elif qualified:
+        points += 15
+        why.append("Qualified")
+    if docs:
+        points += min(30, 12 + 6 * docs)
+        why.append(f"{docs} document{'s' if docs != 1 else ''} bhej chuke hain")
+    if stage in STAGE_POINTS:
+        p, w = STAGE_POINTS[stage]
+        points += p
+        why.append(w)
+    if last_in:
+        days = (now - last_in).total_seconds() / 86400
+        if days <= 3:
+            points += 10
+            why.append("Pichhle 3 din mein message kiya")
+        elif days <= 7:
+            points += 5
+            why.append("Pichhle hafte message kiya")
+    chance = "high" if points >= HIGH else "medium" if points >= MEDIUM else "low"
+    return {"points": points, "chance": chance, "reasons": why}
+
+
+def ranked_today(db: Session, now: Optional[datetime] = None) -> dict:
+    now = now or inbox.now()
+    end = _end_of_today(now)
+    plans = [p for p in due(db, now) if datetime.fromisoformat(p["call_at"]) < end]
+    phones = [p["phone"] for p in plans]
+    if not phones:
+        return {"calls": [], "counts": {"high": 0, "medium": 0, "low": 0}, "as_of": now.isoformat()}
+    qualified: Dict[str, str] = {q.phone: q.level for q in
+                                 db.query(QualifiedLead).filter(QualifiedLead.phone.in_(phones))}
+    docs: Dict[str, int] = dict(db.query(OnboardingDocument.phone, func.count(OnboardingDocument.document_id))
+                                .filter(OnboardingDocument.phone.in_(phones))
+                                .group_by(OnboardingDocument.phone).all())
+    stages: Dict[str, str] = {j.phone: j.furthest_stage for j in
+                              db.query(LeadJourney).filter(LeadJourney.phone.in_(phones))}
+    last_in: Dict[str, datetime] = {p: inbox.aware(at) for p, at in
+                                    db.query(WhatsAppMessage.phone, func.max(WhatsAppMessage.created_at))
+                                    .filter(WhatsAppMessage.phone.in_(phones), WhatsAppMessage.direction == "IN")
+                                    .group_by(WhatsAppMessage.phone).all()}
+    calls: List[dict] = []
+    for p in plans:
+        s = score(p, qualified.get(p["phone"]), docs.get(p["phone"], 0), stages.get(p["phone"]),
+                  last_in.get(p["phone"]), now)
+        calls.append({"phone": p["phone"], "name": p["name"], "call_at": p["call_at"], "overdue": p["overdue"],
+                      "disposition": p["disposition"], "goal": p["goal"], "language": p["language"], **s})
+    # Most likely first; among equals, the earliest due.
+    calls.sort(key=lambda c: (-c["points"], c["call_at"]))
+    return {"calls": calls, "as_of": now.isoformat(),
+            "counts": {k: sum(c["chance"] == k for c in calls) for k in ("high", "medium", "low")}}

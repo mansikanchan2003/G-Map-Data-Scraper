@@ -25,7 +25,11 @@ export interface ApplicationDocument {
 export interface MaskBox { x: number; y: number; w: number; h: number }
 
 /** The disposition a comment points to (3 Dec 2026): shown for a person to apply, never set by itself. */
-export interface CommentSuggestion { key: string; label: string; at: string | null; phrase: string | null }
+export interface CommentSuggestion {
+  key: string; label: string; at: string | null; phrase: string | null;
+  /** Other dispositions the note also reads as (the last one it mentions wins), for a click. */
+  also?: CommentSuggestion[];
+}
 
 export interface ApplicationComment {
   comment_id: string;
@@ -35,6 +39,33 @@ export interface ApplicationComment {
   suggestion?: CommentSuggestion | null;
   /** Set when saving: the disposition the comment's words pointed to, now recorded. */
   applied?: CommentSuggestion | null;
+  /** Undone: the disposition the note set was put back (12 Dec 2026). */
+  undone?: boolean;
+  /** The note's disposition is still the lead's, so Undo can put back the one before. */
+  can_undo?: boolean;
+}
+
+export interface NoteChip { label: string; text: string; key: string }
+export interface NoteCorrection {
+  comment_id: string; body: string; author: string; at: string | null;
+  read_as: string; read_as_key: string; phrase: string | null;
+  corrected_to: string | null; corrected_label: string | null; undone: boolean;
+}
+export interface NoteRules {
+  days: number; notes: number; applied: number; corrected: number;
+  corrections: NoteCorrection[];
+  unread: { comment_id: string; body: string; author: string; at: string | null }[];
+  learned: { phrase: string; key: string; label: string; by: string; at: string }[];
+  chips: NoteChip[];
+  dispositions: { key: string; label: string }[];
+}
+export interface CallToday {
+  as_of: string;
+  counts: { high: number; medium: number; low: number };
+  calls: {
+    phone: string; name: string; call_at: string; overdue: boolean; disposition: string; goal: string;
+    language: string; points: number; chance: 'high' | 'medium' | 'low'; reasons: string[];
+  }[];
 }
 
 export interface Application {
@@ -146,6 +177,16 @@ export const applyCommentSuggestion = (phone: string, commentId: string, s: Comm
   call<unknown>(`/${digits(phone)}/comments/apply`, {
     method: 'POST', body: JSON.stringify({ comment_id: commentId, disposition: s.key, at: s.at }),
   });
+
+export const undoCommentDisposition = (commentId: string) =>
+  call<unknown>(`/comments/${commentId}/undo`, { method: 'POST' });
+export const fetchNoteChips = () => call<NoteChip[]>('/note-chips');
+export const fetchNoteRules = () => call<NoteRules>('/note-rules');
+export const teachNoteRule = (phrase: string, disposition: string) =>
+  call<NoteRules>('/note-rules', { method: 'POST', body: JSON.stringify({ phrase, disposition }) });
+export const forgetNoteRule = (phrase: string) =>
+  call<NoteRules>('/note-rules/forget', { method: 'POST', body: JSON.stringify({ phrase }) });
+export const fetchCallToday = () => call<CallToday>('/call-today');
 
 export const deleteApplicationComment = (commentId: string) =>
   call<{ status: string }>(`/comments/${commentId}`, { method: 'DELETE' });

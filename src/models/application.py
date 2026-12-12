@@ -13,6 +13,19 @@ class ApplicationComment(Base):
     body = Column(Text, nullable=False)
     author = Column(String(200), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # The disposition the note's words set (comment_dispositions, 12 Dec 2026), and what the lead
+    # had before, so Undo can put it back exactly.
+    applied_disposition = Column(String(40), nullable=True)
+    applied_phrase = Column(String(200), nullable=True)
+    applied_at = Column(DateTime(timezone=True), nullable=True)
+    previous_disposition = Column(String(40), nullable=True)
+    previous_by = Column(String(200), nullable=True)
+    previous_at = Column(DateTime(timezone=True), nullable=True)
+    previous_note = Column(Text, nullable=True)
+    undone_at = Column(DateTime(timezone=True), nullable=True)
+    undone_by = Column(String(200), nullable=True)
+    # What a person set instead, soon after (undo, or a change by hand): the note rules learn from it.
+    corrected_to = Column(String(40), nullable=True)
 
 
 class ApplicationRemoval(Base):

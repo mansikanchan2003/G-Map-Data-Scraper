@@ -453,8 +453,15 @@ def _comments(rows: list, conv) -> list:
     """The team's comments, oldest first; the newest carries the disposition it points to (3 Dec 2026),
     when it is not the one the lead already has and nobody changed the disposition after it."""
     from src.services import comment_dispositions
+    from src.services import dispositions as dz
     out = [{"comment_id": c.comment_id, "body": c.body, "author": c.author, "created_at": _iso(c.created_at),
-            "suggestion": None} for c in rows]
+            "suggestion": None,
+            # What the note's words set (12 Dec 2026), and whether Undo can still put back what was there.
+            "applied": ({"key": c.applied_disposition, "label": dz.label(c.applied_disposition),
+                         "phrase": c.applied_phrase} if c.applied_disposition else None),
+            "undone": c.undone_at is not None,
+            "can_undo": bool(c.applied_disposition and c.undone_at is None
+                             and dz.normalise(conv.disposition) == c.applied_disposition)} for c in rows]
     if rows:
         last = rows[-1]
         changed = inbox.aware(conv.disposition_at)
@@ -472,6 +479,122 @@ def add_comment(db: Session, phone: str, body: str, author: str) -> ApplicationC
     db.add(comment)
     db.commit()
     return comment
+
+
+def apply_note(db: Session, phone: str, comment: ApplicationComment, found: dict, by: str) -> dict:
+    """
+    Set the disposition a note's words point to, as the person who wrote it, and remember what
+    the lead had before, so Undo can put it back exactly (12 Dec 2026).
+    """
+    from datetime import datetime as _dt
+    from src.services import handover
+    conv = _conversation(db, phone)
+    comment.previous_disposition = conv.disposition
+    comment.previous_by, comment.previous_at = conv.disposition_by, conv.disposition_at
+    comment.previous_note = conv.disposition_note
+    at = _dt.fromisoformat(found["at"]) if found.get("at") else None
+    note = f"From a comment by {comment.author}: {comment.body}"[:500]
+    handover.record(db, conv, found["key"], by, note, at=at, from_note=True)
+    comment.applied_disposition, comment.applied_phrase = found["key"], (found.get("phrase") or "")[:200] or None
+    comment.applied_at = inbox.now()
+    db.commit()
+    return handover.current(conv)
+
+
+UNDO_WINDOW_SECONDS = 120
+
+
+def undo_note(db: Session, comment_id: str, by: str) -> dict:
+    """
+    Put back the disposition the lead had before a note set one: its follow-ups not yet done are
+    cancelled, the ones it replaced come back, and a do-not-contact it added is lifted. A message
+    it already sent cannot be taken back. Refused once the disposition has changed again.
+    """
+    from datetime import timedelta
+    from src.models.inbox import FollowUp
+    from src.services import dispositions as dz, handover
+    comment = db.get(ApplicationComment, comment_id)
+    if comment is None:
+        raise LookupError("No such comment")
+    conv = _conversation(db, comment.phone)
+    if not comment.applied_disposition or comment.undone_at is not None:
+        raise ValueError("This note did not set a disposition, or it was already undone.")
+    if dz.normalise(conv.disposition) != comment.applied_disposition:
+        raise ValueError("The disposition has changed since this note; change it from the chat instead.")
+    applied_at = inbox.aware(comment.applied_at)
+    now = inbox.now()
+    pending = ("scheduled", "waiting")
+    for f in db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status.in_(pending),
+                                       FollowUp.disposition == comment.applied_disposition).all():
+        if inbox.aware(f.created_at) >= applied_at - timedelta(seconds=5):
+            f.status, f.note, f.done_at = "cancelled", f"Undone by {by}: the note was read wrongly", now
+    replaced = f"Replaced by a new disposition: {dz.label(comment.applied_disposition)}"
+    for f in db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status == "cancelled",
+                                       FollowUp.note == replaced).all():
+        done = inbox.aware(f.done_at)
+        if done and abs((done - applied_at).total_seconds()) <= UNDO_WINDOW_SECONDS:
+            f.status, f.note, f.done_at = "scheduled", None, None
+    handover.lift_opt_out(db, conv.phone, comment.applied_disposition, comment.previous_disposition, by)
+    conv.disposition, conv.disposition_by = comment.previous_disposition, comment.previous_by
+    conv.disposition_at, conv.disposition_note = comment.previous_at, comment.previous_note
+    handover._log(db, conv, "disposition", by, comment.previous_disposition,
+                  f"Undone: “{dz.label(comment.applied_disposition)}” from a note was wrong")
+    comment.undone_at, comment.undone_by = now, by
+    db.commit()
+    return handover.current(conv)
+
+
+CORRECTION_WINDOW_HOURS = 24
+
+
+def note_corrected(db: Session, phone: str, key: str, by: str) -> None:
+    """
+    A person set a disposition by hand soon after a note set another: the note was read wrongly,
+    and the note rules learn from it (Agent quality → Note rules). The caller commits.
+    """
+    from datetime import timedelta
+    since = inbox.now() - timedelta(hours=CORRECTION_WINDOW_HOURS)
+    last = (db.query(ApplicationComment)
+            .filter(ApplicationComment.phone == phone, ApplicationComment.applied_disposition.isnot(None),
+                    ApplicationComment.applied_at >= since, ApplicationComment.corrected_to.is_(None))
+            .order_by(ApplicationComment.applied_at.desc()).first())
+    if last is not None and last.applied_disposition != key:
+        last.corrected_to = key
+
+
+def note_rules(db: Session, days: int = 30) -> dict:
+    """
+    For Agent quality → Note rules: notes read wrongly (undone, or changed by hand soon after),
+    notes no rule could read (the last 7 days), the phrases the admin approved, and the quick notes.
+    """
+    from datetime import timedelta
+    from src.services import comment_dispositions as cd, dispositions as dz
+    now = inbox.now()
+    since = now - timedelta(days=days)
+    rows = (db.query(ApplicationComment).filter(ApplicationComment.created_at >= since)
+            .order_by(ApplicationComment.created_at.desc()).all())
+    taught = cd.learned(db)
+    corrections, unread = [], []
+    for c in rows:
+        if c.applied_disposition and (c.undone_at or c.corrected_to):
+            corrections.append({"comment_id": c.comment_id, "body": c.body, "author": c.author,
+                                "at": _iso(c.created_at), "read_as": dz.label(c.applied_disposition),
+                                "read_as_key": c.applied_disposition, "phrase": c.applied_phrase,
+                                "corrected_to": c.corrected_to,
+                                "corrected_label": dz.label(c.corrected_to) if c.corrected_to else None,
+                                "undone": c.undone_at is not None})
+        elif (not c.applied_disposition and inbox.aware(c.created_at) >= now - timedelta(days=7)
+              and len((c.body or "").strip()) >= 3 and not cd.readings(c.body, now, taught)):
+            unread.append({"comment_id": c.comment_id, "body": c.body, "author": c.author, "at": _iso(c.created_at)})
+    applied = sum(1 for c in rows if c.applied_disposition)
+    return {
+        "days": days,
+        "notes": len(rows), "applied": applied, "corrected": len(corrections),
+        "corrections": corrections[:50], "unread": unread[:50],
+        "learned": [{**r, "label": dz.label(r["key"])} for r in taught],
+        "chips": cd.CHIPS,
+        "dispositions": [{"key": s.key, "label": s.label} for c in dz.CATEGORIES for s in c.subs if s.pickable],
+    }
 
 
 def apply_suggestion(db: Session, phone: str, comment_id: str, key: str, by: str, at=None) -> dict:

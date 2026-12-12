@@ -11,7 +11,7 @@ import {
   type BotAction, type GoldenHistory, type Learning, type Patch, type Reading, type SourceRow,
 } from '../api/agents';
 import { formatDateTime } from '../utils/datetime';
-import { documentUrl } from '../api/applications';
+import { documentUrl, fetchNoteRules, teachNoteRule, forgetNoteRule, type NoteRules } from '../api/applications';
 
 /**
  * The agents' control cockpit (the team's blueprint and its "Context & Harness
@@ -712,6 +712,119 @@ const CoachStrip: React.FC<{ runs?: Learning['coach_runs'] }> = ({ runs }) => {
 };
 
 /** Drift & repair: corrections become proposed patches; the admin accepts them after the golden gate. */
+/**
+ * Note rules (12 Dec 2026): how the team's notes on Applications are read. Notes read wrongly (undone,
+ * or changed by hand within a day), notes no rule could read, and phrases the admin approved, which
+ * the reader uses from then on. The bot and its replies are not touched by these.
+ */
+const NoteRulesCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
+  const [r, setR] = useState<NoteRules | null>(null);
+  const [phrase, setPhrase] = useState('');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { fetchNoteRules().then(setR).catch(() => setR(null)); }, []);
+  if (!r) return null;
+  const teach = async (p = phrase, k = key) => {
+    if (!p.trim() || !k) return;
+    setBusy(true); setError(null);
+    try { setR(await teachNoteRule(p.trim(), k)); setPhrase(''); setKey(''); }
+    catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const forget = async (p: string) => {
+    setBusy(true);
+    try { setR(await forgetNoteRule(p)); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+  const right = r.applied ? Math.round(((r.applied - r.corrected) / r.applied) * 100) : null;
+  return (
+    <Card title="Note rules" icon="edit_note"
+      sub={`How the team's notes on Applications are read, the last ${r.days} days. A note the reader got wrong teaches it; ` +
+        (isAdmin ? 'approve a phrase and notes are read with it from then on.' : 'only the admin approves new phrases.')}
+      right={(
+        <div className="flex gap-2 text-[11.5px]">
+          <span className="px-2.5 py-1 rounded-full bg-sky-950 text-sky-300 font-semibold">{r.applied} set from notes</span>
+          {right != null && <span className={`px-2.5 py-1 rounded-full font-semibold ${right >= 90 ? 'bg-emerald-950 text-emerald-300' : right >= 70 ? 'bg-amber-950 text-amber-300' : 'bg-rose-950 text-rose-300'}`}>{right}% kept</span>}
+          <span className="px-2.5 py-1 rounded-full bg-violet-950 text-violet-300 font-semibold">{r.learned.length} approved</span>
+        </div>
+      )}>
+      <div className="grid gap-5 xl:grid-cols-3">
+        <div>
+          <div className="text-xs font-semibold text-slate-400 mb-2 flex items-center gap-1.5"><Icon name="undo" className="text-[16px] text-amber-300" />Read wrongly ({r.corrections.length})</div>
+          {r.corrections.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 p-5 text-center text-[12.5px] text-slate-500">No note was undone or changed by hand.</div>
+          ) : (
+            <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {r.corrections.map(c => (
+                <li key={c.comment_id} className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 text-[12px]">
+                  <div className="text-slate-200 line-clamp-3">“{c.body}”</div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <span className="px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-300 line-through">{c.read_as}</span>
+                    <Icon name="arrow_forward" className="text-[13px] text-slate-500" />
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300">{c.corrected_label || (c.undone ? 'Undone' : '—')}</span>
+                  </div>
+                  <div className="mt-1 text-[10.5px] text-slate-500">{c.author} · {formatDateTime(c.at)}{c.phrase && <> · read from “{c.phrase}”</>}</div>
+                  {isAdmin && c.corrected_to && (
+                    <button disabled={busy} onClick={() => { setPhrase(''); setKey(c.corrected_to!); }}
+                      className="mt-1.5 text-[11px] text-violet-300 hover:text-violet-200 inline-flex items-center gap-0.5">
+                      <Icon name="school" className="text-[13px]" />Teach a phrase for {c.corrected_label}</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <div className="text-xs font-semibold text-slate-400 mb-2 flex items-center gap-1.5"><Icon name="help" className="text-[16px] text-sky-300" />Not read, this week ({r.unread.length})</div>
+          {r.unread.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 p-5 text-center text-[12.5px] text-slate-500">Every note this week matched a rule, or none were written.</div>
+          ) : (
+            <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {r.unread.map(u => (
+                <li key={u.comment_id} className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 text-[12px]">
+                  <div className="text-slate-200 line-clamp-3">“{u.body}”</div>
+                  <div className="mt-1 text-[10.5px] text-slate-500">{u.author} · {formatDateTime(u.at)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11px] text-slate-500">Many are plain notes (no disposition meant). Where several say the same thing, approve the phrase.</p>
+        </div>
+        <div>
+          <div className="text-xs font-semibold text-slate-400 mb-2 flex items-center gap-1.5"><Icon name="verified" className="text-[16px] text-violet-300" />Approved phrases</div>
+          {isAdmin && (
+            <div className="rounded-xl bg-gradient-to-br from-violet-950/60 to-slate-900 border border-violet-900/60 p-3 space-y-2">
+              <input value={phrase} onChange={e => setPhrase(e.target.value)} maxLength={80} placeholder="Words in the note, e.g. shaadi mein"
+                className="w-full h-8 px-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[12.5px] text-slate-200 outline-none focus:border-violet-500" />
+              <select value={key} onChange={e => setKey(e.target.value)}
+                className="w-full h-8 px-2 rounded-lg bg-slate-950 border border-slate-800 text-[12.5px] text-slate-200 outline-none focus:border-violet-500">
+                <option value="">Means this disposition…</option>
+                {r.dispositions.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+              </select>
+              <button onClick={() => teach()} disabled={busy || phrase.trim().length < 3 || !key}
+                className="w-full h-8 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12.5px] font-semibold disabled:opacity-40">Approve</button>
+              {error && <div className="text-[11.5px] text-rose-300">{error}</div>}
+            </div>
+          )}
+          <ul className="mt-2 space-y-1.5">
+            {r.learned.map(l => (
+              <li key={l.phrase} className="flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-[12px]">
+                <span className="text-slate-200">“{l.phrase}”</span>
+                <Icon name="arrow_forward" className="text-[13px] text-slate-500" />
+                <span className="text-violet-200 flex-1 truncate">{l.label}</span>
+                {isAdmin && <button disabled={busy} onClick={() => forget(l.phrase)} title="Stop reading notes with this phrase"
+                  className="text-slate-500 hover:text-rose-300"><Icon name="close" className="text-[15px]" /></button>}
+              </li>
+            ))}
+            {r.learned.length === 0 && <li className="text-[12px] text-slate-500">None yet. The team's own rules and the reply rules read notes.</li>}
+          </ul>
+          <div className="mt-3 text-[11px] text-slate-500">Quick notes above the note box: {r.chips.map(c => c.label).join(' · ')}</div>
+        </div>
+      </div>
+    </Card>
+  );
+};
+
 const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ isAdmin, onChanged }) => {
   const [l, setL] = useState<Learning | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1227,6 +1340,8 @@ export const AgentQualityView: React.FC<{ can?: (t: NavTab) => boolean; isAdmin?
         {golden && <GoldenCard g={golden} />}
 
         <LearningCard isAdmin={isAdmin} onChanged={load} />
+
+        <NoteRulesCard isAdmin={isAdmin} />
 
         <PlaygroundCard isAdmin={isAdmin} />
 
