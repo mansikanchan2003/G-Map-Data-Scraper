@@ -5131,6 +5131,9 @@ def test_the_demo_account_sends_to_the_demo_number_alone(db, client, launching, 
     real = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.locked_to_phone.is_(None)).first()
     assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}").status_code == 404
     assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/recipients").status_code == 404
+    # It may stop its own demo campaign, never a real one.
+    assert client.post(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/cancel").status_code == 404
+    assert client.get("/api/v1/whatsapp/spend").status_code == 403
 
 
 def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launching, as_demo, monkeypatch):
@@ -5145,7 +5148,7 @@ def test_the_demo_account_sees_nothing_else(db, client, as_demo):
     for path in ("/api/v1/stats", "/api/v1/businesses", "/api/v1/applications", "/api/v1/inbox/tickets",
                  "/api/v1/export/businesses", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}"):
         assert client.get(path).status_code == 403, path
-    for path in ("/api/v1/whatsapp/campaigns/x/cancel", "/api/v1/whatsapp/templates",
+    for path in ("/api/v1/whatsapp/campaigns/x/resume", "/api/v1/whatsapp/templates",
                  f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages"):
         assert client.post(path, json={}).status_code == 403, path
     assert client.put("/api/v1/inbox/bot-settings", json={}).status_code == 403

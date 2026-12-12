@@ -15,8 +15,8 @@ const VIEW_ONLY_TABS: NavTab[] = [
   'agent-quality',
 ];
 
-/** The demo account's tabs: its dashboard, its one-number campaign, and that number's chat. */
-export const DEMO_TABS: NavTab[] = ['dashboard', 'whatsapp-campaign', 'whatsapp-inbox'];
+/** The demo account's tabs: its dashboard, its one-number campaigns and their history, and that number's chat. */
+export const DEMO_TABS: NavTab[] = ['dashboard', 'whatsapp-campaign', 'whatsapp-history', 'whatsapp-inbox'];
 
 /** The account that shows client demos (services/demo_account on the server). */
 export const isDemo = (role?: string | null) => role === 'demo';

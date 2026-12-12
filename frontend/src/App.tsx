@@ -32,7 +32,6 @@ const DispositionsView = lazy(() => import('./views/DispositionsView').then(m =>
 const AgentQualityView = lazy(() => import('./views/AgentQualityView').then(m => ({ default: m.AgentQualityView })));
 const InboxView = lazy(() => import('./views/InboxView').then(m => ({ default: m.InboxView })));
 const DemoDashboardView = lazy(() => import('./views/DemoDashboardView').then(m => ({ default: m.DemoDashboardView })));
-const DemoCampaignView = lazy(() => import('./views/DemoCampaignView').then(m => ({ default: m.DemoCampaignView })));
 const WhatsAppHistoryView = lazy(() => import('./views/WhatsAppHistoryView').then(m => ({ default: m.WhatsAppHistoryView })));
 
 export default function App() {
@@ -241,7 +240,7 @@ export default function App() {
           {shownTab === 'config' && <ConfigView />}
           {shownTab === 'approvals' && user?.role === 'admin' && <ApprovalsView />}
 
-          {shownTab === 'whatsapp-campaign' && (isDemo(user.role) ? <DemoCampaignView /> : <WhatsAppCampaignView />)}
+          {shownTab === 'whatsapp-campaign' && <WhatsAppCampaignView demo={isDemo(user.role)} />}
 
           {shownTab === 'whatsapp-templates' && <WhatsAppTemplatesView can={can} />}
 
@@ -255,7 +254,7 @@ export default function App() {
           {shownTab === 'partners' && <PartnersView />}
           {shownTab === 'dc-data' && <DcDataView />}
 
-          {shownTab === 'whatsapp-history' && <WhatsAppHistoryView can={can} />}
+          {shownTab === 'whatsapp-history' && <WhatsAppHistoryView can={can} demo={isDemo(user.role)} />}
 
           {shownTab === 'whatsapp-insights' && <CampaignInsightsView can={can} />}
           </Suspense>

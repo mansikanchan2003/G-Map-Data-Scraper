@@ -13,6 +13,7 @@ import {
 } from '../api/whatsapp';
 import { fetchBusinesses } from '../api';
 import { WhatsAppPreview } from '../components/WhatsAppPreview';
+import { fetchDemoSummary, maskNumber } from '../api/demo';
 // xlsx is loaded dynamically in handleFileUpload to keep it out of the
 // initial bundle (~300 KB minified).  The import only runs when the user
 // actually uploads a spreadsheet.
@@ -24,8 +25,25 @@ const DEFAULT_SENDER_SUFFIX = '9911844469';
 // Business details a campaign to scraped businesses can fill a blank from.
 const BUSINESS_FIELDS = ['category', 'district', 'state', 'tehsil'];
 
-export const WhatsAppCampaignView: React.FC = () => {
+/** Blanks a template needs a value for, {{name}} and {{link}} aside: its declared ones and any in the body. */
+const blanksOf = (t?: WhatsAppTemplate): string[] => {
+  if (!t) return [];
+  const inBody = Array.from((t.body || '').matchAll(/\{\{\s*([a-zA-Z_]\w*)\s*\}\}/g)).map(m => m[1]);
+  return Array.from(new Set([...(t.sheet_variables || []), ...inBody])).filter(k => k !== 'name' && k !== 'link');
+};
+
+/**
+ * The campaign builder. With `demo` (the demo account, services/demo_account) the
+ * same page sends to the one demo number: the audience step shows that number
+ * instead of a data source, and the server sends to it whatever this page asks.
+ */
+export const WhatsAppCampaignView: React.FC<{ demo?: boolean }> = ({ demo = false }) => {
   const [step, setStep] = useState<number>(1);
+  // Demo: the one number it may reach (null until known, or when the server has none),
+  // and the values typed for a template's blanks.
+  const [demoNumber, setDemoNumber] = useState<string | null>(null);
+  const [demoError, setDemoError] = useState<string | null>(null);
+  const [demoValues, setDemoValues] = useState<Record<string, string>>({});
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [loading, setLoading] = useState(false);
@@ -63,7 +81,24 @@ export const WhatsAppCampaignView: React.FC = () => {
         setSelectedAccountId(preferred.account_id);
       }
     });
-    fetchTemplates().then(setTemplates);
+    // The demo account can only send templates Meta has approved.
+    fetchTemplates().then(ts => setTemplates(demo ? ts.filter(t => (t.status || '').toUpperCase() === 'APPROVED') : ts));
+
+    if (demo) {
+      // The audience is the demo number, already checked: one sendable contact.
+      fetchDemoSummary().then(d => {
+        setDemoNumber(d.demo_number);
+        if (!d.demo_number) { setDemoError('No demo number is set on the server yet, so nothing can be sent.'); return; }
+        setDataSource('upload');
+        setAudienceLabel('Demo number');
+        setValidationResult({
+          total_records: 1, valid_mobile_numbers: 1, invalid_numbers: 0, empty_phone_numbers: 0, landlines: 0,
+          duplicates_removed: 0, final_sendable_contacts: 1,
+          valid_contacts: [{ name: 'Demo', phone: d.demo_number }], invalid_contacts: [],
+        });
+      }).catch((e: any) => setDemoError(e.message));
+      return;
+    }
 
     // An audience chosen on the Business Data page arrives here ready to use,
     // so the builder can skip straight past data selection.
@@ -217,7 +252,10 @@ export const WhatsAppCampaignView: React.FC = () => {
         template_id: selectedTemplateId,
         account_id: selectedAccountId,
         data_source_type: dataSource,
-        contacts: validationResult?.valid_contacts || []
+        contacts: demo
+          // The server puts the demo number here whatever is sent; the values fill the template's blanks.
+          ? [{ name: 'Demo', phone: demoNumber, variables: Object.keys(demoValues).length ? demoValues : undefined }]
+          : (validationResult?.valid_contacts || [])
       });
       setCampaignSuccessId(camp.campaign_id);
       setAwaitingApproval(camp.status === 'AWAITING_APPROVAL' ? camp.pending_count : null);
@@ -229,6 +267,8 @@ export const WhatsAppCampaignView: React.FC = () => {
   };
 
   const activeTemplate = templates.find(t => t.template_id === selectedTemplateId);
+  const demoBlanks = demo ? blanksOf(activeTemplate) : [];
+  const demoMissing = demoBlanks.filter(k => !(demoValues[k] || '').trim());
   const activeAccount = accounts.find(a => a.account_id === selectedAccountId);
 
   if (campaignSuccessId) {
@@ -324,7 +364,7 @@ export const WhatsAppCampaignView: React.FC = () => {
                   </div>
                 )}
                 
-                <div className="mt-4">
+                {!demo && <div className="mt-4">
                   <button
                     onClick={handleVerifyConnection}
                     disabled={loading}
@@ -333,10 +373,31 @@ export const WhatsAppCampaignView: React.FC = () => {
                     <span className="material-symbols-outlined text-[18px]">sync</span>
                     {loading ? 'Verifying...' : 'Verify Connection'}
                   </button>
-                </div>
+                </div>}
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-5">
+              {demo && (
+                <div className="bg-slate-900 border border-slate-800 rounded-lg p-5">
+                  <h3 className="text-sm font-semibold mb-4 text-slate-200">2. Recipient</h3>
+                  {demoError ? (
+                    <div className="p-3 rounded border border-amber-600/50 bg-amber-900/20 text-amber-200 text-xs">{demoError}</div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-3 bg-slate-950 border border-slate-700 rounded px-3 py-2">
+                        <span className="material-symbols-outlined text-[20px] text-sky-400">smartphone</span>
+                        <span className="text-sm font-mono-code text-slate-200">{demoNumber ? maskNumber(demoNumber) : '…'}</span>
+                      </div>
+                      <div className="text-xs inline-flex items-center gap-1.5 px-2 py-1 rounded border border-sky-800 bg-sky-950/30 text-sky-300">
+                        <span className="material-symbols-outlined text-[14px]">lock</span>
+                        Demo number only
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-slate-500 mt-3">Campaigns from this account reach this one number and no other.</p>
+                </div>
+              )}
+
+              {!demo && <div className="bg-slate-900 border border-slate-800 rounded-lg p-5">
                 <div className="flex items-center gap-4 mb-5 border-b border-slate-800 pb-4">
                   <button 
                     onClick={() => { setDataSource('scraped'); setValidationResult(null); }}
@@ -396,7 +457,7 @@ export const WhatsAppCampaignView: React.FC = () => {
                     {isValidating && <p className="text-sky-400 text-sm mt-3 font-semibold animate-pulse">Validating file...</p>}
                   </div>
                 )}
-              </div>
+              </div>}
 
               {validationResult && (
                 <div className="bg-slate-900 border border-slate-800 rounded-lg p-5">
@@ -404,13 +465,13 @@ export const WhatsAppCampaignView: React.FC = () => {
                     <h3 className="text-sm font-semibold text-slate-200">
                       {audienceLabel ? `Audience · ${audienceLabel}` : 'Validation Report'}
                     </h3>
-                    <button 
+                    {!demo && <button 
                       onClick={() => downloadCleanedData(validationResult.valid_contacts)}
                       className="text-[11px] px-2 py-1 bg-emerald-900/30 text-emerald-400 border border-emerald-800 rounded flex items-center gap-1 hover:bg-emerald-900/50"
                     >
                       <span className="material-symbols-outlined text-[14px]">download</span>
                       Download Cleaned Data
-                    </button>
+                    </button>}
                   </div>
                   
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
@@ -464,7 +525,21 @@ export const WhatsAppCampaignView: React.FC = () => {
                   </div>
                 ))}
               </div>
-              {(() => {
+              {demo && demoBlanks.length > 0 && (
+                <div className="mt-4 p-3 rounded border border-amber-600/50 bg-amber-900/20 text-amber-200 text-xs space-y-3">
+                  <div>This template fills {demoBlanks.map(v => `{{${v}}}`).join(', ')}. Type what the demo message should say.</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {demoBlanks.map(k => (
+                      <label key={k} className="flex flex-col gap-1">
+                        <span className="font-semibold">{`{{${k}}}`}</span>
+                        <input value={demoValues[k] || ''} onChange={e => setDemoValues(v => ({ ...v, [k]: e.target.value }))}
+                          className="bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 outline-none" />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!demo && (() => {
                 // A sheet template fills these per person, so it only works
                 // with a sheet that has those columns.
                 const needs = templates.find(t => t.template_id === selectedTemplateId)?.sheet_variables || [];
@@ -489,7 +564,7 @@ export const WhatsAppCampaignView: React.FC = () => {
                 </button>
                 <button 
                   onClick={() => setStep(3)}
-                  disabled={!selectedTemplateId}
+                  disabled={!selectedTemplateId || demoMissing.length > 0}
                   className="px-6 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded shadow transition-colors"
                 >
                   Next: Preview
@@ -504,7 +579,9 @@ export const WhatsAppCampaignView: React.FC = () => {
               
               <WhatsAppPreview 
                 businessName="Sample Business Pvt Ltd"
-                templateBody={activeTemplate.body}
+                templateBody={demo
+                  ? activeTemplate.body.replace(/\{\{\s*([a-zA-Z_]\w*)\s*\}\}/g, (all, k: string) => demoValues[k]?.trim() || all)
+                  : activeTemplate.body}
                 headerType={activeTemplate.header_type}
                 headerContent={activeTemplate.header_content}
                 footer={activeTemplate.footer}

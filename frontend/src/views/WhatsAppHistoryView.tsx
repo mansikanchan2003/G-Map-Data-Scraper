@@ -6,7 +6,8 @@ import { fetchCampaigns, fetchSpend, cancelCampaign,
 import { WhatsAppCampaignDetailView } from './WhatsAppCampaignDetailView';
 import { NumberUsagePanel } from '../components/NumberUsagePanel';
 
-export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = ({ can }) => {
+/** With `demo` (the demo account) the list holds its demo campaigns alone, and the number's spend is not shown. */
+export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean; demo?: boolean }> = ({ can, demo = false }) => {
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
   const [loading, setLoading] = useState(true);
   // The shared number's use and spend, DISHA's and the other apps', in a pop-up.
@@ -31,7 +32,7 @@ export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = (
       setCampaigns(data);
       // Separately, because a Meta outage should cost the page its spend
       // figure and nothing else.
-      try {
+      if (!demo) try {
         setSpend(await fetchSpend(30));
       } catch {
         setSpend(null);
@@ -95,12 +96,12 @@ export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = (
           {(!can || can('whatsapp-insights')) && (
             <SubPageButton tab="whatsapp-insights" label="Campaign Insights" icon="insights" className="h-8 text-xs bg-sky-600 text-white" />
           )}
-          <button onClick={() => setSpendOpen(true)}
+          {!demo && <button onClick={() => setSpendOpen(true)}
             className="h-8 px-3 rounded text-xs font-semibold flex items-center gap-1.5 shadow-sm text-white hover:opacity-90"
             style={{ background: 'linear-gradient(120deg, #0a3543 0%, #16435a 55%, #1d5a6e 100%)' }}>
             <span className="material-symbols-outlined text-[16px]" style={{ color: '#f9ab10' }}>monitoring</span>
             Check spent graph
-          </button>
+          </button>}
           <button
             onClick={loadData}
             className="h-8 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono-code rounded flex items-center gap-1.5 transition-all shadow-sm"

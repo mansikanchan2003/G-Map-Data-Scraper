@@ -1078,7 +1078,8 @@ def resume_campaign(campaign_id: str, background_tasks: BackgroundTasks, db: Ses
 
 
 @router.post("/campaigns/{campaign_id}/cancel")
-def cancel_campaign(campaign_id: str, db: Session = Depends(get_db)):
+def cancel_campaign(campaign_id: str, request: Request, db: Session = Depends(get_db)):
+    _refuse_outside_demo(request, db, campaign_id)
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
         raise HTTPException(status_code=404, detail="Campaign not found")

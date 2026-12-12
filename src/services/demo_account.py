@@ -107,6 +107,7 @@ _ALLOWED_GETS = [re.compile(p) for p in (
     r"/api/v1/demo/summary",
     r"/api/v1/whatsapp/accounts",
     r"/api/v1/whatsapp/templates",
+    r"/api/v1/whatsapp/templates/[^/]+",
     r"/api/v1/whatsapp/campaigns",
     r"/api/v1/whatsapp/campaigns/[^/]+",
     r"/api/v1/whatsapp/campaigns/[^/]+/(recipients|logs)",
@@ -119,6 +120,8 @@ _ALLOWED_GETS = [re.compile(p) for p in (
 )]
 _ALLOWED_POSTS = [re.compile(p) for p in (
     r"/api/v1/whatsapp/campaigns",
+    # Its own demo campaigns only (routers/whatsapp refuses any other).
+    r"/api/v1/whatsapp/campaigns/[^/]+/cancel",
     r"/api/v1/whatsapp/contacts/validate",
     r"/api/v1/inbox/demo/reset",
     _CHAT + r"/(messages|read|bot|handover|disposition|attention|claude-draft/send|claude-draft/discard)",
