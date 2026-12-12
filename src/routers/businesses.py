@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
+from src.utils.district_names import canonical as canonical_district
 from src.database import get_db
 from src.models import Business, Job, Location
 from src.models.business import CONTACTABLE, HIRING_FOR, NOT_PARTNER, hiring_flag
@@ -63,7 +64,7 @@ def get_businesses(
     if category:
         query = query.filter(Business.category == category)
     if district:
-        query = query.filter(Business.district == district)
+        query = query.filter(Business.district == canonical_district(district))
     query = filtered(query, hiring_for, state, search, label)
     if is_valid is not None:
         query = query.filter(Business.is_valid == is_valid)

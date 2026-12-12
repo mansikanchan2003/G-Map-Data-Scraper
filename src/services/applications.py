@@ -402,7 +402,9 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
                            "drive_url": d.drive_url, "uploaded_at": _iso(d.uploaded_at),
                            # An Aadhaar not masked yet (as document_store.needs_mask, 12 Dec 2026).
                            "needs_mask": "aadhaar" in (d.doc_type or "") and d.masked_at is None,
-                           "masked_at": _iso(d.masked_at)} for d in mine],
+                           "masked_at": _iso(d.masked_at),
+                           # "auto": masked by aadhaar_mask, for a person to check.
+                           "masked_by_auto": d.masked_by == "auto"} for d in mine],
             "documents_count": len(have & {d["key"] for d in bot.documents_for(conv)}),
             "documents_total": len(bot.documents_for(conv)),
             "required_documents_done": all(d["key"] in have for d in bot.required_for(conv)),

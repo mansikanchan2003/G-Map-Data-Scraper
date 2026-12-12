@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchSystemHealth } from '../api';
-import type { HealthPart, HealthStatus, ScheduledJob, SystemHealth } from '../api';
+import type { DocumentsCheck, HealthPart, HealthStatus, ScheduledJob, SystemHealth } from '../api';
 
 // System health (22 Nov 2026): whether the website, the worker and the scraper are
 // alive, so nobody has to open the server to find out. Each part reports itself
@@ -64,6 +64,33 @@ const JobsBlock: React.FC<{ jobs: ScheduledJob[] }> = ({ jobs }) => (
     </div>
   </div>
 );
+
+/** Documents (SBI audit): stored encrypted, and Aadhaars masked. */
+const DocumentsBlock: React.FC<{ d: DocumentsCheck }> = ({ d }) => {
+  const ok = d.status === 'ok';
+  const tiles = [
+    { n: d.key_set ? 'On' : 'Off', label: 'encryption', cls: d.key_set ? 'text-emerald-300' : 'text-rose-300' },
+    { n: d.unsealed ?? 0, label: 'files not encrypted', cls: d.unsealed ? 'text-rose-300' : 'text-slate-200' },
+    { n: d.aadhaar_unmasked ?? 0, label: 'Aadhaars to mask by hand', cls: d.aadhaar_unmasked ? 'text-amber-300' : 'text-slate-200' },
+    { n: d.aadhaar_auto_unchecked ?? 0, label: 'masked automatically, to check', cls: d.aadhaar_auto_unchecked ? 'text-sky-300' : 'text-slate-200' },
+  ];
+  return (
+    <div className={`rounded-xl border p-4 ${ok ? 'border-slate-800 bg-slate-950/60' : 'border-amber-800/60 bg-amber-950/10'}`}>
+      <div className="flex items-center gap-2 text-[12px] uppercase tracking-wider font-semibold text-slate-400">
+        <span className="material-symbols-outlined text-[17px]">encrypted</span>Documents
+        <span className={`ml-auto normal-case tracking-normal font-normal text-[11.5px] ${ok ? 'text-emerald-300' : 'text-amber-300'}`}>{d.why}</span>
+      </div>
+      <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {tiles.map(t => (
+          <div key={t.label}>
+            <div className={`text-2xl font-bold tabular-nums ${t.cls}`}>{t.n}</div>
+            <div className="text-[11px] text-slate-500">{t.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 const MemoryGauge: React.FC<{ used: number; limit: number }> = ({ used, limit }) => {
   const share = Math.min(1, used / Math.max(limit, 1));
@@ -234,6 +261,7 @@ export const SystemHealthPanel: React.FC = () => {
         </div>
 
         {data.jobs && data.jobs.length > 0 && <JobsBlock jobs={data.jobs} />}
+        {data.documents && <DocumentsBlock d={data.documents} />}
       </div>
     </section>
   );

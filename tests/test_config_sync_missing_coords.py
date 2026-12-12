@@ -83,4 +83,4 @@ def test_a_pin_already_in_the_database_is_not_looked_up_again(sheets, monkeypatc
 
     assert "160055" not in looked_up
     assert sheets.query(Location).filter(Location.pincode == "160055").count() == 1
-    assert sheets.query(Location).filter(Location.pincode == "160055").one().district == "MOHALI"
+    assert sheets.query(Location).filter(Location.pincode == "160055").one().district == "Mohali"  # one spelling per district (utils/district_names)

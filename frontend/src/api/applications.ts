@@ -17,6 +17,8 @@ export interface ApplicationDocument {
   /** An Aadhaar whose number is not blacked out yet (12 Dec 2026), and when it was. */
   needs_mask?: boolean;
   masked_at?: string | null;
+  /** Masked by DISHA itself (aadhaar_mask), not yet checked by a person. */
+  masked_by_auto?: boolean;
 }
 
 /** A box over the number, as fractions of the picture (0 to 1). */

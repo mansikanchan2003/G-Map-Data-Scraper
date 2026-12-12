@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
+from src.utils.district_names import canonical as canonical_district
 from src.database import get_db
 from src.models import Business
 from src.models.business import CONTACTABLE, HIRING_FOR, NOT_PARTNER
@@ -55,7 +56,7 @@ def export_google_sheets(
             if filters.get("state") and filters.get("state") != "All":
                 query = query.filter(Business.state == filters["state"])
             if filters.get("district") and filters.get("district") != "All":
-                query = query.filter(Business.district == filters["district"])
+                query = query.filter(Business.district == canonical_district(filters["district"]))
             if filters.get("search"):
                 search = f"%{filters['search']}%"
                 query = query.filter(

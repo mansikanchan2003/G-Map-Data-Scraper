@@ -24,6 +24,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from src.utils.district_names import canonical as canonical_district
 from src.models import Business
 from src.models.business import CONTACTABLE, FOR_CSP, NOT_PARTNER
 from src.models.inbox import WhatsAppConversation, WhatsAppMessage
@@ -670,7 +671,7 @@ def _call_window(db: Session, people: List[WhatsAppConversation]) -> dict:
 
 
 def _district_state(db: Session, district: str) -> Optional[str]:
-    row = Counter(s for (s,) in db.query(Business.state).filter(Business.district == district) if s).most_common(1)
+    row = Counter(s for (s,) in db.query(Business.state).filter(Business.district == canonical_district(district)) if s).most_common(1)
     return row[0][0] if row else None
 
 

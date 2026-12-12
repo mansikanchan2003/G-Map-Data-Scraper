@@ -103,6 +103,10 @@ def save(db: Session, phone: str, doc_type: str, data: bytes, name: str, content
     db.add(doc)
     db.flush()
     db.add(_row(doc_id, data))
+    if AADHAAR in (doc_type or ""):
+        # Masked by itself once saved, where the number can be read for certain (aadhaar_mask).
+        from src.services import aadhaar_mask
+        aadhaar_mask.after_commit(db, doc_id)
     return doc
 
 
@@ -194,6 +198,11 @@ def mask(db: Session, doc: OnboardingDocument, boxes: list, by: str) -> Onboardi
     from datetime import datetime, timezone
     from PIL import Image, ImageDraw, ImageOps
 
+    if not boxes and doc.masked_by == "auto":
+        # A person checked the automatic mask and it hides the number: theirs now.
+        doc.masked_by = by
+        logger.info(f"document_store event=AUTO_MASK_CONFIRMED doc={doc.document_id}")
+        return doc
     fmt = MASKABLE.get(doc.content_type)
     if fmt is None:
         raise ValueError("Only a photo (JPG, PNG or WebP) can be masked here. For a PDF: download it, "

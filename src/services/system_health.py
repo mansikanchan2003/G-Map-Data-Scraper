@@ -199,6 +199,35 @@ def _part(role: str, beat_: Optional[dict], now: datetime, show_errors: bool) ->
             "errors": list(reversed(recent))[:8] if show_errors else [], "error_count": len(recent)}
 
 
+def documents_check(db) -> dict:
+    """
+    The SBI audit's document checks (12 Dec 2026): is DOCUMENTS_ENCRYPTION_KEY set, are
+    any files stored unsealed, and how many Aadhaars still show their number.
+    Read straight from the tables, so this part needs nothing from the Inbox's code.
+    """
+    from sqlalchemy import text
+    key_set = bool((os.environ.get("DOCUMENTS_ENCRYPTION_KEY") or "").strip())
+    try:
+        unsealed = db.execute(text("SELECT count(*) FROM document_files WHERE substr(data, 1, 9) <> :p"),
+                              {"p": b"DISHAENC1"}).scalar() or 0
+        unmasked = db.execute(text("SELECT count(*) FROM onboarding_documents "
+                                   "WHERE doc_type LIKE '%aadhaar%' AND masked_at IS NULL")).scalar() or 0
+        auto = db.execute(text("SELECT count(*) FROM onboarding_documents "
+                               "WHERE doc_type LIKE '%aadhaar%' AND masked_by = 'auto'")).scalar() or 0
+    except Exception:
+        db.rollback()
+        return {"status": "warning", "why": "The document tables could not be read.", "key_set": key_set}
+    if not key_set:
+        status, why = "warning", "DOCUMENTS_ENCRYPTION_KEY is not set: documents are stored unencrypted."
+    elif unsealed:
+        status, why = "warning", (f"{unsealed} file{'s are' if unsealed != 1 else ' is'} stored unencrypted. "
+                                  "They are sealed when the website restarts.")
+    else:
+        status, why = "ok", "Every document is stored encrypted."
+    return {"status": status, "why": why, "key_set": key_set, "unsealed": int(unsealed),
+            "aadhaar_unmasked": int(unmasked), "aadhaar_auto_unchecked": int(auto)}
+
+
 def report(db, show_errors: bool = True) -> dict:
     from src.models import AppSetting, RunLog
     from src.models.work_queue import QueuedTask
@@ -234,9 +263,13 @@ def report(db, show_errors: bool = True) -> dict:
     statuses = [p["status"] for p in parts]
     if any(j["status"] == "late" for j in jobs):
         statuses.append("warning")
+    documents = documents_check(db)
+    if documents["status"] != "ok":
+        statuses.append("warning")
     overall = min(statuses, key=lambda s: order[s])
     return {
         "jobs": jobs,
+        "documents": documents,
         "checked_at": now.isoformat(), "overall": overall, "split": split, "parts": parts,
         "queue": {"queued": queued, "running": running, "failed_today": failed_today,
                   "oldest_waiting_seconds": _age(_iso(oldest.created_at), now) if oldest else None},

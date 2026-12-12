@@ -122,6 +122,7 @@ class DocumentInfo(BaseModel):
     # An Aadhaar whose number is not blacked out yet (document_store.needs_mask), and when it was.
     needs_mask: bool = False
     masked_at: Optional[datetime] = None
+    masked_by_auto: bool = False
 
 
 class ConversationDetail(ConversationSummary):
@@ -403,6 +404,7 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
             size_bytes=f.size_bytes, uploaded_at=inbox.aware(f.uploaded_at),
             drive_url=f.drive_url, drive_error=f.drive_error,
             needs_mask=document_store.needs_mask(f), masked_at=inbox.aware(f.masked_at) if f.masked_at else None,
+            masked_by_auto=f.masked_by == "auto",
         ) for f in files],
     )
 
@@ -623,7 +625,8 @@ def block_number(digits: str, payload: OptOutRequest = None, db: Session = Depen
 
 class MaskRequest(BaseModel):
     # Boxes over the number, as fractions of the picture: [{"x", "y", "w", "h"}], 0 to 1.
-    boxes: List[dict] = Field(..., min_length=1, max_length=10)
+    # No boxes: "Looks right" on one masked automatically (aadhaar_mask).
+    boxes: List[dict] = Field(..., min_length=0, max_length=10)
 
 
 @router.post("/documents/{document_id}/mask")

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from src.utils.district_names import canonical as canonical_district
 from src.database import get_db
 from src.models import Business, Job, Location, SbiBranch
 from src.models.business import HIRING_FOR, NOT_PARTNER, audience_flag
@@ -128,7 +129,7 @@ def _selection(f: AudienceFilters):
 def _place(state: Optional[str], district: Optional[str] = None, tehsil: Optional[str] = None):
     parts = [Business.state == state] if state else []
     if district:
-        parts.append(Business.district == district)
+        parts.append(Business.district == canonical_district(district))
     if tehsil:
         parts.append(Business.tehsil == tehsil)
     return and_(*parts)

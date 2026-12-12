@@ -780,7 +780,11 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void; canMask?
                       <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 rounded bg-amber-950 border border-amber-800/70 text-amber-300 text-[10px] font-semibold">
                         <Icon name="visibility" className="text-[12px]" />Number not masked</span>
                     )}
-                    {d.masked_at && (
+                    {d.masked_at && d.masked_by_auto && (
+                      <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 rounded bg-sky-950 border border-sky-800/70 text-sky-300 text-[10px] font-semibold">
+                        <Icon name="auto_fix_high" className="text-[12px]" />Masked automatically, check</span>
+                    )}
+                    {d.masked_at && !d.masked_by_auto && (
                       <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 rounded bg-emerald-950 border border-emerald-800/70 text-emerald-300 text-[10px] font-semibold">
                         <Icon name="visibility_off" className="text-[12px]" />Masked</span>
                     )}
@@ -796,10 +800,19 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void; canMask?
                   <div className="text-sm font-semibold text-slate-100 truncate">{cur.label}</div>
                   {cur.name && <div className="text-[11px] text-slate-500 truncate">{cur.name}</div>}
                 </div>
-                {cur.available && cur.needs_mask && canMask && isImage(cur.content_type) && !masking && (
+                {cur.available && (cur.needs_mask || cur.masked_by_auto) && canMask && isImage(cur.content_type) && !masking && (
                   <button onClick={() => setMasking(true)}
                     className="h-8 px-3 rounded-lg bg-amber-500 text-[12px] text-slate-950 font-semibold hover:opacity-90 flex items-center gap-1">
-                    <Icon name="ink_eraser" className="text-[16px]" />Mask Aadhaar</button>
+                    <Icon name="ink_eraser" className="text-[16px]" />{cur.masked_by_auto ? 'Add a box' : 'Mask Aadhaar'}</button>
+                )}
+                {cur.available && cur.masked_by_auto && canMask && !masking && (
+                  <button onClick={async () => {
+                      try { await maskDocument(cur.document_id, []); onChanged?.(); }
+                      catch (e: any) { alert(e?.message || 'Could not save.'); }
+                    }}
+                    title="The black box hides the first eight digits of the number"
+                    className="h-8 px-3 rounded-lg bg-emerald-600 text-[12px] text-white font-semibold hover:opacity-90 flex items-center gap-1">
+                    <Icon name="task_alt" className="text-[16px]" />Looks right</button>
                 )}
                 {cur.available && (
                   <>

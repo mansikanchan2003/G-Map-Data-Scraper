@@ -40,4 +40,4 @@ Known joins and gaps (2026-10-29):
 - The form's AutoGMap leads hold a placeholder `utm_campaign` (our links, built in `src/routers/tracking.py`, carry the
   real name), so a form lead cannot be tied to one of our campaigns yet.
 - TARA names some districts differently: Mohali is "Sahibzada Ajit Singh Nagar", Amroha "Jyotiba Phule Nagar".
-- Punjab: 7,010 businesses found, none messaged yet.
+- Punjab (2026-12-12): 11,269 businesses found (10,246 with a phone), 281 messaged. Districts were split by spelling (LUDHIANA / Ludhiana, Ferozpur / Firozpur) until `python -m src.services.district_cleanup --run`.

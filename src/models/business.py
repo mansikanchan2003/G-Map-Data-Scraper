@@ -1,3 +1,5 @@
+from sqlalchemy.orm import validates
+from src.utils.district_names import canonical as _canonical_district
 from sqlalchemy import Column, String, Float, Boolean, DateTime, ForeignKey, Text, and_, func, or_
 from sqlalchemy import false as sa_false, true as sa_true
 from sqlalchemy.orm import relationship
@@ -20,6 +22,12 @@ class Business(Base):
     place_id = Column(String(100), nullable=True)
     category = Column(String(200), nullable=False, index=True)
     district = Column(String(100), nullable=True)
+
+    @validates("district")
+    def _one_spelling(self, _key, value):
+        # One spelling per district (src/utils/district_names): LUDHIANA and Ludhiana are one place.
+        return _canonical_district(value)
+
     # Mirrors the location's tehsil alongside district/state/officename so an
     # audience can be filtered without joining back through jobs.
     tehsil = Column(String(100), nullable=True, index=True)

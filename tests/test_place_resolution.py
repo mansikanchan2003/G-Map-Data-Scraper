@@ -98,7 +98,7 @@ class TestEnsureLocationGeography:
 
         location = result["location"]
         assert location.state == "Haryana"
-        assert location.district == "ROHTAK"
+        assert location.district == "Rohtak"  # one spelling per district (utils/district_names)
         assert location.tehsil == "Rohtak"
 
     def test_blank_geography_is_stored_as_null_not_empty_string(self, db_session):

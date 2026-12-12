@@ -480,6 +480,19 @@ export interface BranchPin {
   businesses_saved: number;
 }
 
+export interface BranchesAdded {
+  branches_saved: number;
+  pins_created: string[];
+  jobs: { created: number; existing: number };
+  problems: { branch_code: string; pincode: string; error: string }[];
+}
+/** Branches from the bank's list: each PIN becomes a scraping target, and leads within 50 km get the branch. */
+export async function addSbiBranches(branches: SbiBranch[]): Promise<BranchesAdded> {
+  return request<BranchesAdded>('/api/v1/config/branch-pins', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branches }),
+  });
+}
+
 export async function fetchBranchPins(): Promise<BranchPin[]> {
   return request<BranchPin[]>('/api/v1/config/branch-pins');
 }
@@ -885,8 +898,14 @@ export interface ScheduledJob {
   last_at: string | null; note: string;
   status: 'ok' | 'late' | 'never' | 'off'; why: string;
 }
+/** The SBI audit's document checks: encryption, and Aadhaars still showing their number. */
+export interface DocumentsCheck {
+  status: 'ok' | 'warning'; why: string; key_set: boolean;
+  unsealed?: number; aadhaar_unmasked?: number; aadhaar_auto_unchecked?: number;
+}
 export interface SystemHealth {
   jobs?: ScheduledJob[];
+  documents?: DocumentsCheck;
   checked_at: string;
   overall: HealthStatus;
   split: boolean;

@@ -111,3 +111,27 @@ def test_a_late_job_makes_system_health_say_needs_a_look(db):
     out = system_health.report(db)
     assert any(j["name"] == "claude_answers" and j["status"] == "late" for j in out["jobs"])
     assert out["overall"] in ("warning", "stopped")
+
+
+def test_system_health_says_when_documents_are_not_encrypted(db, monkeypatch):
+    from src.services import system_health
+    monkeypatch.delenv("DOCUMENTS_ENCRYPTION_KEY", raising=False)
+    out = system_health.documents_check(db)
+    assert out["status"] == "warning" and not out["key_set"]
+    assert "not set" in out["why"]
+
+
+def test_system_health_counts_unmasked_and_unsealed_documents(db, monkeypatch):
+    import base64, os as _os
+    from src.services import document_store, system_health
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", base64.b64encode(_os.urandom(32)).decode())
+    document_store.save(db, "+919800000001", "aadhaar_front", b"img", "a.png", "image/png")
+    db.commit()
+    out = system_health.documents_check(db)
+    assert out == {**out, "status": "ok", "unsealed": 0, "aadhaar_unmasked": 1, "aadhaar_auto_unchecked": 0}
+    monkeypatch.delenv("DOCUMENTS_ENCRYPTION_KEY")
+    document_store.save(db, "+919800000002", "pan", b"plain", "p.png", "image/png")
+    db.commit()
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", base64.b64encode(_os.urandom(32)).decode())
+    out = system_health.documents_check(db)
+    assert out["status"] == "warning" and out["unsealed"] == 1
