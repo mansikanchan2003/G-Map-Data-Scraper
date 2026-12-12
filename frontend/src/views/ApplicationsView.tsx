@@ -12,6 +12,7 @@ import { TestRecordingsCard } from '../components/CallRecordings';
 import { QualifiedLeadsView } from './QualifiedLeadsView';
 import { LeadJourneyView } from './LeadJourneyView';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
+import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
 import { InterestChip, INTEREST } from '../components/InterestChip';
 
 /**
@@ -157,7 +158,8 @@ const Progress: React.FC<{ a: Application }> = ({ a }) => {
   );
 };
 
-export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean }> = ({ readOnly, can, simple }) => {
+/** With `demo` (the demo account) the page also shows the WhatsApp outreach card (components/EstimatedLeadsCard). */
+export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean }> = ({ readOnly, can, simple, demo = false }) => {
   const [items, setItems] = useState<Application[]>([]);
   const [stats, setStats] = useState<ApplicationStats | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -344,6 +346,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
             ))}
           </div>
         )}
+
+        {!showRemoved && demo && <EstimatedLeadsCard />}
 
         {!showRemoved && <LeadsBlock leads={leads} onOpen={openRow} />}
 

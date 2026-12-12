@@ -9,24 +9,14 @@ export type Role = 'admin' | 'manager' | 'member' | 'operator' | 'demo';
 /** Roles that may look and not change. */
 export const isReadOnly = (role?: string | null) => role === 'member';
 
+/** The account for client demos (services/demo_account on the server): the app as everyone sees it. */
+export const isDemo = (role?: string | null) => role === 'demo';
+
 /** The tabs a member has: the data, and nothing that exists to act. */
 const VIEW_ONLY_TABS: NavTab[] = [
   'dashboard', 'businesses', 'dc-data', 'partners', 'whatsapp-templates', 'whatsapp-history', 'whatsapp-insights', 'dispositions',
   'agent-quality',
 ];
-
-/**
- * The demo account's tabs (12 Dec 2026, as asked): the dashboard (the real scraping
- * figures with the estimated leads), Business Data view-only with people's numbers
- * masked by the server, the one-number campaign and its history, and that number's chat.
- */
-export const DEMO_TABS: NavTab[] = ['dashboard', 'businesses', 'whatsapp-campaign', 'whatsapp-history', 'whatsapp-inbox'];
-
-/** Where the demo account may act: its campaign to the demo number and that number's chat. Elsewhere it only looks. */
-export const DEMO_ACTIVE_TABS: NavTab[] = ['whatsapp-campaign', 'whatsapp-inbox'];
-
-/** The account that shows client demos (services/demo_account on the server). */
-export const isDemo = (role?: string | null) => role === 'demo';
 
 /**
  * Whether an account may open a tab. Access Requests is the administrator's
@@ -35,8 +25,6 @@ export const isDemo = (role?: string | null) => role === 'demo';
  */
 export const canOpen = (role: string | null | undefined, tab: NavTab, allowed?: string[] | null): boolean => {
   if (tab === 'approvals') return role === 'admin';
-  // The demo account sees the demo setup and nothing else (the server refuses the rest).
-  if (role === 'demo') return DEMO_TABS.includes(tab);
   // Tabs the admin chose for an account are exactly what it sees, a view-only
   // one included (it still cannot change anything: the server refuses that).
   if (allowed && allowed.length && role !== 'admin') return allowed.includes(tab);

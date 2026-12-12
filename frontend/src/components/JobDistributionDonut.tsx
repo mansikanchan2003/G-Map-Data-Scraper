@@ -32,8 +32,6 @@ interface Props {
   heroValue: string;
   heroLabel: string;
   onSliceClick?: (key: string) => void;
-  /** What the total counts, under the ring; "jobs" unless given (the demo dashboard counts messages). */
-  unit?: string;
 }
 
 const RADIUS = 66;
@@ -43,7 +41,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const GAP_DEG = 1.4;
 
 export const JobDistributionDonut: React.FC<Props> = ({
-  slices, total, heroValue, heroLabel, onSliceClick, unit = 'jobs',
+  slices, total, heroValue, heroLabel, onSliceClick,
 }) => {
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -115,7 +113,7 @@ export const JobDistributionDonut: React.FC<Props> = ({
               <span className="text-2xl font-bold text-slate-100 leading-none">{heroValue}</span>
               <span className="text-[10px] uppercase tracking-wider text-slate-400 mt-1">{heroLabel}</span>
               <span className="text-[11px] font-mono-code text-slate-500 mt-0.5">
-                {total.toLocaleString()} {unit}
+                {total.toLocaleString()} jobs
               </span>
             </>
           )}

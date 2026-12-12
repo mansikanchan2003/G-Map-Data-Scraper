@@ -37,7 +37,7 @@ const ROLE_INFO: [GrantRole, string, string][] = [
   ['member', 'Member', 'Sees the data, changes nothing'],
   ['operator', 'Operator', 'Works on everything: campaigns, Inbox, Applications'],
   ['manager', 'Manager', 'Everything an operator does, and approves large campaigns'],
-  ['demo', 'Demo', 'For client demos: estimated leads, and campaigns to the one demo number only'],
+  ['demo', 'Demo', 'For client demos: works like an operator, but its campaigns reach the demo number only'],
 ];
 
 /** A new account, let in at once (23 Nov 2026). The person is emailed that they have access; never the password. */

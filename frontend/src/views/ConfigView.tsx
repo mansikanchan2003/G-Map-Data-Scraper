@@ -124,7 +124,7 @@ export const ConfigView: React.FC = () => {
 
           <div className="flex items-center gap-2">
             {/* Real Action: POST /api/v1/config/sync */}
-            <button data-edit
+            <button
               onClick={handleSync}
               disabled={actionLoading !== null}
               className="h-8 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono-code rounded flex items-center gap-1.5 transition-all shadow-sm cursor-pointer active:scale-95 disabled:opacity-50"
@@ -137,7 +137,7 @@ export const ConfigView: React.FC = () => {
             </button>
 
             {/* Real Action: POST /api/v1/jobs/generate */}
-            <button data-edit
+            <button
               onClick={handleGenerateJobs}
               disabled={actionLoading !== null}
               className="h-8 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-mono-code text-xs font-semibold rounded flex items-center gap-1.5 transition-all shadow-sm cursor-pointer active:scale-95 disabled:opacity-50"
@@ -229,7 +229,7 @@ export const ConfigView: React.FC = () => {
               <span className="text-xs font-mono-code text-slate-500">
                 Page {locPage} of {locPages}
               </span>
-              <button data-edit
+              <button
                 onClick={() => setAddLocationOpen(v => !v)}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-mono-code
                            font-bold uppercase border border-sky-800 bg-sky-950 text-sky-300
@@ -313,7 +313,7 @@ export const ConfigView: React.FC = () => {
                         {loc.radius_km} km
                       </td>
                       <td className="px-3 text-center sticky right-0 bg-slate-900 border-l border-slate-800">
-                        <button data-edit
+                        <button
                           onClick={() => handleDeleteLocation(loc)}
                           title="Remove this PIN"
                           className="text-slate-600 hover:text-rose-400 transition-colors cursor-pointer align-middle"

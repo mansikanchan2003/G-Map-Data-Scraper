@@ -5,7 +5,7 @@ import { AttentionAlerts } from './components/AttentionAlerts';
 import { useTheme } from './hooks/useTheme';
 import type { NavTab } from './components/Header';
 import { useAuth } from './hooks/useAuth';
-import { canOpen, DEMO_ACTIVE_TABS, homeTab, isDemo, isReadOnly } from './utils/permissions';
+import { canOpen, homeTab, isDemo, isReadOnly } from './utils/permissions';
 import { LoginView } from './views/LoginView';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { ChangePasswordForm } from './components/ChangePasswordForm';
@@ -159,8 +159,7 @@ export default function App() {
   // link — falls back to the dashboard rather than showing a page of errors.
   const shownTab: NavTab = canOpen(user.role, activeTab, user.allowed_tabs) ? activeTab : homeTab(user.role, user.allowed_tabs, user.home_tab);
   const can = (tab: NavTab) => canOpen(user.role, tab, user.allowed_tabs);
-  // The demo account only looks, except on its campaign and its chat (the server enforces both).
-  const readOnly = isReadOnly(user.role) || (isDemo(user.role) && !DEMO_ACTIVE_TABS.includes(shownTab));
+  const readOnly = isReadOnly(user.role);
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans antialiased select-none ${readOnly ? 'read-only' : ''}`}>
@@ -210,7 +209,6 @@ export default function App() {
           }>
           {shownTab === 'dashboard' && (
             <DashboardView
-              demo={isDemo(user.role)}
               stats={stats}
               discoveryStatus={discoveryStatus}
               loading={loadingStats}
@@ -237,7 +235,7 @@ export default function App() {
           {shownTab === 'config' && <ConfigView />}
           {shownTab === 'approvals' && user?.role === 'admin' && <ApprovalsView />}
 
-          {shownTab === 'whatsapp-campaign' && <WhatsAppCampaignView demo={isDemo(user.role)} />}
+          {shownTab === 'whatsapp-campaign' && <WhatsAppCampaignView />}
 
           {shownTab === 'whatsapp-templates' && <WhatsAppTemplatesView can={can} />}
 
@@ -245,13 +243,13 @@ export default function App() {
 
           {shownTab === 'whatsapp-inbox' && <InboxView readOnly={readOnly} scope={user.inbox_scope} isAdmin={user.role === 'admin'} />}
 
-          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} />}
+          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} demo={isDemo(user.role)} />}
           {shownTab === 'dispositions' && <DispositionsView readOnly={readOnly} can={can} />}
           {shownTab === 'agent-quality' && <AgentQualityView can={can} isAdmin={user.role === 'admin'} canAudit={user.role === 'admin' || user.role === 'manager'} />}
           {shownTab === 'partners' && <PartnersView />}
           {shownTab === 'dc-data' && <DcDataView />}
 
-          {shownTab === 'whatsapp-history' && <WhatsAppHistoryView can={can} demo={isDemo(user.role)} />}
+          {shownTab === 'whatsapp-history' && <WhatsAppHistoryView can={can} />}
 
           {shownTab === 'whatsapp-insights' && <CampaignInsightsView can={can} />}
           </Suspense>

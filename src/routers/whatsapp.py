@@ -586,12 +586,15 @@ def _is_demo(request: Request) -> bool:
 
 
 def _refuse_outside_demo(request: Request, db: Session, campaign_id: str) -> None:
-    """The demo account sees its own demo campaigns and no other: anything else is as if missing."""
+    """
+    The demo account approves, rejects, resumes or stops its own demo campaigns only:
+    approving or resuming anyone else's would send to real numbers.
+    """
     if not _is_demo(request):
         return
     camp = db.query(WhatsAppCampaign.locked_to_phone).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp or not camp[0]:
-        raise HTTPException(status_code=404, detail="Campaign not found")
+        raise HTTPException(status_code=403, detail="The demo account can act on its own demo campaigns only.")
 
 
 def _refuse_if_sending_off(db: Session) -> None:
@@ -669,6 +672,7 @@ def approve_campaign(campaign_id: str, background_tasks: BackgroundTasks, reques
                      payload: CampaignDecision = None, db: Session = Depends(get_db),
                      user: User = Depends(current_user)):
     """A second person approves a large campaign; it starts sending. Never its own launcher."""
+    _refuse_outside_demo(request, db, campaign_id)
     from src.services import audit, campaign_approval
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
@@ -694,6 +698,7 @@ class CampaignRejection(BaseModel):
 def reject_campaign(campaign_id: str, payload: CampaignRejection, request: Request, db: Session = Depends(get_db),
                     user: User = Depends(current_user)):
     """A second person turns a large campaign down; nothing is sent."""
+    _refuse_outside_demo(request, db, campaign_id)
     from src.services import audit, campaign_approval
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
@@ -879,17 +884,12 @@ def _with_visits(db: Session, campaigns: list) -> List[WhatsAppCampaignResponse]
 
 
 @router.get("/campaigns", response_model=List[WhatsAppCampaignResponse])
-def list_campaigns(request: Request, db: Session = Depends(get_db)):
-    query = db.query(WhatsAppCampaign)
-    if _is_demo(request):
-        # The demo account's list holds the demo campaigns alone.
-        query = query.filter(WhatsAppCampaign.locked_to_phone.isnot(None))
-    campaigns = query.order_by(WhatsAppCampaign.created_at.desc()).all()
+def list_campaigns(db: Session = Depends(get_db)):
+    campaigns = db.query(WhatsAppCampaign).order_by(WhatsAppCampaign.created_at.desc()).all()
     return _with_visits(db, campaigns)
 
 @router.get("/campaigns/{campaign_id}", response_model=WhatsAppCampaignResponse)
-def get_campaign(campaign_id: str, request: Request, db: Session = Depends(get_db)):
-    _refuse_outside_demo(request, db, campaign_id)
+def get_campaign(campaign_id: str, db: Session = Depends(get_db)):
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
         raise HTTPException(status_code=404, detail="Campaign not found")
@@ -904,12 +904,10 @@ class PaginatedRecipients(BaseModel):
 @router.get("/campaigns/{campaign_id}/recipients", response_model=PaginatedRecipients)
 def get_campaign_recipients(
     campaign_id: str,
-    request: Request,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
-    _refuse_outside_demo(request, db, campaign_id)
     from sqlalchemy import func as sa_func
 
     query = db.query(WhatsAppCampaignRecipient).filter(WhatsAppCampaignRecipient.campaign_id == campaign_id)
@@ -994,12 +992,11 @@ def get_campaign_recipients(
     )
 
 @router.get("/campaigns/{campaign_id}/logs", response_model=WhatsAppCampaignLogsResponse)
-def get_campaign_logs(campaign_id: str, request: Request, db: Session = Depends(get_db)):
+def get_campaign_logs(campaign_id: str, db: Session = Depends(get_db)):
     """
     Returns the persisted execution log for a campaign, so a failure can be
     diagnosed from the UI instead of only from container logs.
     """
-    _refuse_outside_demo(request, db, campaign_id)
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
         raise HTTPException(status_code=404, detail="Campaign not found")
@@ -1028,7 +1025,8 @@ def get_campaign_logs(campaign_id: str, request: Request, db: Session = Depends(
 
 
 @router.post("/campaigns/{campaign_id}/resume", response_model=WhatsAppCampaignResponse)
-def resume_campaign(campaign_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def resume_campaign(campaign_id: str, background_tasks: BackgroundTasks, request: Request,
+                    db: Session = Depends(get_db)):
     """
     Restarts a stopped campaign for the recipients it never reached.
 
@@ -1036,6 +1034,7 @@ def resume_campaign(campaign_id: str, background_tasks: BackgroundTasks, db: Ses
     are picked up, so nobody who already received the message is contacted
     twice.
     """
+    _refuse_outside_demo(request, db, campaign_id)
     camp = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id == campaign_id).first()
     if not camp:
         raise HTTPException(status_code=404, detail="Campaign not found")

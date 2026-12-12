@@ -658,7 +658,7 @@ export async function fetchUsers(status?: string): Promise<AuthUser[]> {
 
 /** Approves a request as a member or a manager; on an approved account it changes the role. */
 /** Roles an admin can give. Operator is view-only. */
-// 'demo' is given by the admin only (never asked for at sign-up): the account that shows the demo setup alone.
+// 'demo' is given by the admin only (never asked for at sign-up): the account for client demos.
 export type GrantRole = 'member' | 'manager' | 'operator' | 'demo';
 
 export async function approveUser(userId: string, role: GrantRole = 'member'): Promise<AuthUser> {

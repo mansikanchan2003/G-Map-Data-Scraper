@@ -5125,15 +5125,16 @@ def test_the_demo_account_sends_to_the_demo_number_alone(db, client, launching, 
     assert camp["locked_to_phone"] == DEMO
     phones = [p for (p,) in db.query(WhatsAppCampaignRecipient.phone).filter_by(campaign_id=camp["campaign_id"])]
     assert phones == [DEMO]
-    # Its list holds its demo campaigns only; the real ones are as if missing.
-    listed = client.get("/api/v1/whatsapp/campaigns").json()
-    assert [c["campaign_id"] for c in listed] == [camp["campaign_id"]]
+    # It sees every campaign, as everyone does...
+    listed = {c["campaign_id"] for c in client.get("/api/v1/whatsapp/campaigns").json()}
     real = db.query(WhatsAppCampaign).filter(WhatsAppCampaign.locked_to_phone.is_(None)).first()
-    assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}").status_code == 404
-    assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/recipients").status_code == 404
-    # It may stop its own demo campaign, never a real one.
-    assert client.post(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/cancel").status_code == 404
-    assert client.get("/api/v1/whatsapp/spend").status_code == 403
+    assert {camp["campaign_id"], real.campaign_id} <= listed
+    assert client.get(f"/api/v1/whatsapp/campaigns/{real.campaign_id}").status_code == 200
+    # ...but cannot set anyone else's going, or stop it.
+    for action in ("approve", "resume", "cancel"):
+        assert client.post(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/{action}", json={}).status_code == 403, action
+    assert client.post(f"/api/v1/whatsapp/campaigns/{real.campaign_id}/reject",
+                       json={"reason": "not now"}).status_code == 403
 
 
 def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launching, as_demo, monkeypatch):
@@ -5144,83 +5145,35 @@ def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launchin
     assert r.status_code == 409
 
 
-def test_the_demo_account_sees_its_pages_alone(db, client, as_demo):
-    # Refused: every page but the dashboard, Business Data, its campaigns and its chat.
-    for path in ("/api/v1/applications", "/api/v1/inbox/tickets", "/api/v1/export/businesses",
-                 "/api/v1/inbox/documents/x", "/api/v1/agents/audit", "/api/v1/whatsapp/spend",
-                 "/api/v1/config/locations", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}"):
-        assert client.get(path).status_code == 403, path
-    for path in ("/api/v1/whatsapp/campaigns/x/resume", "/api/v1/whatsapp/templates", "/api/v1/discovery/batch",
-                 "/api/v1/whatsapp/insights/ask", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages"):
-        assert client.post(path, json={}).status_code == 403, path
-    assert client.put("/api/v1/inbox/bot-settings", json={}).status_code == 403
-    # The dashboard's real figures and Business Data open.
-    assert client.get("/api/v1/stats").status_code == 200
-    assert client.get("/api/v1/businesses").status_code == 200
-
-
-def test_the_demo_account_never_sees_a_shop_owners_number(db, client, as_demo):
-    from src.models import Business
-    db.add(Business(business_id="bdemo1", job_id="jdemo1", name="Shree Mobile Shop", phone="+919811122233",
-                     category="Mobile shop", state="Bihar", district="Patna",
-                     source_query="mobile shop Patna", dedup_key="bdemo1"))
-    db.commit()
-    try:
-        r = client.get("/api/v1/businesses")
-        assert r.status_code == 200, r.text
-        assert "Shree Mobile Shop" in r.text and "9811122233" not in r.text and "•" in r.text
-    finally:
-        db.query(Business).filter_by(business_id="bdemo1").delete()
-        db.commit()
-
-
-def test_masking_keeps_shop_names_and_hides_people():
-    out = demo_account.mask({"items": [
-        {"phone": "+919876543210", "name": "Ramesh Kumar", "district": "Patna",
-         "comments": [{"comment_id": "c", "body": "call him", "by": "someone@eko.co.in"}]},
-        {"business_id": "b1", "name": "Shree Mobile Shop", "phone": "9876543210"},
-        {"template_id": "t", "name": "csp_invite", "body": "Hello {{name}}"},
-    ], "text": "call 98765 43210 or mail a.b@x.in", "id": "a9876543210b"})
-    applicant, shop, template = out["items"]
-    assert applicant["name"] == "R*** K***" and "543210" not in applicant["phone"]
-    assert applicant["comments"][0]["body"] == demo_account.HIDDEN and "someone" not in applicant["comments"][0]["by"]
-    assert shop["name"] == "Shree Mobile Shop" and "9876" not in shop["phone"]
-    assert template == {"template_id": "t", "name": "csp_invite", "body": "Hello {{name}}"}
-    assert "98765" not in out["text"] and "a.b@" not in out["text"]
-    assert out["id"] == "a9876543210b"
-
-
-def test_the_demo_inbox_holds_the_demo_chat_alone(db, client, as_demo):
+def test_the_demo_account_sees_the_app_as_everyone_does(db, client, as_demo):
+    # The real data, unmasked, and the whole Inbox.
     from src.models.inbox import WhatsAppConversation
     db.add(WhatsAppConversation(phone=PHONE))
-    db.add(WhatsAppConversation(phone=DEMO, bot_step="ask_invest", handled_by="admin@eko.co.in",
-                                disposition="interested"))
     db.commit()
-    chats = client.get("/api/v1/inbox/conversations").json()
-    assert [c["phone"] for c in chats] == [DEMO]
-    assert client.get(f"/api/v1/inbox/conversations/{DEMO.lstrip('+')}").status_code == 200
-    # Reset for the next demo: the journey starts again, the messages stay.
-    assert client.post("/api/v1/inbox/demo/reset").json() == {"reset": True}
-    conv = db.query(WhatsAppConversation).filter_by(phone=DEMO).one()
-    db.refresh(conv)
-    assert conv.bot_step is None and conv.handled_by is None and conv.disposition is None
+    assert PHONE in client.get("/api/v1/inbox/conversations").text
+    assert client.get("/api/v1/applications").status_code == 200
 
 
-def test_the_demo_summary_is_estimated_from_messages_sent(db, client, as_demo):
-    # The fixture's campaign has 50 people and sent one message.
-    db.query(WhatsAppCampaignRecipient).update({"sent_at": inbox.now()})
+def test_the_demo_summary_counts_delivered_messages(db, client, as_demo):
+    # The fixture's campaign has 50 people; its one recipient was read, so delivered.
+    db.query(WhatsAppCampaignRecipient).update({"sent_at": inbox.now(), "read_at": inbox.now()})
+    small = uuid.uuid4().hex
+    db.add(WhatsAppCampaign(campaign_id=small, name="Test", data_source_type="upload", status="COMPLETED",
+                            total_contacts=2))
+    db.add(WhatsAppCampaignRecipient(recipient_id=uuid.uuid4().hex, campaign_id=small, phone="+919000004444",
+                                     status="DELIVERED", delivered_at=inbox.now()))
+    db.add(WhatsAppCampaignRecipient(recipient_id=uuid.uuid4().hex, campaign_id=db.query(WhatsAppCampaign)
+                                     .filter_by(name="Delhi CSP").one().campaign_id, phone="+919000005555",
+                                     status="SENT", sent_at=inbox.now()))
     db.commit()
     out = client.get("/api/v1/demo/summary").json()
-    assert out["messages_sent"] == 1 and out["label"] == "Estimated"
-    assert out["estimated_leads"] == round(out["messages_sent"] * out["lead_rate"])
-    assert out["demo_number"] == DEMO and out["can_send"] is True
+    # Delivered (or read) only, and test campaigns left out: the sent-only and the test one do not count.
+    assert out == {"messages_sent": 1, "estimated_leads": round(1 * demo_account.lead_rate())}
 
 
-def test_only_the_demo_account_and_admin_read_the_demo_summary(db, client, monkeypatch):
+def test_only_the_demo_account_and_admin_read_the_demo_summary(db, client):
     _as("op@eko.co.in", "operator")
     assert client.get("/api/v1/demo/summary").status_code == 403
-    # Nor can any other account reset a chat through the demo route.
-    assert client.post("/api/v1/inbox/demo/reset").status_code == 403
 
 
 def test_the_demo_count_leaves_out_tests_as_insights_does():

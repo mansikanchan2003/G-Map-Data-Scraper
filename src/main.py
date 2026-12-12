@@ -159,37 +159,6 @@ PUBLIC_API_PREFIXES = (
 )
 
 
-async def _masked_for_demo(response, path: str):
-    """A JSON answer with people's details masked; anything else passes unchanged."""
-    import json as _json
-
-    from starlette.responses import Response
-
-    from src.services import demo_account
-
-    if not demo_account.should_mask(path) or "application/json" not in response.headers.get("content-type", ""):
-        return response
-    body = b"".join([chunk async for chunk in response.body_iterator])
-    # Compression runs before this step, so an answer may arrive gzipped: opened, masked, packed again.
-    gzipped = response.headers.get("content-encoding", "").lower() == "gzip"
-    try:
-        if gzipped:
-            import gzip as _gzip
-            body = _gzip.decompress(body)
-        data = demo_account.mask(_json.loads(body), shops=demo_account.shop_records(path))
-    except (ValueError, OSError) as e:
-        logging.getLogger("gmap_scraper.demo").warning(f"demo mask failed path={path} err={e} head={body[:80]!r}")
-        # Not JSON after all: never pass on what could not be checked.
-        return Response(_json.dumps({"detail": "Hidden in the demo"}), status_code=response.status_code,
-                        media_type="application/json")
-    headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-type")}
-    out = _json.dumps(data, ensure_ascii=False).encode("utf-8")
-    if gzipped:
-        import gzip as _gzip
-        out = _gzip.compress(out)
-    return Response(out, status_code=response.status_code, headers=headers, media_type="application/json")
-
-
 @app.middleware("http")
 async def require_session(request, call_next):
     from starlette.responses import JSONResponse
@@ -224,18 +193,10 @@ async def require_session(request, call_next):
         # Which chats this account's Inbox may show; the inbox routes read it.
         request.state.inbox_scope = getattr(user, "inbox_scope", None)
 
-        # The demo account (services/demo_account, 12 Dec 2026) may make only the
-        # requests its demo needs: its own dashboard, campaigns to the one demo
-        # number, and that number's chat. Everything else is refused here.
+        # The demo account (services/demo_account): the routes read this to keep its campaigns to the demo number.
         from src.services import demo_account
-        if getattr(user, "role", None) == demo_account.DEMO_ROLE:
-            # "demo:+91..." keeps the Inbox to the demo number's chat (routers/inbox).
-            request.state.inbox_scope = f"demo:{demo_account.demo_number() or '-'}"
-            request.state.demo = True
-            if not demo_account.may_request(request.method, path):
-                if who:
-                    audit.write(who, request.method, path, 403, {"refused": "demo account"})
-                return JSONResponse({"detail": "The demo account shows the demo setup only."}, status_code=403)
+        request.state.demo = getattr(user, "role", None) == demo_account.DEMO_ROLE
+
         # An account kept to part of the Inbox (Amit's: the chats not from
         # AutoGMap) may reply and work in the Inbox, and change nothing else:
         # no campaigns, templates or settings, whatever it calls.
@@ -246,8 +207,7 @@ async def require_session(request, call_next):
                      and getattr(user, "role", None) in ("manager", "operator")
                      and request.method == "POST"
                      and re.fullmatch(r"/api/v1/whatsapp/campaigns/[^/]+/(approve|reject)", path) is not None)
-        if (request.state.inbox_scope and not request.state.inbox_scope.startswith("demo:")
-                and request.method not in ("GET", "HEAD", "OPTIONS")
+        if (request.state.inbox_scope and request.method not in ("GET", "HEAD", "OPTIONS")
                 and not approving
                 and not path.startswith(("/api/v1/inbox/", "/api/v1/auth/"))):
             if who:
@@ -280,10 +240,6 @@ async def require_session(request, call_next):
             db.close()
 
     response = await call_next(request)
-    # The demo account's answers lose people's names, numbers and emails on the way out
-    # (services/demo_account.mask), whatever route made them.
-    if getattr(request.state, "demo", False) and is_api:
-        response = await _masked_for_demo(response, path)
     # Basic browser protections on every answer (the standards review, 1 Nov 2026).
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
