@@ -692,7 +692,7 @@ const CoachStrip: React.FC<{ runs?: Learning['coach_runs'] }> = ({ runs }) => {
         </span>
         <div className="flex-1 min-w-[220px]">
           <div className="text-[10.5px] uppercase tracking-[0.14em] font-semibold text-[#f9ab10]">Bot coach · Claude</div>
-          <div className="text-[14px] font-semibold leading-snug mt-0.5">
+          <div className="text-[14px] font-semibold leading-snug mt-0.5 line-clamp-2" title={r?.summary || undefined}>
             {r ? (r.summary || 'Claude looked at the chats.') : 'Claude has not run yet. It runs once a day on the server.'}
           </div>
           <div className="text-[11.5px] text-white/75 mt-1">
@@ -728,7 +728,15 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
     } finally { setBusy(null); load(); onChanged(); }
   };
   const act = async (fn: () => Promise<Learning>, id: string) => { setBusy(id); try { setL(await fn()); } finally { setBusy(null); } };
+  // Compact (12 Dec 2026, Mansi: the section was far too long): one line per patch, its diff on
+  // Details; five shown, the rest on "Show all".
+  const [open, setOpen] = useState<string | null>(null);
+  const [allProposals, setAllProposals] = useState(false);
+  const [allInForce, setAllInForce] = useState(false);
+  const FEW = 5;
   if (!l) return null;
+  const proposals = allProposals ? l.proposals : l.proposals.slice(0, FEW);
+  const inForce = allInForce ? l.accepted : l.accepted.slice(0, FEW);
   return (
     <Card title="Learning loop" icon="model_training"
       sub="What people corrected, proposed as patches to the agents. A bot rule is tried against the golden set before it goes in."
@@ -747,19 +755,25 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
               <span className="text-[13px] text-slate-500 max-w-sm">Nothing to learn yet. When a reviewer rewrites a draft or the team records a different disposition than the bot, a patch appears here.</span>
             </div>
           )}
-          {l.proposals.map(p => {
+          {proposals.map(p => {
             const k = PATCH_KIND[p.kind];
             const failed = gate?.id === p.id ? gate : null;
+            const shown = open === p.id || !!failed;
             return (
-              <div key={p.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div key={p.id} className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${k.tint}`}><Icon name={k.icon} className="text-[14px]" />{k.label}</span>
-                  <span className="text-[12.5px] font-semibold text-slate-100">{p.title}</span>
-                  <span className="flex-1" />
-                  <span className="text-[11px] text-slate-500">{p.evidence.by && p.evidence.by !== 'implicit' ? `${p.agent === 'bot_coach' ? '' : 'by '}${p.evidence.by}` : ''}{p.evidence.at ? ` · ${ago(p.evidence.at)}` : ''}</span>
+                  <span className="text-[12.5px] font-semibold text-slate-100 min-w-0 flex-1 truncate" title={p.title}>{p.title}</span>
+                  <span className="text-[11px] text-slate-500">{p.evidence.at ? ago(p.evidence.at) : ''}</span>
+                  <button onClick={() => setOpen(shown && !failed ? null : p.id)}
+                    className="inline-flex items-center gap-0.5 text-[11.5px] text-slate-400 hover:text-slate-100 cursor-pointer">
+                    <Icon name={shown ? 'expand_less' : 'expand_more'} className="text-[16px]" />{shown ? 'Hide' : 'Details'}</button>
                 </div>
-                <div className="mt-2.5"><PatchDiff before={p.before} after={p.after} file={k.file} /></div>
+                {shown && <>
+                <div className="text-[11px] text-slate-500 mt-1.5">{p.evidence.by && p.evidence.by !== 'implicit' ? `${p.agent === 'bot_coach' ? '' : 'by '}${p.evidence.by}` : ''}</div>
+                <div className="mt-1.5"><PatchDiff before={p.before} after={p.after} file={k.file} /></div>
                 <div className="text-[12px] text-slate-400 mt-2 flex items-start gap-1.5"><Icon name="lightbulb" className="text-[15px] text-amber-300 mt-[1px]" />{p.lesson}</div>
+                </>}
                 {failed && (
                   <div className="mt-2.5 rounded-lg border border-rose-800/60 bg-rose-950/60 p-2.5 text-[12px]">
                     <div className="text-rose-200 font-semibold flex items-center gap-1.5"><Icon name="gpp_bad" className="text-[16px]" />{failed.message}</div>
@@ -767,7 +781,7 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
                     {failed.report?.failures.slice(0, 4).map(f => <div key={f.id} className="text-rose-200/80 mt-0.5">· {f.id}: {f.title}</div>)}
                   </div>
                 )}
-                <div className="flex flex-wrap gap-2 mt-3">
+                <div className="flex flex-wrap gap-2 mt-2">
                   {p.kind !== 'faq_review' ? (
                     <button disabled={!isAdmin || busy === p.id} onClick={() => accept(p)}
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer">
@@ -787,17 +801,22 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
               </div>
             );
           })}
+          {l.proposals.length > FEW && (
+            <button onClick={() => setAllProposals(v => !v)}
+              className="w-full h-8 rounded-lg border border-dashed border-slate-700 text-[12px] text-slate-400 hover:text-slate-100 cursor-pointer">
+              {allProposals ? 'Show fewer' : `Show all ${l.proposals.length} proposals`}</button>
+          )}
         </div>
         <div>
           <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 mb-2 flex items-center gap-1.5"><Icon name="verified" className="text-[15px] text-emerald-300" />In force</div>
           {l.accepted.length === 0 ? <div className="text-[12.5px] text-slate-500">No patch accepted yet.</div> : (
             <ul className="space-y-2">
-              {l.accepted.map(p => (
-                <li key={p.id} className="rounded-xl border border-emerald-900/50 bg-emerald-950/20 p-3">
+              {inForce.map(p => (
+                <li key={p.id} className="rounded-xl border border-emerald-900/50 bg-emerald-950/20 px-3 py-2">
                   <div className="flex items-start gap-2">
                     <Icon name={PATCH_KIND[p.kind].icon} className="text-[17px] text-emerald-300 mt-[1px]" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-[12.5px] text-slate-200">{p.lesson}</div>
+                      <div className="text-[12.5px] text-slate-200 line-clamp-2" title={p.lesson}>{p.lesson}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">by {p.accepted_by} · {ago(p.accepted_at || null)}
                         {p.gate ? ` · golden ${p.gate.passed}/${p.gate.total}` : ''}</div>
                     </div>
@@ -810,11 +829,15 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
                   </div>
                 </li>
               ))}
+              {l.accepted.length > FEW && (
+                <li><button onClick={() => setAllInForce(v => !v)} className="text-[12px] text-slate-400 hover:text-slate-100 cursor-pointer">
+                  {allInForce ? 'Show fewer' : `Show all ${l.accepted.length} in force`}</button></li>
+              )}
             </ul>
           )}
           {l.log.length > 0 && (
-            <div className="mt-4">
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 mb-1.5">What was done</div>
+            <details className="mt-4">
+              <summary className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 mb-1.5 cursor-pointer">What was done ({Math.min(l.log.length, 10)})</summary>
               <ul className="space-y-1 text-[11.5px] text-slate-400 max-h-36 overflow-y-auto">
                 {l.log.slice(0, 10).map((x, i) => (
                   <li key={i}>
@@ -823,7 +846,7 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
                   </li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
         </div>
       </div>

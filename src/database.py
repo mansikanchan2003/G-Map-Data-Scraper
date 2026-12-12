@@ -135,7 +135,8 @@ def _migrate_db(eng) -> None:
     # Where onboarding documents were copied to in Google Drive.
     for table, cols in (
         ("onboarding_documents", {"drive_file_id": "VARCHAR(100)", "drive_url": "VARCHAR(500)",
-                                  "drive_error": "VARCHAR(500)"}),
+                                  "drive_error": "VARCHAR(500)", "masked_at": "DATETIME",
+                                  "masked_by": "VARCHAR(200)"}),
         ("attention_tickets", {"bot_answer": "TEXT"}),
         ("whatsapp_conversations", {"drive_folder_url": "VARCHAR(500)",
                                     "needs_attention": "BOOLEAN NOT NULL DEFAULT 0",

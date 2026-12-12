@@ -242,7 +242,8 @@ export default function App() {
 
           {shownTab === 'whatsapp-inbox' && <InboxView readOnly={readOnly} scope={user.inbox_scope} isAdmin={user.role === 'admin'} />}
 
-          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} demo={isDemo(user.role)} />}
+          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} demo={isDemo(user.role)}
+            canMask={user.role === 'admin' || user.role === 'manager'} />}
           {shownTab === 'dispositions' && <DispositionsView readOnly={readOnly} can={can} />}
           {shownTab === 'agent-quality' && <AgentQualityView can={can} isAdmin={user.role === 'admin'} canAudit={user.role === 'admin' || user.role === 'manager'} />}
           {shownTab === 'partners' && <PartnersView />}

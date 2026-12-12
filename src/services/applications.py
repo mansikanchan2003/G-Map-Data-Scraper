@@ -399,7 +399,10 @@ def list_applications(db: Session, removed: bool = False) -> Dict:
                            "label": DOC_LABELS.get(d.doc_type, d.doc_type), "name": d.original_name,
                            "content_type": d.content_type, "size_bytes": d.size_bytes,
                            "available": d.document_id in stored,
-                           "drive_url": d.drive_url, "uploaded_at": _iso(d.uploaded_at)} for d in mine],
+                           "drive_url": d.drive_url, "uploaded_at": _iso(d.uploaded_at),
+                           # An Aadhaar not masked yet (as document_store.needs_mask, 12 Dec 2026).
+                           "needs_mask": "aadhaar" in (d.doc_type or "") and d.masked_at is None,
+                           "masked_at": _iso(d.masked_at)} for d in mine],
             "documents_count": len(have & {d["key"] for d in bot.documents_for(conv)}),
             "documents_total": len(bot.documents_for(conv)),
             "required_documents_done": all(d["key"] in have for d in bot.required_for(conv)),

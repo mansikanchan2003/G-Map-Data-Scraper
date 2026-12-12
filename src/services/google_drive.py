@@ -92,6 +92,16 @@ def upload(session_, path: str, name: str, content_type: str, parent: str) -> di
     ))
 
 
+def download(file_id: str) -> bytes:
+    """A file's bytes (a shared drive's too)."""
+    if not configured():
+        raise RuntimeError("Google Drive is not set up (GOOGLE_DRIVE_FOLDER_ID, GOOGLE_CREDENTIALS_BASE64).")
+    resp = session().get(f"{FILES_URL}/{file_id}", params={"alt": "media", "supportsAllDrives": "true"}, timeout=120)
+    if resp.status_code >= 400:
+        check(resp)
+    return resp.content
+
+
 def trash(file_id: str) -> None:
     """Move a file or folder to Drive's trash: recoverable there for 30 days, not deleted."""
     if not configured():

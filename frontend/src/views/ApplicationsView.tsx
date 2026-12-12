@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { noteExport } from '../api/agents';
 import { SubPageButton } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
   fetchApplications, addApplicationComment, deleteApplicationComment, removeApplication, applyCommentSuggestion,
-  restoreApplication, documentUrl, fetchLeadBrief, type Application, type ApplicationStats, type LeadBrief,
+  restoreApplication, documentUrl, maskDocument, fetchLeadBrief, type MaskBox, type Application, type ApplicationStats, type LeadBrief,
 } from '../api/applications';
 import { formatDateTime } from '../utils/datetime';
 import { recorderNumbersExcelUrl } from '../api/inbox';
@@ -159,7 +159,7 @@ const Progress: React.FC<{ a: Application }> = ({ a }) => {
 };
 
 /** With `demo` (the demo account) the page shows the WhatsApp outreach card (components/EstimatedLeadsCard) in place of the Leads section. */
-export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean }> = ({ readOnly, can, simple, demo = false }) => {
+export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean; canMask?: boolean }> = ({ readOnly, can, simple, demo = false, canMask = false }) => {
   const [items, setItems] = useState<Application[]>([]);
   const [stats, setStats] = useState<ApplicationStats | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -642,7 +642,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
       {briefFor && <LeadBriefModal phone={briefFor} onClose={() => setBriefFor(null)} />}
       {docsFor && (() => {
         const a = items.find(x => x.phone === docsFor);
-        return a ? <DocumentsModal app={a} onClose={closeDocs} /> : null;
+        return a ? <DocumentsModal app={a} onClose={closeDocs} canMask={canMask && !readOnly} onChanged={load} /> : null;
       })()}
     </div>
   );
@@ -714,8 +714,12 @@ const LeadsBlock: React.FC<{ leads: Application[]; onOpen: (phone: string) => vo
 // Files come from DISHA's own database through the signed-in document link.
 const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ app, onClose }) => {
+const DocumentsModal: React.FC<{ app: Application; onClose: () => void; canMask?: boolean; onChanged?: () => void }> = ({ app, onClose, canMask = false, onChanged }) => {
   const docs = app.documents;
+  // Masking an Aadhaar by hand (12 Dec 2026): the picture is shown with boxes drawn over it, then saved.
+  const [masking, setMasking] = useState(false);
+  // Bumped after a save, so the picture is fetched again (masked).
+  const [version, setVersion] = useState(0);
   const [pick, setPick] = useState(() => docs.find(d => d.available)?.document_id ?? docs[0]?.document_id);
   const cur = docs.find(d => d.document_id === pick);
   useEffect(() => {
@@ -772,6 +776,14 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ a
                     <span className={`block text-[11px] truncate ${d.available ? 'text-slate-500' : 'text-rose-300/80'}`}>
                       {d.available ? `${fileSize(d.size_bytes)} · ${formatDateTime(d.uploaded_at)}` : 'Removed with Google Drive'}
                     </span>
+                    {d.available && d.needs_mask && (
+                      <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 rounded bg-amber-950 border border-amber-800/70 text-amber-300 text-[10px] font-semibold">
+                        <Icon name="visibility" className="text-[12px]" />Number not masked</span>
+                    )}
+                    {d.masked_at && (
+                      <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 rounded bg-emerald-950 border border-emerald-800/70 text-emerald-300 text-[10px] font-semibold">
+                        <Icon name="visibility_off" className="text-[12px]" />Masked</span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -784,6 +796,11 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ a
                   <div className="text-sm font-semibold text-slate-100 truncate">{cur.label}</div>
                   {cur.name && <div className="text-[11px] text-slate-500 truncate">{cur.name}</div>}
                 </div>
+                {cur.available && cur.needs_mask && canMask && isImage(cur.content_type) && !masking && (
+                  <button onClick={() => setMasking(true)}
+                    className="h-8 px-3 rounded-lg bg-amber-500 text-[12px] text-slate-950 font-semibold hover:opacity-90 flex items-center gap-1">
+                    <Icon name="ink_eraser" className="text-[16px]" />Mask Aadhaar</button>
+                )}
                 {cur.available && (
                   <>
                     <a href={documentUrl(cur.document_id)} target="_blank" rel="noreferrer"
@@ -803,8 +820,15 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ a
                   <div className="text-sm font-semibold text-slate-200 mt-2">This file is no longer anywhere</div>
                   <div className="text-[12.5px] text-slate-400 mt-1">Its only copy was in Google Drive and was removed there. Ask them on WhatsApp to upload it again.</div>
                 </div>
+              ) : isImage(cur.content_type) && masking ? (
+                <MaskEditor key={cur.document_id} src={`${documentUrl(cur.document_id)}?v=${version}`}
+                  onCancel={() => setMasking(false)}
+                  onSave={async boxes => {
+                    await maskDocument(cur.document_id, boxes);
+                    setMasking(false); setVersion(v => v + 1); onChanged?.();
+                  }} />
               ) : isImage(cur.content_type) ? (
-                <img key={cur.document_id} src={documentUrl(cur.document_id)} alt={cur.label}
+                <img key={`${cur.document_id}-${version}`} src={`${documentUrl(cur.document_id)}?v=${version}`} alt={cur.label}
                   className="max-h-full max-w-full object-contain rounded-lg shadow-xl" />
               ) : cur.content_type === 'application/pdf' ? (
                 <iframe key={cur.document_id} src={documentUrl(cur.document_id)} title={cur.label}
@@ -814,6 +838,68 @@ const DocumentsModal: React.FC<{ app: Application; onClose: () => void }> = ({ a
               )}
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Drag boxes over the Aadhaar number (the first eight digits), then save: the server blacks them
+ * out and keeps only the masked picture (12 Dec 2026). Boxes are kept as fractions of the picture.
+ */
+const MaskEditor: React.FC<{ src: string; onCancel: () => void; onSave: (boxes: MaskBox[]) => Promise<void> }> = ({ src, onCancel, onSave }) => {
+  const img = useRef<HTMLImageElement>(null);
+  const [boxes, setBoxes] = useState<MaskBox[]>([]);
+  const [drag, setDrag] = useState<{ x0: number; y0: number; box: MaskBox } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const at = (e: React.PointerEvent) => {
+    const r = img.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  const down = (e: React.PointerEvent) => {
+    e.preventDefault();
+    (e.target as Element).setPointerCapture(e.pointerId);
+    const p = at(e);
+    setDrag({ x0: p.x, y0: p.y, box: { x: p.x, y: p.y, w: 0, h: 0 } });
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const p = at(e);
+    setDrag({ ...drag, box: { x: Math.min(drag.x0, p.x), y: Math.min(drag.y0, p.y), w: Math.abs(p.x - drag.x0), h: Math.abs(p.y - drag.y0) } });
+  };
+  const up = () => {
+    if (drag && drag.box.w > 0.01 && drag.box.h > 0.01) setBoxes(b => [...b, drag.box].slice(0, 10));
+    setDrag(null);
+  };
+  const save = async () => {
+    setSaving(true); setError(null);
+    try { await onSave(boxes.map(b => ({ ...b, x: Math.min(b.x, 0.999), y: Math.min(b.y, 0.999) }))); }
+    catch (e) { setError((e as Error).message); }
+    finally { setSaving(false); }
+  };
+  const shown = drag ? [...boxes, drag.box] : boxes;
+  return (
+    <div className="w-full h-full flex flex-col gap-2 min-h-0">
+      <div className="flex flex-wrap items-center gap-2 text-[12px] text-amber-200 bg-amber-950/60 border border-amber-800/60 rounded-lg px-3 py-2">
+        <Icon name="ink_eraser" className="text-[18px] text-amber-300" />
+        <span className="flex-1 min-w-[200px]">Drag a box over the <b>first eight digits</b> of the Aadhaar number (on the front and back if both show it). Saving keeps only the masked picture.</span>
+        <button onClick={() => setBoxes(b => b.slice(0, -1))} disabled={!boxes.length || saving}
+          className="h-7 px-2.5 rounded-lg border border-amber-800 text-amber-200 disabled:opacity-40">Undo box</button>
+        <button onClick={onCancel} disabled={saving} className="h-7 px-2.5 rounded-lg text-slate-300 hover:text-white">Cancel</button>
+        <button onClick={save} disabled={!boxes.length || saving}
+          className="h-7 px-3 rounded-lg bg-amber-500 text-slate-950 font-semibold disabled:opacity-40">{saving ? 'Saving…' : 'Save masked'}</button>
+        {error && <span className="w-full text-rose-300">{error}</span>}
+      </div>
+      <div className="flex-1 min-h-0 flex items-center justify-center">
+        <div className="relative inline-block max-h-full select-none touch-none cursor-crosshair"
+          onPointerDown={down} onPointerMove={move} onPointerUp={up}>
+          <img ref={img} src={src} alt="Aadhaar" draggable={false} className="max-h-[70vh] max-w-full object-contain rounded-lg shadow-xl" />
+          {shown.map((b, i) => (
+            <div key={i} className="absolute bg-black/90 ring-2 ring-amber-400 pointer-events-none"
+              style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />
+          ))}
         </div>
       </div>
     </div>

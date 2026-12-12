@@ -119,6 +119,9 @@ class DocumentInfo(BaseModel):
     uploaded_at: datetime
     drive_url: Optional[str] = None
     drive_error: Optional[str] = None
+    # An Aadhaar whose number is not blacked out yet (document_store.needs_mask), and when it was.
+    needs_mask: bool = False
+    masked_at: Optional[datetime] = None
 
 
 class ConversationDetail(ConversationSummary):
@@ -399,6 +402,7 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
             original_name=f.original_name, content_type=f.content_type,
             size_bytes=f.size_bytes, uploaded_at=inbox.aware(f.uploaded_at),
             drive_url=f.drive_url, drive_error=f.drive_error,
+            needs_mask=document_store.needs_mask(f), masked_at=inbox.aware(f.masked_at) if f.masked_at else None,
         ) for f in files],
     )
 
@@ -615,6 +619,31 @@ def block_number(digits: str, payload: OptOutRequest = None, db: Session = Depen
     handover._log(db, conv, "blocked", user.email, None, (payload.reason if payload else None))
     db.commit()
     return opt_out.as_dict(e)
+
+
+class MaskRequest(BaseModel):
+    # Boxes over the number, as fractions of the picture: [{"x", "y", "w", "h"}], 0 to 1.
+    boxes: List[dict] = Field(..., min_length=1, max_length=10)
+
+
+@router.post("/documents/{document_id}/mask")
+def mask_document(document_id: str, payload: MaskRequest, db: Session = Depends(get_db),
+                  user: User = Depends(current_user)):
+    """
+    Black out an Aadhaar's number on its picture (12 Dec 2026): admin and managers. Only the
+    masked picture is kept; the unmasked one is gone for good.
+    """
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="Only the admin or a manager can mask a document.")
+    doc = db.query(OnboardingDocument).filter(OnboardingDocument.document_id == document_id).first()
+    if doc is None or not _may_see(db, doc.phone):
+        raise HTTPException(status_code=404, detail="Document not found")
+    try:
+        document_store.mask(db, doc, payload.boxes, user.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    db.commit()
+    return {"document_id": doc.document_id, "masked_at": doc.masked_at, "size_bytes": doc.size_bytes}
 
 
 class EraseRequest(BaseModel):

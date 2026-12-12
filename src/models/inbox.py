@@ -142,6 +142,11 @@ class OnboardingDocument(Base):
     drive_url = Column(String(500), nullable=True)
     drive_error = Column(String(500), nullable=True)
 
+    # When the Aadhaar number on it was blacked out by hand, and by whom (12 Dec 2026,
+    # services/document_store.mask): an Aadhaar is kept with its first eight digits hidden.
+    masked_at = Column(DateTime(timezone=True), nullable=True)
+    masked_by = Column(String(200), nullable=True)
+
     uploaded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

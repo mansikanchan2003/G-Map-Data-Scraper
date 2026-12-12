@@ -582,6 +582,70 @@ def test_files_saved_before_the_key_are_encrypted_once_it_is_set(db, client, mon
     assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").content == PDF
 
 
+def _png(color=(255, 255, 255), size=(100, 50)) -> bytes:
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _aadhaar_photo(db, client):
+    _submitted(db, client)
+    doc = document_store.save(db, PHONE, "aadhaar", _png(), "aadhaar.png", "image/png")
+    db.commit()
+    return doc
+
+
+def test_an_aadhaar_photo_is_masked_by_hand_and_only_the_masked_one_kept(db, client, monkeypatch):
+    import io
+    from PIL import Image
+    monkeypatch.setenv("DOCUMENTS_ENCRYPTION_KEY", KEY)
+    doc = _aadhaar_photo(db, client)
+    detail = client.get(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}").json()
+    assert [d["needs_mask"] for d in detail["document_files"] if d["doc_type"] == "aadhaar"] == [True]
+    _as("op@eko.co.in", "operator")
+    box = {"boxes": [{"x": 0.1, "y": 0.2, "w": 0.5, "h": 0.4}]}
+    assert client.post(f"/api/v1/inbox/documents/{doc.document_id}/mask", json=box).status_code == 403
+    _as("kavya@eko.co.in", "manager")
+    r = client.post(f"/api/v1/inbox/documents/{doc.document_id}/mask", json=box)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    pic = Image.open(io.BytesIO(client.get(f"/api/v1/inbox/documents/{doc.document_id}").content))
+    assert pic.getpixel((30, 20)) == (0, 0, 0) and pic.getpixel((90, 45)) == (255, 255, 255)
+    assert db.get(DocumentFile, doc.document_id).data.startswith(document_store.SEALED)  # still sealed
+    d = db.get(OnboardingDocument, doc.document_id)
+    assert d.masked_by == "kavya@eko.co.in" and not document_store.needs_mask(d)
+
+
+def test_a_pdf_or_a_box_outside_the_picture_is_refused(db, client):
+    doc = _aadhaar_photo(db, client)
+    _as("mansi@eko.co.in", "admin")
+    bad = {"boxes": [{"x": 1.5, "y": 0, "w": 0.2, "h": 0.2}]}
+    assert client.post(f"/api/v1/inbox/documents/{doc.document_id}/mask", json=bad).status_code == 400
+    pdf = document_store.save(db, PHONE, "pan", PDF, "pan.pdf", "application/pdf")
+    db.commit()
+    r = client.post(f"/api/v1/inbox/documents/{pdf.document_id}/mask",
+                    json={"boxes": [{"x": 0, "y": 0, "w": 0.2, "h": 0.2}]})
+    assert r.status_code == 400 and "PDF" in r.json()["detail"]
+
+
+def test_documents_still_in_drive_are_brought_into_the_table(db, client, monkeypatch):
+    from src.services import drive_uploads, google_drive
+    doc = _aadhaar_photo(db, client)
+    db.query(DocumentFile).filter_by(document_id=doc.document_id).delete()
+    doc.stored_path, doc.drive_file_id = "/gone/aadhaar.png", "drive123"
+    db.commit()
+    assert [d.document_id for d in drive_uploads.waiting(db)] == [doc.document_id]
+    trashed = []
+    monkeypatch.setattr(google_drive, "download", lambda fid: _png((10, 20, 30)) if fid == "drive123" else None)
+    monkeypatch.setattr(google_drive, "trash", lambda fid: trashed.append(fid))
+    out = drive_uploads.bring_back(db, trash_after=True)
+    assert out == {"moved": 1, "failed": [], "aadhaar_to_mask": 1} and trashed == ["drive123"]
+    assert client.get(f"/api/v1/inbox/documents/{doc.document_id}").status_code == 200
+    assert drive_uploads.waiting(db) == [] and drive_uploads.bring_back(db)["moved"] == 0
+
+
 def test_backfill_skips_a_tap_the_webhook_already_recorded(db):
     # The live webhook stores the tap under a new id, and the old leads
     # table keeps its own row for the same tap: copying it again would

@@ -366,3 +366,35 @@ body, aside, header, .bg-slate-900, .bg-slate-950, .bg-slate-800 {
   --color-violet-950: #2e1065;
   border-left-color: #06222c;
 }
+
+/* ===========================================================================
+   Cards look 3D (12 Dec 2026, Mansi): looks only, nothing moves or changes.
+   Every card on a page (a bordered, rounded box) gets a lit top edge, a shaded
+   bottom edge and a soft layered shadow under it, so it sits up off the page.
+   Left out: dashed placeholders, and boxes that already carry their own
+   shadow (dialogs, pictures). Buttons and inputs are not cards.
+   =========================================================================== */
+main :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    inset 0 -2px 0 rgb(0 0 0 / 0.28),
+    0 2px 3px -1px rgb(0 0 0 / 0.45),
+    0 10px 20px -8px rgb(0 0 0 / 0.55),
+    0 22px 36px -18px rgb(0 0 0 / 0.45);
+}
+:root[data-theme="light"] main :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -2px 0 rgb(12 37 49 / 0.06),
+    0 1px 2px rgb(12 37 49 / 0.08),
+    0 8px 16px -8px rgb(12 37 49 / 0.18),
+    0 20px 32px -20px rgb(12 37 49 / 0.22);
+}
+/* The dark side panel in the light theme keeps the dark-theme depth. */
+:root[data-theme="light"] main .panel-dark :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    inset 0 -2px 0 rgb(0 0 0 / 0.28),
+    0 2px 3px -1px rgb(0 0 0 / 0.45),
+    0 10px 20px -8px rgb(0 0 0 / 0.55);
+}

@@ -160,6 +160,69 @@ def delete(db: Session, doc: OnboardingDocument) -> None:
     db.delete(doc)
 
 
+def put(db: Session, doc: OnboardingDocument, data: bytes) -> None:
+    """Keep these bytes as the document's file, in the table (sealed when the key is set). The caller commits."""
+    row = db.get(DocumentFile, doc.document_id)
+    new = _row(doc.document_id, data)
+    if row is None:
+        db.add(new)
+    else:
+        row.data, row.sha256, row.size_bytes = new.data, new.sha256, new.size_bytes
+    doc.stored_path = IN_DB + doc.document_id
+    doc.size_bytes = len(data)
+
+
+# --- Masking an Aadhaar by hand (12 Dec 2026) --------------------------------------------
+
+AADHAAR = "aadhaar"
+# Pictures only: Pillow draws on them. A PDF is downloaded, masked and uploaded again.
+MASKABLE = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
+
+
+def needs_mask(doc: OnboardingDocument) -> bool:
+    """An Aadhaar whose number nobody has blacked out yet."""
+    return AADHAAR in (doc.doc_type or "") and doc.masked_at is None
+
+
+def mask(db: Session, doc: OnboardingDocument, boxes: list, by: str) -> OnboardingDocument:
+    """
+    Black out the boxes (x, y, w, h as fractions of the picture, 0 to 1) on the document's
+    picture and keep only the masked one: the unmasked picture is not kept anywhere.
+    Raises ValueError for a file that is not a picture, or boxes that make no sense.
+    """
+    import io
+    from datetime import datetime, timezone
+    from PIL import Image, ImageDraw, ImageOps
+
+    fmt = MASKABLE.get(doc.content_type)
+    if fmt is None:
+        raise ValueError("Only a photo (JPG, PNG or WebP) can be masked here. For a PDF: download it, "
+                         "black out the number, and upload it again.")
+    if not boxes or len(boxes) > 10:
+        raise ValueError("Draw one box (up to ten) over the number.")
+    data = read(db, doc)
+    if data is None:
+        raise ValueError("The file is not in DISHA, so there is nothing to mask.")
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+    img = img.convert("RGB") if fmt == "JPEG" else img
+    w, h = img.size
+    draw = ImageDraw.Draw(img)
+    for b in boxes:
+        try:
+            x, y, bw, bh = (float(b[k]) for k in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("A box needs x, y, w and h.")
+        if not (0 <= x < 1 and 0 <= y < 1 and 0 < bw <= 1 and 0 < bh <= 1):
+            raise ValueError("A box is outside the picture.")
+        draw.rectangle([x * w, y * h, min(w, (x + bw) * w), min(h, (y + bh) * h)], fill="black")
+    out = io.BytesIO()
+    img.save(out, format=fmt, **({"quality": 92} if fmt in ("JPEG", "WEBP") else {}))
+    put(db, doc, out.getvalue())
+    doc.masked_at, doc.masked_by = datetime.now(timezone.utc), by
+    logger.info(f"document_store event=MASKED doc={doc.document_id} boxes={len(boxes)}")
+    return doc
+
+
 def import_local_files(db: Session) -> int:
     """Move every older file still on disk into the table. Safe to run again; returns how many moved."""
     moved = 0

@@ -14,7 +14,13 @@ export interface ApplicationDocument {
   available: boolean;
   drive_url: string | null;
   uploaded_at: string | null;
+  /** An Aadhaar whose number is not blacked out yet (12 Dec 2026), and when it was. */
+  needs_mask?: boolean;
+  masked_at?: string | null;
 }
+
+/** A box over the number, as fractions of the picture (0 to 1). */
+export interface MaskBox { x: number; y: number; w: number; h: number }
 
 /** The disposition a comment points to (3 Dec 2026): shown for a person to apply, never set by itself. */
 export interface CommentSuggestion { key: string; label: string; at: string | null; phrase: string | null }
@@ -150,6 +156,20 @@ export const restoreApplication = (phone: string) =>
 
 /** Opens an uploaded document, kept on DISHA's own server. */
 export const documentUrl = (documentId: string) => `${getApiBaseUrl()}/api/v1/inbox/documents/${documentId}`;
+
+/** Black out the boxes on the document's picture; only the masked one is kept (admin and managers). */
+export const maskDocument = async (documentId: string, boxes: MaskBox[]) => {
+  const res = await fetch(`${documentUrl(documentId)}/mask`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boxes }),
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<{ document_id: string; masked_at: string; size_bytes: number }>;
+};
 
 /** Someone who reached Qualified or Strongly qualified, kept for good. */
 export interface QualifiedLead {
