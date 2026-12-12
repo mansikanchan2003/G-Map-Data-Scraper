@@ -542,7 +542,7 @@ export const fetchRecentlyResolved = () => call<Ticket[]>('/tickets/recently-res
 // --- The do-not-message list ---------------------------------------------------
 
 export interface OptOut {
-  source: 'said_stop' | 'disposition' | 'meta' | 'team';
+  source: 'blocked' | 'said_stop' | 'disposition' | 'meta' | 'team';
   label: string;
   reason: string | null;
   by: string;
@@ -551,6 +551,9 @@ export interface OptOut {
 
 export const putOnOptOut = (phone: string, reason?: string) =>
   call<OptOut>(`/conversations/${digits(phone)}/opt-out`, { method: 'POST', body: JSON.stringify({ reason }) });
+/** Block the number: nothing goes to it from us until it is unblocked (takeOffOptOut). */
+export const blockNumber = (phone: string, reason?: string) =>
+  call<OptOut>(`/conversations/${digits(phone)}/block`, { method: 'POST', body: JSON.stringify({ reason }) });
 export const takeOffOptOut = (phone: string) =>
   call<{ opted_out: null }>(`/conversations/${digits(phone)}/opt-out`, { method: 'DELETE' });
 

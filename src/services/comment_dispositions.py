@@ -3,8 +3,8 @@ The disposition a team member's comment on an application points to (3 Dec 2026)
 
 "Call kiya, phone nahi uthaya" is "Ringing but not picked"; "switch off tha" is "Switched off";
 "bola paisa nahi hai" is "Financial constraint currently". The comment is read when it is saved
-and the disposition is SUGGESTED, never set: a person applies it with one click, or ignores it,
-because a comment is often a note, not a decision.
+and, since 12 Dec 2026 (Mansi), the disposition it points to is SET at once, as the person who
+wrote the comment (routers/applications.add_comment); before, it was only suggested for a click.
 
 Fixed rules, no language model (no cost, the same words always give the same answer): first the
 team's own words about a call, then the rules the bot reads a lead's reply with

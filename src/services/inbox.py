@@ -267,8 +267,11 @@ def send(
     A refusal by Meta is recorded with its reason rather than dropped: a
     message that silently failed is worse than one visibly marked failed.
 
-    The caller decides whether the 24-hour window allows it.
+    The caller decides whether the 24-hour window allows it. A blocked number
+    (services/opt_out) is never sent to: the message is recorded as failed.
     """
+    if _blocked(db, phone):
+        return _refused(db, phone, body, sent_by)
     meta = MetaWhatsAppService()
     if buttons:
         kind, payload = "buttons", buttons
@@ -302,6 +305,28 @@ def send(
     return msg
 
 
+def _blocked(db: Session, phone: str) -> bool:
+    """Blocked by the team (services/opt_out.BLOCKED). Read by table, not by import: the
+    do-not-message list belongs to the campaigns module, and the Inbox does not reach into it."""
+    from sqlalchemy import text
+    return db.execute(text("SELECT 1 FROM opt_outs WHERE phone = :p AND source = 'blocked'"),
+                      {"p": phone}).first() is not None
+
+
+BLOCKED_REASON = "Blocked: this number is blocked, so nothing is sent to it. Unblock it in the chat first."
+
+
+def _refused(db: Session, phone: str, body: str, sent_by: str) -> WhatsAppMessage:
+    """A message to a blocked number: never sent, recorded as failed with the reason."""
+    conversation(db, phone)
+    msg = WhatsAppMessage(message_id=uuid.uuid4().hex, phone=phone, direction="OUT", kind="text", body=body,
+                          status="FAILED", error_reason=BLOCKED_REASON, sent_by=sent_by, created_at=now())
+    db.add(msg)
+    db.flush()
+    logger.info(f"inbox event=BLOCKED_NOT_SENT phone=...{phone[-4:]} by={sent_by}")
+    return msg
+
+
 def send_template(db: Session, phone: str, meta_name: str, language: str, body: str, *,
                   sent_by: str) -> WhatsAppMessage:
     """
@@ -309,6 +334,8 @@ def send_template(db: Session, phone: str, meta_name: str, language: str, body: 
     it in the thread with the words it carries. Recorded as sent or failed,
     like send().
     """
+    if _blocked(db, phone):
+        return _refused(db, phone, body, sent_by)
     ok, provider_id, _s, error, _c = MetaWhatsAppService().send_template_message(phone, meta_name, language)
     conv = conversation(db, phone)
     msg = WhatsAppMessage(

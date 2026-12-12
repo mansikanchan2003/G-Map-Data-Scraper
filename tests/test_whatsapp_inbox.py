@@ -3749,6 +3749,39 @@ def test_a_campaign_skips_numbers_on_the_list(db):
     assert rows[other].status == "PENDING"
 
 
+def test_a_blocked_number_gets_nothing_from_us_until_unblocked(db, client):
+    tap_campaign(db)
+    digits = PHONE.lstrip("+")
+    r = client.post(f"/api/v1/inbox/conversations/{digits}/block", json={"reason": "Abusive"})
+    assert r.status_code == 200 and r.json()["source"] == "blocked"
+    StubMeta.sent = []
+    # They write: it shows, but the bot is silent, and START or a button tap does not lift it.
+    say(db, "hello?")
+    say(db, "START")
+    tap_campaign(db)
+    assert StubMeta.sent == [] and opt_out.is_blocked(db, PHONE)
+    assert db.query(WhatsAppMessage).filter_by(phone=PHONE, direction="IN", body="hello?").count() == 1
+    # The team cannot reply either; any send is recorded as failed, never sent.
+    r = client.post(f"/api/v1/inbox/conversations/{digits}/messages", json={"message": "Hi"})
+    assert r.status_code == 409 and "blocked" in r.json()["detail"].lower()
+    assert inbox.send(db, PHONE, "x", sent_by="bot").status == "FAILED" and StubMeta.sent == []
+    assert PHONE in opt_out.phones(db)  # so campaigns skip it
+    # Unblocked by the team: messages go again.
+    assert client.delete(f"/api/v1/inbox/conversations/{digits}/opt-out").status_code == 200
+    assert client.post(f"/api/v1/inbox/conversations/{digits}/messages", json={"message": "Hi"}).status_code == 200
+    assert "blocked" in [a.kind for a in db.query(ChatActivity).filter_by(phone=PHONE)]
+
+
+def test_any_chat_can_be_blocked_and_a_listed_number_becomes_blocked(db, client):
+    # Not from a campaign: they wrote first.
+    say(db, "Who is this?")
+    digits = PHONE.lstrip("+")
+    opt_out.record(db, PHONE, opt_out.SAID_STOP, "bot")
+    db.commit()
+    assert client.post(f"/api/v1/inbox/conversations/{digits}/block", json={}).status_code == 200
+    assert db.get(OptOut, PHONE).source == opt_out.BLOCKED
+
+
 def test_whatsapp_saying_they_stopped_marketing_puts_them_on_the_list(db):
     from src.routers.whatsapp import _apply_status_event
     rec = db.query(WhatsAppCampaignRecipient).filter_by(phone=PHONE).first()

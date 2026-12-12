@@ -462,6 +462,8 @@ def send_message(
         raise HTTPException(status_code=400, detail="Message is longer than 4096 characters")
 
     conv = _get_conversation(db, digits)
+    if opt_out.is_blocked(db, conv.phone):
+        raise HTTPException(status_code=409, detail=inbox.BLOCKED_REASON)
     if not inbox.window_open(conv):
         expires = inbox.window_expires_at(conv)
         raise HTTPException(
@@ -595,10 +597,24 @@ def put_on_opt_out(digits: str, payload: OptOutRequest = None, db: Session = Dep
 def take_off_opt_out(digits: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """They asked to hear from us again: campaigns may reach them."""
     conv = _get_conversation(db, digits)
-    if opt_out.remove(db, conv.phone, user.email, "Taken off by the team"):
+    if opt_out.remove(db, conv.phone, user.email, "Taken off by the team", unblock=True):
         handover._log(db, conv, "opt_in", user.email, None, None)
     db.commit()
     return {"opted_out": None}
+
+
+@router.post("/conversations/{digits}/block")
+def block_number(digits: str, payload: OptOutRequest = None, db: Session = Depends(get_db),
+                 user: User = Depends(current_user)):
+    """
+    Block the number (any chat, from a campaign or not): nothing goes to it from us, from
+    anyone, until the team unblocks it (DELETE .../opt-out). What they write still shows.
+    """
+    conv = _get_conversation(db, digits)
+    e = opt_out.block(db, conv.phone, user.email, (payload.reason if payload else None))
+    handover._log(db, conv, "blocked", user.email, None, (payload.reason if payload else None))
+    db.commit()
+    return opt_out.as_dict(e)
 
 
 class EraseRequest(BaseModel):

@@ -717,17 +717,15 @@ def test_the_team_s_words_and_the_lead_s_words_point_to_a_disposition():
     assert suggest("phone nahi uthaya", current="rnr_not_picked") is None
 
 
-def test_a_comment_suggests_a_disposition_that_one_click_applies(client):
+def test_a_comment_sets_the_disposition_its_words_point_to(client):
     r = client.post("/api/v1/applications/919000000002/comments", json={"body": "Called twice, switched off"})
-    s = r.json()["suggestion"]
+    s = r.json()["applied"]
     assert s["key"] == "unr_switched_off" and s["label"] == "Switched off"
-    _, apps = _by_phone(client)
-    assert apps["+919000000002"]["comments"][-1]["suggestion"]["key"] == "unr_switched_off"
-    # Nothing changes until a person applies it.
-    assert apps["+919000000002"]["disposition"] != "unr_switched_off"
-    a = client.post("/api/v1/applications/919000000002/comments/apply",
-                    json={"comment_id": r.json()["comment_id"], "disposition": s["key"]})
-    assert a.status_code == 200, a.text
     _, apps = _by_phone(client)
     app = apps["+919000000002"]
     assert app["disposition"] == "unr_switched_off" and app["comments"][-1]["suggestion"] is None
+    # A note that points to nothing leaves the disposition as it is.
+    r = client.post("/api/v1/applications/919000000002/comments", json={"body": "Good guy, shop near the bus stand"})
+    assert r.json()["applied"] is None
+    _, apps = _by_phone(client)
+    assert apps["+919000000002"]["disposition"] == "unr_switched_off"

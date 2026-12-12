@@ -1396,6 +1396,10 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage) -> Non
     """Answer one inbound message. Every message gets a fitting reply, paced."""
     if msg.direction != "IN":
         return
+    # Blocked by the team (services/opt_out): the bot says nothing, raises nothing.
+    from src.services import opt_out as _opt_out
+    if _opt_out.is_blocked(db, conv.phone):
+        return
     # The number is shared with other teams, who talk to people of their
     # own. The bot speaks only to people an AutoGMap campaign reached, and
     # only their questions are marked for attention; every other

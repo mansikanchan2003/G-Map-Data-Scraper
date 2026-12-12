@@ -268,6 +268,9 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
         elif a.kind == "opt_out":
             add("event", "opt_out", a.at, None, f"{_who(a.by)} put the number on the do-not-message list", a.at,
                 by=a.by, tone="negative", detail=a.note)
+        elif a.kind == "blocked":
+            add("event", "opt_out", a.at, None, f"{_who(a.by)} blocked the number", a.at,
+                by=a.by, tone="negative", detail=a.note)
         elif a.kind == "opt_in":
             add("event", "opt_in", a.at, None, f"{_who(a.by)} took the number off the do-not-message list", a.at, by=a.by)
 

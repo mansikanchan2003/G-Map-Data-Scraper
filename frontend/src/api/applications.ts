@@ -25,6 +25,8 @@ export interface ApplicationComment {
   author: string;
   created_at: string | null;
   suggestion?: CommentSuggestion | null;
+  /** Set when saving: the disposition the comment's words pointed to, now recorded. */
+  applied?: CommentSuggestion | null;
 }
 
 export interface Application {

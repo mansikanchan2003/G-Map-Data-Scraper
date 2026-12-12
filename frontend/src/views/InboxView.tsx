@@ -4,7 +4,7 @@ import { CallRecordingsCard } from '../components/CallRecordings';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATTENTION_CHANGED, fetchBotSettings, fetchFaqAnswers, teachTheBot, type FaqAnswer, fetchChatSummary, fetchTickets, fetchConversation, fetchConversations, markConversationRead, setAttention, sendInboxMedia,
-  saveBotSettings, sendInboxMessage, sendClaudeDraft, discardClaudeDraft, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, erasePerson,
+  saveBotSettings, sendInboxMessage, sendClaudeDraft, discardClaudeDraft, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, blockNumber, erasePerson,
   type BotSettings, type ChatSummary, type ConversationDetail, type Ticket, type ConversationSummary, type ThreadMessage,
 } from '../api/inbox';
 import { DispositionChip, DispositionDialog, HandoverBar, useDispositionOptions } from '../components/Handover';
@@ -1395,11 +1395,13 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
 
 const OPT_OUT_ICON: Record<string, string> = {
   said_stop: 'do_not_disturb_on', disposition: 'thumb_down', meta: 'notifications_off', team: 'front_hand',
+  blocked: 'block',
 };
 
 function OptOutBar({ conv, readOnly, isAdmin = false, onChanged }: { conv: ConversationDetail; readOnly: boolean; isAdmin?: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
+  // Which one is being asked for: the do-not-message list, or a block (12 Dec 2026: any chat, nothing goes to it).
+  const [asking, setAsking] = useState<false | 'optout' | 'block'>(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const out = conv.opted_out;
@@ -1431,6 +1433,33 @@ function OptOutBar({ conv, readOnly, isAdmin = false, onChanged }: { conv: Conve
     }
   };
 
+  const blocked = out?.source === 'blocked';
+  const blockButton = (
+    <button disabled={busy} onClick={() => setAsking('block')}
+      title="Nothing goes to this number from us: no bot reply, no reply from the team, no campaign or follow-up"
+      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded border border-rose-800 text-rose-300 hover:bg-rose-950 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+      <span className="material-symbols-outlined text-[15px]">block</span>Block
+    </button>
+  );
+  const askBar = (
+    <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-800 bg-slate-950 text-xs text-slate-400">
+      <span className="material-symbols-outlined text-[16px] text-rose-400">block</span>
+      <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={300}
+        placeholder={asking === 'block' ? 'Why block? e.g. Abusive, spam, not a lead' : 'Why? e.g. Asked on the call not to be messaged'}
+        className="flex-1 min-w-[180px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 placeholder:text-slate-500" />
+      <button disabled={busy} onClick={() => run(() => asking === 'block'
+          ? blockNumber(conv.phone, reason.trim() || undefined)
+          : putOnOptOut(conv.phone, reason.trim() || undefined))}
+        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded border border-rose-800 bg-rose-950 text-rose-200 hover:bg-rose-900 cursor-pointer disabled:opacity-50">
+        {asking === 'block' ? 'Block this number' : 'Put on the list'}
+      </button>
+      <button disabled={busy} onClick={() => { setAsking(false); setReason(''); }}
+        className="text-[11px] px-2 py-1 rounded text-slate-400 hover:text-slate-200 cursor-pointer">Cancel</button>
+      {error && <span className="w-full text-rose-400">{error}</span>}
+    </div>
+  );
+  if (asking && !readOnly) return askBar;
+
   if (out) {
     return (
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-rose-900/70 bg-gradient-to-r from-rose-950/70 to-slate-950 text-xs text-rose-200">
@@ -1438,10 +1467,12 @@ function OptOutBar({ conv, readOnly, isAdmin = false, onChanged }: { conv: Conve
           <span className="material-symbols-outlined text-[16px] text-rose-300">{OPT_OUT_ICON[out.source] || 'block'}</span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="font-semibold">Do not message</span>
+          <span className="font-semibold">{blocked ? 'Blocked' : 'Do not message'}</span>
           <span className="text-rose-300/80"> · {out.label}{out.reason && out.reason !== out.label ? `: ${out.reason}` : ''}</span>
           <span className="block text-[11px] text-rose-300/60">
-            No campaign, reminder or follow-up reaches this number. {out.by === 'bot' ? 'Recorded by the bot' : `By ${out.by}`}
+            {blocked
+              ? 'Nothing goes to this number from us: no bot reply, no reply from the team, no campaign or follow-up. What they write still shows here. '
+              : 'No campaign, reminder or follow-up reaches this number. '}{out.by === 'bot' ? 'Recorded by the bot' : `By ${out.by}`}
             {out.at ? ` · ${new Date(out.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
           </span>
         </span>
@@ -1451,14 +1482,17 @@ function OptOutBar({ conv, readOnly, isAdmin = false, onChanged }: { conv: Conve
           </span>
         )}
         {isAdmin && !readOnly && !erased && eraseButton}
+        {!readOnly && !blocked && blockButton}
         {!readOnly && (
           <button disabled={busy} onClick={() => {
-            if (window.confirm('Take this number off the do-not-message list? Only do this if they asked to hear from us again.')) {
+            if (window.confirm(blocked
+              ? 'Unblock this number? The bot and the team can message it again.'
+              : 'Take this number off the do-not-message list? Only do this if they asked to hear from us again.')) {
               run(() => takeOffOptOut(conv.phone));
             }
           }}
             className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded border border-rose-800 text-rose-200 hover:bg-rose-900/50 cursor-pointer disabled:opacity-50 whitespace-nowrap">
-            <span className="material-symbols-outlined text-[15px]">undo</span>They want to hear from us
+            <span className="material-symbols-outlined text-[15px]">undo</span>{blocked ? 'Unblock' : 'They want to hear from us'}
           </button>
         )}
         {error && <span className="w-full text-rose-400">{error}</span>}
@@ -1466,33 +1500,21 @@ function OptOutBar({ conv, readOnly, isAdmin = false, onChanged }: { conv: Conve
     );
   }
 
-  if (readOnly || !conv.from_campaign) return null;
+  // Block shows on every chat; Do not message on chats from our campaigns.
+  if (readOnly) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-800 bg-slate-950 text-xs text-slate-400">
-      {!asking ? (
-        <>
-        {isAdmin && <span className="ml-auto">{eraseButton}</span>}
-        <button onClick={() => setAsking(true)}
+      <span className="ml-auto" />
+      {isAdmin && conv.from_campaign && eraseButton}
+      {conv.from_campaign && (
+        <button onClick={() => setAsking('optout')}
           title="They asked not to be contacted: no campaign, reminder or follow-up will reach them"
-          className={`${isAdmin ? '' : 'ml-auto '}inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border border-slate-700 text-slate-300 hover:border-rose-800 hover:text-rose-300 cursor-pointer`}>
-          <span className="material-symbols-outlined text-[15px]">block</span>Do not message
+          className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border border-slate-700 text-slate-300 hover:border-rose-800 hover:text-rose-300 cursor-pointer">
+          <span className="material-symbols-outlined text-[15px]">do_not_disturb_on</span>Do not message
         </button>
-        </>
-      ) : (
-        <>
-          <span className="material-symbols-outlined text-[16px] text-rose-400">block</span>
-          <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={300}
-            placeholder="Why? e.g. Asked on the call not to be messaged"
-            className="flex-1 min-w-[180px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 placeholder:text-slate-500" />
-          <button disabled={busy} onClick={() => run(() => putOnOptOut(conv.phone, reason.trim() || undefined))}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded border border-rose-800 bg-rose-950 text-rose-200 hover:bg-rose-900 cursor-pointer disabled:opacity-50">
-            Put on the list
-          </button>
-          <button disabled={busy} onClick={() => { setAsking(false); setReason(''); }}
-            className="text-[11px] px-2 py-1 rounded text-slate-400 hover:text-slate-200 cursor-pointer">Cancel</button>
-          {error && <span className="w-full text-rose-400">{error}</span>}
-        </>
       )}
+      {blockButton}
+      {error && <span className="w-full text-rose-400">{error}</span>}
     </div>
   );
 }

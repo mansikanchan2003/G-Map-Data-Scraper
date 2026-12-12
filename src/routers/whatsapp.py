@@ -1607,6 +1607,9 @@ def reply_to_lead(
                     "Only an approved template can reach this number now."),
         )
 
+    from src.services import inbox as _inbox, opt_out as _opt_out
+    if _opt_out.is_blocked(db, phone):
+        raise HTTPException(status_code=409, detail=_inbox.BLOCKED_REASON)
     meta = MetaWhatsAppService()
     ok, provider_id, _status, error, _code = meta.send_text_message(phone, body)
 

@@ -848,7 +848,11 @@ const ApplicationDetails: React.FC<{
     if (!draft.trim()) return;
     setSaving(true);
     // The box empties and keeps focus, ready for the next comment.
-    try { await addApplicationComment(app.phone, draft.trim()); setDraft(''); onChanged(); box.current?.focus(); }
+    try {
+      const saved = await addApplicationComment(app.phone, draft.trim());
+      setSetFromNote(saved.applied ? { label: saved.applied.label, phrase: saved.applied.phrase } : null);
+      setDraft(''); onChanged(); box.current?.focus();
+    }
     catch (e: any) { alert(e.message); }
     finally { setSaving(false); }
   };
@@ -858,6 +862,8 @@ const ApplicationDetails: React.FC<{
     try { return JSON.parse(localStorage.getItem(IGNORED) || '[]'); } catch { return []; }
   });
   const [applying, setApplying] = useState<string | null>(null);
+  // The disposition the last saved comment set (12 Dec 2026: set at once from the comment's words).
+  const [setFromNote, setSetFromNote] = useState<{ label: string; phrase: string | null } | null>(null);
   const ignore = (id: string) => {
     const next = [...ignored, id].slice(-200);
     setIgnored(next);
@@ -961,6 +967,15 @@ const ApplicationDetails: React.FC<{
           ))}
           {!app.comments.length && <li className="text-sm text-slate-500">No comments yet.</li>}
         </ol>
+        {setFromNote && (
+          <div className="mt-2 rounded-lg border border-emerald-800/70 bg-gradient-to-r from-emerald-950/70 to-slate-900 px-2.5 py-2 flex items-center gap-2 text-[12px] text-slate-300">
+            <Icon name="task_alt" className="text-[17px] text-emerald-300" />
+            <span className="flex-1">Disposition set to <b className="text-emerald-200">{setFromNote.label}</b>
+              {setFromNote.phrase && <span className="text-slate-500"> (from “{setFromNote.phrase}”)</span>}. Change it from the disposition if it is wrong.</span>
+            <button onClick={() => setSetFromNote(null)} className="text-slate-500 hover:text-slate-200" title="Dismiss">
+              <Icon name="close" className="text-[16px]" /></button>
+          </div>
+        )}
         {!readOnly && (
           <div className="mt-2.5 rounded-lg border border-slate-800 bg-slate-900 p-2 focus-within:border-sky-500">
             <textarea ref={box} value={draft} onChange={e => setDraft(e.target.value)} rows={2} maxLength={2000}

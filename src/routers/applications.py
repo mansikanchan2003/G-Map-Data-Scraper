@@ -59,18 +59,24 @@ def add_comment(digits: str, payload: CommentIn, db: Session = Depends(get_db),
         c = applications.add_comment(db, _phone(digits), payload.body, user.full_name or user.email)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    # The disposition the comment points to, for the person to apply with one click (3 Dec 2026).
+    # The disposition the comment's words point to is set at once, as the person who wrote it
+    # (12 Dec 2026, Mansi; before, it was only suggested for a click). Changed like any other if wrong.
     from src.services import comment_dispositions
     conv = applications._conversation(db, _phone(digits))
+    found = comment_dispositions.suggest(c.body, conv.disposition)
+    applied = None
+    if found:
+        at = datetime.fromisoformat(found["at"]) if found.get("at") else None
+        applications.apply_suggestion(db, _phone(digits), c.comment_id, found["key"], user.email, at=at)
+        applied = found
     return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
-            "created_at": applications._iso(c.created_at),
-            "suggestion": comment_dispositions.suggest(c.body, conv.disposition)}
+            "created_at": applications._iso(c.created_at), "suggestion": None, "applied": applied}
 
 
 @router.post("/{digits}/comments/apply")
 def apply_comment_suggestion(digits: str, payload: ApplySuggestion, db: Session = Depends(get_db),
                              user: User = Depends(current_user)):
-    """Records the disposition a comment pointed to: a person's click, never the comment alone."""
+    """Records the disposition a comment pointed to (older comments, saved before it was set at once)."""
     try:
         return applications.apply_suggestion(db, _phone(digits), payload.comment_id, payload.disposition,
                                              user.email, at=payload.at)

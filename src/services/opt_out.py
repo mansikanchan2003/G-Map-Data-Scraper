@@ -15,6 +15,11 @@ closing message still goes: the opt-out only stops what would come after.
 
 It comes off when they ask again (START, or tapping a campaign button), or
 when the team takes it off.
+
+Blocked (the team, from the chat; 12 Dec 2026) goes further: nothing at all goes
+from us to the number, from anyone. The bot does not answer, a person cannot
+reply, no draft, campaign, reminder or follow-up. What they write still shows in
+the Inbox. START or a button tap does not lift it: only the team unblocks.
 """
 import logging
 import re
@@ -26,8 +31,9 @@ from src.models.opt_out import OptOut
 
 logger = logging.getLogger("gmap_scraper.opt_out")
 
-SAID_STOP, DISPOSITION, META, TEAM = "said_stop", "disposition", "meta", "team"
+SAID_STOP, DISPOSITION, META, TEAM, BLOCKED = "said_stop", "disposition", "meta", "team", "blocked"
 SOURCES = {
+    BLOCKED: "Blocked by the team",
     SAID_STOP: "Asked in the chat not to be messaged",
     DISPOSITION: "Closed as not interested",
     META: "Stopped marketing messages on WhatsApp",
@@ -73,6 +79,24 @@ def is_out(db: Session, phone: str) -> bool:
     return entry(db, phone) is not None
 
 
+def is_blocked(db: Session, phone: str) -> bool:
+    e = entry(db, phone)
+    return e is not None and e.source == BLOCKED
+
+
+def block(db: Session, phone: str, by: str, reason: Optional[str] = None) -> OptOut:
+    """Block the number: on the list as blocked, whatever list entry it had before. The caller commits."""
+    e = entry(db, phone)
+    if e is None:
+        e = record(db, phone, BLOCKED, by, reason)
+    else:
+        e.source, e.created_by = BLOCKED, by
+        e.reason = (reason or SOURCES[BLOCKED])[:300]
+        db.flush()
+        logger.info(f"opt_out event=BLOCKED phone=...{phone[-4:]} by={by}")
+    return e
+
+
 def phones(db: Session) -> Set[str]:
     return {p for (p,) in db.query(OptOut.phone).all()}
 
@@ -96,10 +120,10 @@ def record(db: Session, phone: str, source: str, by: str, reason: Optional[str] 
     return e
 
 
-def remove(db: Session, phone: str, by: str, why: str) -> bool:
-    """Take the number off the list. The caller commits."""
+def remove(db: Session, phone: str, by: str, why: str, *, unblock: bool = False) -> bool:
+    """Take the number off the list; a blocked one only with `unblock` (the team). The caller commits."""
     e = entry(db, phone)
-    if e is None:
+    if e is None or (e.source == BLOCKED and not unblock):
         return False
     db.delete(e)
     db.flush()
