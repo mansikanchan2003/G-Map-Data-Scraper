@@ -475,6 +475,9 @@ def main(argv: List[str]) -> int:
     db = SessionLocal()
     try:
         if argv[:1] == ["pending"]:
+            # The host cron calls this every minute: System health watches that it does.
+            from src.services import scheduled_jobs
+            scheduled_jobs.ran(db, "claude_answers")
             sys.stdout.write(json.dumps(pending(db), ensure_ascii=False))
         elif argv[:1] == ["answer"] and len(argv) == 2:
             sys.stdout.write(json.dumps(ingest(db, argv[1], sys.stdin.read()), ensure_ascii=False) + "\n")

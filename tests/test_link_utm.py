@@ -51,6 +51,23 @@ def test_a_source_already_set_is_not_overwritten():
     assert "utm_source=DISHA" not in out
 
 
+def test_the_campaigns_own_name_replaces_a_fixed_one_in_the_target():
+    """
+    The target URL is shared by every campaign. A utm_campaign written into
+    it gave all of them one placeholder name on the form (2026-12-12).
+    """
+    url = "https://kiosk.eko.in/signup?utm_source=AutoGMap&utm_campaign=whatsapp#apply-now"
+
+    out = _with_campaign_source(url, "Punjab Campaign5")
+
+    assert "utm_campaign=Punjab+Campaign5" in out
+    assert "utm_campaign=whatsapp" not in out
+    assert "utm_source=AutoGMap" in out
+    assert out.endswith("#apply-now")
+    # With no campaign known (an unknown token) the target's own value stays.
+    assert "utm_campaign=whatsapp" in _with_campaign_source(url)
+
+
 def test_a_campaign_without_a_name_gets_no_empty_tag():
     out = _with_campaign_source("https://kiosk.eko.in/", "")
 

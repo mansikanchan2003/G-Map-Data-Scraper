@@ -14,6 +14,7 @@ from src.models.whatsapp import (
 from src.services.whatsapp_normalizer import WhatsAppNormalizer
 from src.services.meta_whatsapp_service import MetaWhatsAppService
 from src.services.creative_brief import meta_language
+from src.services import number_health
 from src.services import campaign_buttons
 
 logger = logging.getLogger("gmap_scraper.whatsapp_campaign")
@@ -115,6 +116,20 @@ def _keep_header(db, path: str, media_id: str) -> None:
             db.rollback()
         except Exception:
             pass
+
+
+def _number_guard(db) -> dict:
+    """The number guard's verdict; if it cannot be worked out, send as before."""
+    try:
+        from src.services import number_health
+        return number_health.check(db)
+    except Exception as e:
+        logger.warning(f"whatsapp_campaign event=NUMBER_GUARD_ERROR error={type(e).__name__}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return {"go": True, "delay": 0.05, "level": "unknown"}
 
 
 def _sending_on(db) -> bool:
@@ -743,12 +758,31 @@ class WhatsAppCampaignService:
                     logger.warning(f"whatsapp_campaign campaign_id={campaign_id} event=STOPPED_BY_KILL_SWITCH")
                     break
 
+                # The number guard (services/number_health): Meta's quality
+                # rating, the daily limit and any spam block, before every
+                # batch. Paused like the kill switch; Resume continues.
+                guard = _number_guard(db)
+                if not guard["go"]:
+                    campaign.status = "CANCELLED"
+                    db.add(WhatsAppCampaignLog(
+                        log_id=uuid.uuid4().hex, campaign_id=campaign_id, status="ERROR",
+                        error_reason="Paused to protect the WhatsApp number: " + guard["reason"]
+                                     + " Resume it once the number is clear (Campaigns → Number health)."))
+                    db.commit()
+                    logger.warning(f"whatsapp_campaign campaign_id={campaign_id} event=PAUSED_BY_NUMBER_GUARD "
+                                   f"level={guard['level']}")
+                    break
+                send_delay = guard.get("delay", 0.05)
+                claim = batch_size
+                if guard.get("stop_at"):
+                    claim = max(1, min(batch_size, guard["stop_at"] - guard["used_24h"]["total"]))
+
                 # Atomic recipient claiming
                 # To prevent multiple workers processing the same recipient, update them to PROCESSING
                 pending_recipients = db.query(WhatsAppCampaignRecipient)\
                     .filter(WhatsAppCampaignRecipient.campaign_id == campaign_id, WhatsAppCampaignRecipient.status == "PENDING")\
                     .with_for_update(skip_locked=True)\
-                    .limit(batch_size)\
+                    .limit(claim)\
                     .all()
 
                 if not pending_recipients:
@@ -765,6 +799,7 @@ class WhatsAppCampaignService:
                     .filter(WhatsAppCampaignRecipient.recipient_id.in_(recipient_ids))\
                     .all()
 
+                blocked_by_meta = False
                 for rec in recipients:
                   # One recipient must never take the campaign down with it:
                   # anything unexpected here fails that recipient and moves on.
@@ -922,9 +957,15 @@ class WhatsAppCampaignService:
                     # chat is a campaign's (the user, 2026-10-26).
                     db.commit()
 
-                    # Respect Meta API rate limits - throttle our sending
-                    # If this was real, we would monitor headers like x-ratelimit
-                    time.sleep(0.05)
+                    # Meta said stop (spam limit, policy block): not one more
+                    # message from this batch. The guard pauses the campaign
+                    # at the top of the loop.
+                    if not success and str(provider_code) in number_health.STOP_CODES:
+                        blocked_by_meta = True
+                        break
+
+                    # Slower while Meta rates the number Medium (the number guard).
+                    time.sleep(send_delay)
 
                   except Exception as rec_err:
                     # Contain the blast radius to this one recipient. Before
@@ -948,6 +989,12 @@ class WhatsAppCampaignService:
                         error_reason=str(rec_err),
                     ))
 
+                if blocked_by_meta:
+                    # The rest of the batch was never sent: back in the queue for Resume.
+                    db.query(WhatsAppCampaignRecipient).filter(
+                        WhatsAppCampaignRecipient.campaign_id == campaign_id,
+                        WhatsAppCampaignRecipient.status == "PROCESSING",
+                    ).update({"status": "PENDING"}, synchronize_session=False)
                 db.commit()
 
             if campaign.status != "CANCELLED":

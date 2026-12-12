@@ -66,8 +66,12 @@ def _with_campaign_source(url: str, campaign_name: str = "") -> str:
     a utm written there would be invisible to analytics and would also break
     the anchor it was appended to.
 
-    Anything the configured URL already sets is left alone — a target that
-    names its own source means it on purpose.
+    A source or medium the configured URL already sets is left alone — a
+    target that names its own source means it on purpose. The campaign is
+    the exception: the target URL is shared by every campaign, so a
+    utm_campaign written into it would give them all the same fixed name and
+    the form could never tell them apart (2026-12-12). The campaign's own
+    name replaces it; with no campaign known the URL's value stays.
     """
     parts = urlsplit(url)
     existing = dict(parse_qsl(parts.query, keep_blank_values=True))
@@ -78,13 +82,12 @@ def _with_campaign_source(url: str, campaign_name: str = "") -> str:
         "utm_source": os.environ.get("CAMPAIGN_UTM_SOURCE", "DISHA"),
         "utm_medium": os.environ.get("CAMPAIGN_UTM_MEDIUM", "whatsapp"),
     }
-    # The campaign's own name, so two campaigns to the same page stay apart.
-    if campaign_name:
-        defaults["utm_campaign"] = campaign_name
-
     for key, value in defaults.items():
         if value and key not in existing:
             existing[key] = value
+    # The campaign's own name, so two campaigns to the same page stay apart.
+    if campaign_name:
+        existing["utm_campaign"] = campaign_name
 
     # quote_via leaves the fragment untouched, which is what carries #apply-now.
     return urlunsplit((

@@ -842,6 +842,28 @@ export interface NumberUsage {
 }
 export const fetchNumberUsage = (days = 7) => request<NumberUsage>(`/api/v1/whatsapp/number-usage?days=${days}`);
 
+// --- Number guard: Meta's rating of the number and what campaigns will do about it (12 Dec 2026) ---
+export interface NumberHealth {
+  enabled: boolean;
+  go: boolean;
+  level: 'ok' | 'slow' | 'stop' | 'unknown' | 'off';
+  reason: string;
+  delay: number;
+  quality: 'GREEN' | 'YELLOW' | 'RED' | null;
+  quality_label: string;
+  tier: string | null;
+  daily_limit: number | null;
+  stop_at: number | null;
+  used_24h: { ours: number; others: number; total: number };
+  number_status: string | null;
+  checked_at: string | null;
+  read_ok: boolean;
+  read_error: string | null;
+  last_event: { event: string; current_limit: string | null; at: string } | null;
+}
+export const fetchNumberHealth = () => request<NumberHealth>('/api/v1/whatsapp/number-health');
+export const refreshNumberHealth = () => request<NumberHealth>('/api/v1/whatsapp/number-health/refresh', { method: 'POST' });
+
 // --- System health: are the website, the worker and the scraper alive (22 Nov 2026) ---------
 export type HealthStatus = 'ok' | 'warning' | 'stopped';
 export interface HealthPart {
@@ -857,7 +879,14 @@ export interface HealthPart {
   errors: { at: string; where: string; text: string }[];
   error_count?: number;
 }
+/** A job on a timetable (host crons, the autopilot) and whether it ran on time (12 Dec 2026). */
+export interface ScheduledJob {
+  name: string; label: string; what: string; when: string;
+  last_at: string | null; note: string;
+  status: 'ok' | 'late' | 'never' | 'off'; why: string;
+}
 export interface SystemHealth {
+  jobs?: ScheduledJob[];
   checked_at: string;
   overall: HealthStatus;
   split: boolean;

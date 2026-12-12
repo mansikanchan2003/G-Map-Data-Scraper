@@ -13,6 +13,7 @@ import {
 } from '../api/whatsapp';
 import { fetchBusinesses } from '../api';
 import { WhatsAppPreview } from '../components/WhatsAppPreview';
+import { NumberHealthStrip } from '../components/NumberHealthStrip';
 // xlsx is loaded dynamically in handleFileUpload to keep it out of the
 // initial bundle (~300 KB minified).  The import only runs when the user
 // actually uploads a spreadsheet.
@@ -271,6 +272,7 @@ export const WhatsAppCampaignView: React.FC = () => {
         <h1 className="text-2xl font-semibold tracking-tight">WhatsApp Campaign Builder</h1>
         <p className="text-xs text-slate-400 mt-1">Configure and send targeted WhatsApp messages</p>
       </div>
+      <div className="px-4 sm:px-6 pt-4 shrink-0"><NumberHealthStrip /></div>
 
       {/* Stepper */}
       {/* Four steps will not fit a phone; the row scrolls so the later ones

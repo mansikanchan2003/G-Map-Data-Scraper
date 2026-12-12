@@ -23,7 +23,7 @@ MODULES: Dict[str, List[str]] = {
         "config", "database", "roles", "background", "worker", "main", "architecture/",
         "utils/", "schemas/common", "evals/",
         "services/auth_service", "services/audit", "services/agent_controls", "services/agent_telemetry",
-        "services/system_health", "services/work_queue", "services/retention",
+        "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",
         "models/work_queue",
@@ -50,7 +50,7 @@ MODULES: Dict[str, List[str]] = {
     "campaigns": [
         "services/whatsapp_service", "services/campaign_buttons", "services/campaign_approval",
         "services/whatsapp_normalizer", "services/click_filter", "services/opt_out", "services/pricing",
-        "services/number_usage", "services/sheet_templates",
+        "services/number_usage", "services/number_health", "services/sheet_templates",
         "routers/whatsapp", "routers/tracking", "routers/audience",
         # The demo account: one-number campaigns and its dashboard figure (12 Dec 2026).
         "services/demo_account", "routers/demo",

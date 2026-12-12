@@ -111,6 +111,17 @@ def beat() -> None:
 
 
 _thread: Optional[threading.Thread] = None
+ALERT_EVERY_BEATS = 20  # 20 × 30 s = 10 minutes
+
+
+def _alert_late_jobs() -> None:
+    from src.database import SessionLocal
+    from src.services import scheduled_jobs
+    db = SessionLocal()
+    try:
+        scheduled_jobs.alert(db)
+    finally:
+        db.close()
 
 
 def start() -> None:
@@ -120,11 +131,20 @@ def start() -> None:
     logging.getLogger().addHandler(_buffer())
 
     def loop():
+        beats = 0
         while True:
             try:
                 beat()
             except Exception:
                 logger.warning("system_health event=BEAT_FAILED", exc_info=True)
+            # One process emails about late scheduled jobs: the worker (or the
+            # single process), every ten minutes.
+            if roles.role() in ("worker", "all") and beats % ALERT_EVERY_BEATS == 0:
+                try:
+                    _alert_late_jobs()
+                except Exception:
+                    logger.warning("system_health event=JOB_ALERT_FAILED", exc_info=True)
+            beats += 1
             time.sleep(BEAT_SECONDS)
 
     _thread = threading.Thread(target=loop, name="system-health", daemon=True)
@@ -208,9 +228,15 @@ def report(db, show_errors: bool = True) -> dict:
                     "started_at": _iso(last.started_at), "finished_at": _iso(last.completed_at),
                     "jobs_completed": last.jobs_completed, "jobs_failed": last.jobs_failed,
                     "businesses_new": last.businesses_new}
+    from src.services import scheduled_jobs
+    jobs = scheduled_jobs.report(db)
     order = {"stopped": 0, "warning": 1, "ok": 2}
-    overall = min((p["status"] for p in parts), key=lambda s: order[s])
+    statuses = [p["status"] for p in parts]
+    if any(j["status"] == "late" for j in jobs):
+        statuses.append("warning")
+    overall = min(statuses, key=lambda s: order[s])
     return {
+        "jobs": jobs,
         "checked_at": now.isoformat(), "overall": overall, "split": split, "parts": parts,
         "queue": {"queued": queued, "running": running, "failed_today": failed_today,
                   "oldest_waiting_seconds": _age(_iso(oldest.created_at), now) if oldest else None},

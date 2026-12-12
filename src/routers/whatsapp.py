@@ -27,7 +27,7 @@ from src.schemas.whatsapp import (
 from src.models.inbox import WhatsAppMessage
 from src.models.user import User
 from src.routers.auth import current_admin, current_user
-from src.services import auth_service, inbox, notifier, number_usage, onboarding_bot, pricing
+from src.services import auth_service, inbox, notifier, number_health, number_usage, onboarding_bot, pricing
 from src.services.whatsapp_normalizer import WhatsAppNormalizer
 from src.services.meta_whatsapp_service import MetaWhatsAppService
 # We will import whatsapp_service here later for campaign execution.
@@ -47,6 +47,24 @@ def number_usage_report(days: int = Query(7, ge=1, le=90), db: Session = Depends
     messages other apps on it sent (seen through Meta's delivery updates), with their cost.
     """
     return number_usage.report(db, days)
+
+
+@router.get("/number-health")
+def number_health_report(db: Session = Depends(get_db), user=Depends(current_user)):
+    """
+    Whether the WhatsApp number is safe to send from: Meta's quality rating,
+    the daily limit and how much of it the last 24 hours used, and what the
+    campaign sender will do about it (send, send slowly, or pause).
+    """
+    return number_health.check(db)
+
+
+@router.post("/number-health/refresh")
+def refresh_number_health(db: Session = Depends(get_db), user=Depends(current_user)):
+    """Read Meta's rating again now rather than wait for the next 15-minute read."""
+    if user.role in ("member", "demo"):
+        raise HTTPException(status_code=403, detail="Viewing only.")
+    return number_health.check(db, refresh=True)
 
 
 @router.get("/accounts", response_model=List[WhatsAppAccountResponse])
@@ -1319,6 +1337,10 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
         for entry in payload.get("entry", []):
             for change in entry.get("changes", []):
                 value = change.get("value", {})
+                if change.get("field") == "phone_number_quality_update":
+                    # Meta moved the number's rating or limit: read it again now.
+                    number_health.on_webhook(db, value)
+                    continue
                 for status in value.get("statuses", []):
                     # A message sent from the inbox, or else a campaign send.
                     if not inbox.apply_status(db, status) and not _apply_status_event(db, status):

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchSystemHealth } from '../api';
-import type { HealthPart, HealthStatus, SystemHealth } from '../api';
+import type { HealthPart, HealthStatus, ScheduledJob, SystemHealth } from '../api';
 
 // System health (22 Nov 2026): whether the website, the worker and the scraper are
 // alive, so nobody has to open the server to find out. Each part reports itself
@@ -25,6 +25,45 @@ const ago = (s: number | null) =>
   s == null ? 'never' : s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
 const clock = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+
+const JOB_LOOK: Record<ScheduledJob['status'], { label: string; chip: string; dot: string; icon: string }> = {
+  ok:    { label: 'On time',    chip: 'bg-emerald-500/15 text-emerald-300 border-emerald-700/50', dot: 'bg-emerald-400', icon: 'schedule' },
+  late:  { label: 'Late',       chip: 'bg-rose-500/15 text-rose-300 border-rose-700/60',          dot: 'bg-rose-500',    icon: 'running_with_errors' },
+  never: { label: 'Not seen',   chip: 'bg-slate-700/40 text-slate-300 border-slate-600/60',       dot: 'bg-slate-500',   icon: 'help' },
+  off:   { label: 'Switched off', chip: 'bg-slate-800 text-slate-400 border-slate-700',          dot: 'bg-slate-600',   icon: 'pause_circle' },
+};
+const JOB_ICON: Record<string, string> = { claude_answers: 'smart_toy', bot_coach: 'school', tara_export: 'cloud_sync', autopilot: 'travel_explore' };
+
+/** The jobs that run on a timetable: a late one is emailed to the admin once. */
+const JobsBlock: React.FC<{ jobs: ScheduledJob[] }> = ({ jobs }) => (
+  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+    <div className="flex items-center gap-2 text-[12px] uppercase tracking-wider font-semibold text-slate-400">
+      <span className="material-symbols-outlined text-[17px]">event_repeat</span>Scheduled jobs
+      <span className="ml-auto normal-case tracking-normal font-normal text-[11px] text-slate-500">A late job is emailed to the admin once</span>
+    </div>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {jobs.map(j => {
+        const l = JOB_LOOK[j.status];
+        return (
+          <div key={j.name} className={`rounded-lg border p-3 flex gap-3 ${j.status === 'late' ? 'border-rose-800/60 bg-rose-950/20' : 'border-slate-800 bg-slate-900/60'}`}>
+            <span className="material-symbols-outlined text-[22px] text-slate-400 mt-0.5">{JOB_ICON[j.name] || l.icon}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-semibold text-slate-100 text-[13px]">{j.label}</span>
+                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10.5px] ${l.chip}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${l.dot}`} />{l.label}
+                </span>
+              </div>
+              <div className="text-[11.5px] text-slate-500 mt-0.5">{j.when} · last {j.last_at ? clock(j.last_at) : 'never'}</div>
+              {j.status !== 'ok' && <div className={`text-[12px] mt-1 ${j.status === 'late' ? 'text-rose-300' : 'text-slate-400'}`}>{j.why}</div>}
+              {j.note && <div className="text-[11.5px] text-slate-500 mt-0.5">{j.note}</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+);
 
 const MemoryGauge: React.FC<{ used: number; limit: number }> = ({ used, limit }) => {
   const share = Math.min(1, used / Math.max(limit, 1));
@@ -193,6 +232,8 @@ export const SystemHealthPanel: React.FC = () => {
             ) : <div className="mt-2 text-[13px] text-slate-500">No batch yet.</div>}
           </div>
         </div>
+
+        {data.jobs && data.jobs.length > 0 && <JobsBlock jobs={data.jobs} />}
       </div>
     </section>
   );

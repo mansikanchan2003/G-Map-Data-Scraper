@@ -662,6 +662,8 @@ def tick(db: Session, clock: Callable[[], datetime] = _now,
     # Slower after a CAPTCHA, by half again per level.
     slow = 1 + 0.5 * state.get("captcha_level", 0)
     upcoming.update(status="RUNNING", started_at=_iso(now))
+    from src.services import scheduled_jobs
+    scheduled_jobs.ran(db, "autopilot", f"Batch {upcoming['batch']}")
     active.plan = plan
     state.update(phase="running_batch", current_round=active.round_id, current_batch=upcoming["batch"])
     _write(db, STATE_KEY, state)

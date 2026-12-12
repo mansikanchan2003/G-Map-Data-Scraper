@@ -298,6 +298,8 @@ def main(argv: List[str]) -> int:
             sys.stdout.reconfigure(encoding="utf-8")
             from src.services import claude_budget
             if not claude_budget.can_call(db):
+                from src.services import scheduled_jobs
+                scheduled_jobs.ran(db, "bot_coach", "Skipped: DISHA's Claude budget was used up")
                 sys.stderr.write("bot coach skipped: DISHA's Claude budget is used up for now\n")
                 return 3
             sys.stdout.write(brief(db))
@@ -305,6 +307,8 @@ def main(argv: List[str]) -> int:
         if what == "ingest":
             sys.stdin.reconfigure(encoding="utf-8")
             print(json.dumps(ingest(db, sys.stdin.read()), ensure_ascii=False))
+            from src.services import scheduled_jobs
+            scheduled_jobs.ran(db, "bot_coach")
             return 0
         print("Use: python -m src.services.bot_coach brief | ingest")
         return 2

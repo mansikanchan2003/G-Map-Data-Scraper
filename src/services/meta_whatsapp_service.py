@@ -733,6 +733,39 @@ class MetaWhatsAppService:
             logger.exception("Template submission failed")
             return {"status": "failed", "error": f"Provider error: {self._redact(str(e))}"}
 
+    def number_status(self) -> Dict[str, Any]:
+        """
+        How Meta rates the number: quality (GREEN, YELLOW, RED), the daily
+        messaging limit tier, and whether it is connected or flagged. Returns
+        {"status": "success", ...} or {"status": "failed", "error": ...}.
+        """
+        if os.environ.get("MOCK_WHATSAPP_API", "false").lower() == "true":
+            return {"status": "success", "quality_rating": "GREEN", "messaging_limit_tier": "TIER_1K",
+                    "number_status": "CONNECTED", "name_status": "APPROVED"}
+        if not self.is_configured():
+            return {"status": "failed", "error": "WhatsApp Meta credentials are not configured"}
+        try:
+            response = requests.get(
+                f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}",
+                params={"fields": "quality_rating,messaging_limit_tier,"
+                                  "whatsapp_business_manager_messaging_limit,status,name_status"},
+                headers={"Authorization": f"Bearer {self.access_token}"}, timeout=10)
+            data = response.json() if response.content else {}
+            if response.status_code != 200:
+                message = (data.get("error") or {}).get("message") or f"HTTP {response.status_code}"
+                return {"status": "failed", "error": self._redact(message)}
+            return {
+                "status": "success",
+                "quality_rating": data.get("quality_rating"),
+                # The newer field first; Meta has been moving the limit there.
+                "messaging_limit_tier": (data.get("whatsapp_business_manager_messaging_limit")
+                                         or data.get("messaging_limit_tier")),
+                "number_status": data.get("status"),
+                "name_status": data.get("name_status"),
+            }
+        except Exception as e:
+            return {"status": "failed", "error": self._redact(f"{type(e).__name__}: {e}")}
+
     def verify_connection(self) -> Dict[str, Any]:
         """
         Verifies the Meta API connection using the configured access token and phone number ID.

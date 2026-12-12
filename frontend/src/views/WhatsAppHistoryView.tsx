@@ -5,6 +5,7 @@ import { fetchCampaigns, fetchSpend, cancelCampaign,
   type WhatsAppCampaign, type Spend } from '../api/whatsapp';
 import { WhatsAppCampaignDetailView } from './WhatsAppCampaignDetailView';
 import { NumberUsagePanel } from '../components/NumberUsagePanel';
+import { NumberHealthStrip } from '../components/NumberHealthStrip';
 
 export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = ({ can }) => {
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
@@ -112,6 +113,8 @@ export const WhatsAppHistoryView: React.FC<{ can?: (t: NavTab) => boolean }> = (
           </button>
         </div>
       </div>
+
+      <div className="mb-6"><NumberHealthStrip /></div>
 
       {spendOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center p-4 sm:p-8 overflow-y-auto"
