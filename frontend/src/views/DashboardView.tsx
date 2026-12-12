@@ -11,6 +11,8 @@ import { JobDistributionDonut } from '../components/JobDistributionDonut';
 import type { NormalizedSystemStats, DiscoveryStatus, ApiError } from '../types/api';
 import type { NavTab } from '../components/Header';
 import { retryAllFailedJobs, triggerBatchDiscovery, stopDiscovery } from '../api';
+import { DemoOutreachPanel } from '../components/DemoOutreachPanel';
+import { tilt3d } from '../utils/tilt3d';
 
 interface DashboardViewProps {
   stats: NormalizedSystemStats | null;
@@ -19,6 +21,11 @@ interface DashboardViewProps {
   error: ApiError | null;
   onRefresh: () => void;
   onNavigate: (tab: NavTab, filter?: string) => void;
+  /**
+   * The demo account (12 Dec 2026): the same scraping figures, view-only, with the
+   * WhatsApp outreach and its estimated leads added, and nothing about people.
+   */
+  demo?: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -28,7 +35,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   error,
   onRefresh,
   onNavigate,
+  demo = false,
 }) => {
+  // The demo's cards are drawn in 3D (index.css .card-3d); everyone else's as before.
+  const card = demo ? 'card-3d' : 'shadow-sm';
+  const tilt = (max: number) => (demo ? tilt3d(max) : {});
   const [runnerOpen, setRunnerOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -104,7 +115,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* The headline, in Eko's deep teal (the same in both themes): what the
           scraper has found, how far through the work it is, and the buttons
           used most. */}
-      <section className="relative overflow-hidden rounded-2xl shadow-md text-white"
+      <section {...tilt(1.2)} className={`relative overflow-hidden rounded-2xl text-white ${demo ? 'card-3d' : 'shadow-md'}`}
         style={{ background: 'linear-gradient(120deg, #0a3543 0%, #16435a 55%, #1d5a6e 100%)' }}>
         <span className="material-symbols-outlined absolute -right-10 -bottom-16 text-[260px] text-white/5 pointer-events-none select-none">travel_explore</span>
         <div className="relative p-6 flex flex-wrap items-center gap-6">
@@ -135,7 +146,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {totalLocations.toLocaleString('en-IN')} PINs × {totalCategories.toLocaleString('en-IN')} categories = {totalJobs.toLocaleString('en-IN')} searches to make.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2" data-edit>
+          {demo ? (
+            <button onClick={() => onNavigate('whatsapp-campaign')}
+              className="h-10 px-4 rounded-lg text-[13px] font-bold text-[#0a3543] inline-flex items-center gap-1.5 shadow-md hover:brightness-110 cursor-pointer"
+              style={{ background: '#f9ab10' }}>
+              <span className="material-symbols-outlined text-[18px]">play_arrow</span>Run the demo campaign
+            </button>
+          ) : <div className="flex flex-wrap gap-2" data-edit>
             <button onClick={handleTriggerPipeline} disabled={actionLoading !== null || isDiscoveryRunning}
               className="h-10 px-4 rounded-lg text-[13px] font-bold text-[#0a3543] inline-flex items-center gap-1.5 shadow-md hover:brightness-110 disabled:opacity-50 cursor-pointer"
               style={{ background: '#f9ab10' }}>
@@ -147,7 +164,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
             <SubPageButton tab="agent-quality" label="Agent quality" icon="psychology"
               className="h-10 px-4 text-[13px] rounded-lg bg-violet-500/90 hover:bg-violet-500 text-white" />
-          </div>
+          </div>}
         </div>
         <div className="relative grid grid-cols-2 lg:grid-cols-4 gap-3 px-6 pb-6">
           {([
@@ -156,8 +173,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ['RUNNING', 'Running now', runningJobs, 'autorenew', '#f9ab10'],
             ['FAILED', 'Failed or blocked', failedJobs + blockedJobs, 'error', '#fda4af'],
           ] as const).map(([key, label, value, icon, colour]) => (
-            <button key={key} onClick={() => onNavigate('jobs', key)}
-              className="text-left rounded-xl px-4 py-3 bg-white/10 hover:bg-white/15 transition cursor-pointer">
+            <button key={key} onClick={() => !demo && onNavigate('jobs', key)} {...tilt(6)}
+              className={`text-left rounded-xl px-4 py-3 bg-white/10 hover:bg-white/15 ${demo ? 'card-3d-sm card-3d-glass cursor-default' : 'transition cursor-pointer'}`}>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-white/75 text-[12px]">
                   <span className="material-symbols-outlined text-[16px]" style={{ color: colour }}>{icon}</span>{label}
@@ -172,6 +189,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ))}
         </div>
       </section>
+
+      {demo && <DemoOutreachPanel onNavigate={onNavigate} />}
 
       {/* Action feedback banner */}
       {actionMsg && (
@@ -206,19 +225,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Where the jobs stand beside the size of the search. */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
+        <div {...tilt(2)} className={`lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 ${card}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
               <span className="h-8 w-8 rounded-lg bg-sky-950 text-sky-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">donut_large</span></span>
               Where the jobs stand
             </h3>
-            <span className="text-[11.5px] text-slate-500">{totalCalculated.toLocaleString('en-IN')} jobs · click a slice to open them</span>
+            <span className="text-[11.5px] text-slate-500">{totalCalculated.toLocaleString('en-IN')} jobs{demo ? '' : ' · click a slice to open them'}</span>
           </div>
           <JobDistributionDonut
             total={totalCalculated}
             heroValue={`${pctCompleted}%`}
             heroLabel="Completed"
-            onSliceClick={(key) => onNavigate('jobs', key)}
+            onSliceClick={demo ? undefined : (key) => onNavigate('jobs', key)}
             slices={[
               { key: 'COMPLETED', label: 'Completed', value: completedJobs, colorVar: '--chart-good' },
               { key: 'PENDING',   label: 'Pending',   value: pendingJobs,   colorVar: '--chart-muted' },
@@ -229,7 +248,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           />
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
+        <div {...tilt(3)} className={`lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 ${card}`}>
           <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
             <span className="h-8 w-8 rounded-lg bg-violet-950 text-violet-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">grid_view</span></span>
             Size of the search
@@ -258,10 +277,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      <AutopilotPanel />
+      {!demo && <AutopilotPanel />}
 
       {/* The last batch, as tiles. */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-sm">
+      <section className={`rounded-2xl border border-slate-800 bg-slate-900 p-5 ${card}`}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
             <span className="h-8 w-8 rounded-lg bg-emerald-950 text-emerald-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">alt_route</span></span>
@@ -275,11 +294,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </div>
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt(6)} className={`rounded-xl border border-slate-800 bg-slate-950 p-4 ${demo ? 'card-3d-sm' : ''}`}>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-sky-400">schedule</span>Started</div>
             <div className="text-[14px] font-semibold text-slate-100 mt-1.5">{last?.started_at ? formatDateTime(last.started_at) : '—'}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt(6)} className={`rounded-xl border border-slate-800 bg-slate-950 p-4 ${demo ? 'card-3d-sm' : ''}`}>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-emerald-400">task_alt</span>Jobs done</div>
             <div className="text-2xl font-bold tabular-nums text-slate-100 mt-1">
               {last?.jobs_completed ?? 0}<span className="text-sm font-normal text-slate-500"> / {lastTotal}</span>
@@ -290,12 +309,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="h-full bg-rose-500" style={{ width: `${((last?.jobs_failed ?? 0) / Math.max(1, lastTotal)) * 100}%` }} />
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt(6)} className={`rounded-xl border border-slate-800 bg-slate-950 p-4 ${demo ? 'card-3d-sm' : ''}`}>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-emerald-400">storefront</span>New businesses</div>
             <div className="text-2xl font-bold tabular-nums text-emerald-400 mt-1">+{last?.businesses_new ?? 0}</div>
             <div className="text-[11.5px] text-slate-500 mt-0.5">{last?.businesses_updated ?? 0} updated · {last?.businesses_duplicate ?? 0} already known</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt(6)} className={`rounded-xl border border-slate-800 bg-slate-950 p-4 ${demo ? 'card-3d-sm' : ''}`}>
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-amber-400">mail</span>Emails found</div>
             <div className="text-2xl font-bold tabular-nums text-amber-400 mt-1">{last?.email_enriched ?? 0}</div>
             <div className="text-[11.5px] text-slate-500 mt-0.5">from the businesses' websites</div>
@@ -305,7 +324,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Side by side: the callbacks are read while the controls are used, and
           stacking them pushed one below the fold on a laptop. */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      {!demo && <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <LeadsPanel />
 
         <div data-edit className="rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
@@ -343,12 +362,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ))}
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* The two alerts sit at the bottom (the user, 2026-11-05): leads whose recorded
           steps do not add up, and dispositions or action items missing or overdue. */}
-      <MissingStepsCard />
-      <DispositionAlertCard />
+      {!demo && <MissingStepsCard />}
+      {!demo && <DispositionAlertCard />}
 
       <footer className="pt-4 pb-1 border-t border-slate-800 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 text-center">
         <span>© {new Date().getFullYear()} Eko Bharat Ventures Private Limited. All rights reserved.</span>
@@ -356,11 +375,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <span>Eko™ is a trademark of Eko Bharat Ventures Private Limited.</span>
       </footer>
 
-      <DiscoveryRunner
+      {!demo && <DiscoveryRunner
         isOpen={runnerOpen}
         onClose={() => setRunnerOpen(false)}
         onStarted={onRefresh}
-      />
+      />}
     </div>
   );
 };

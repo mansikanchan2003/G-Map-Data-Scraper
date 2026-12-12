@@ -16,14 +16,11 @@ const VIEW_ONLY_TABS: NavTab[] = [
 ];
 
 /**
- * The demo account's tabs (12 Dec 2026): its own dashboard and one-number campaigns, and
- * the real pages view-only, people's details masked by the server (services/demo_account).
- * Not the Template Studio (it spends on AI) nor Agent quality (the team's controls).
+ * The demo account's tabs (12 Dec 2026, as asked): the dashboard (the real scraping
+ * figures with the estimated leads), Business Data view-only with people's numbers
+ * masked by the server, the one-number campaign and its history, and that number's chat.
  */
-export const DEMO_TABS: NavTab[] = [
-  'dashboard', 'businesses', 'jobs', 'config', 'whatsapp-campaign', 'whatsapp-templates', 'whatsapp-history',
-  'whatsapp-insights', 'whatsapp-inbox', 'applications', 'dispositions', 'partners', 'dc-data',
-];
+export const DEMO_TABS: NavTab[] = ['dashboard', 'businesses', 'whatsapp-campaign', 'whatsapp-history', 'whatsapp-inbox'];
 
 /** Where the demo account may act: its campaign to the demo number and that number's chat. Elsewhere it only looks. */
 export const DEMO_ACTIVE_TABS: NavTab[] = ['whatsapp-campaign', 'whatsapp-inbox'];

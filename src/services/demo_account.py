@@ -99,26 +99,35 @@ def summary(db: Session) -> dict:
 
 # --- What the demo account may call ---------------------------------------------------
 #
-# Reading: every page, view-only (12 Dec 2026: "the rest real"), with people's
-# details masked on the way out (mask_json below), except what is refused here.
-# Changing: only what is listed, so a route added later stays closed to it.
+# A list of what is allowed, not of what is refused: a route added later stays
+# closed to the demo account until it is put here. As asked (12 Dec 2026): the
+# dashboard's real scraping figures, Business Data (people's details masked on
+# the way out, mask below), the one-number campaigns and the demo number's chat.
 
 _CHAT = r"/api/v1/inbox/conversations/(?P<digits>\d+)"
-_REFUSED_GETS = re.compile(
-    r"/api/v1/("
-    r"inbox/(documents|media)/.*"          # applicants' documents and chat photos
-    r"|export(/.*)?"                       # every export
-    r"|call-recordings(/.*)?|calls(/.*)?"  # recordings and their transcripts
-    r"|agents(/.*)?"                       # audit log and the agents' internals
-    r"|whatsapp/(spend|number-usage)"      # what Eko pays for the number
-    r")")
+_ALLOWED_GETS = [re.compile(p) for p in (
+    r"/api/v1/demo/summary",
+    r"/api/v1/stats",
+    r"/api/v1/discovery/status",
+    r"/api/v1/businesses(/[^/]+)?",
+    r"/api/v1/whatsapp/accounts",
+    r"/api/v1/whatsapp/templates",
+    r"/api/v1/whatsapp/templates/[^/]+",
+    r"/api/v1/whatsapp/campaigns",
+    r"/api/v1/whatsapp/campaigns/[^/]+",
+    r"/api/v1/whatsapp/campaigns/[^/]+/(recipients|logs)",
+    r"/api/v1/inbox/conversations",
+    r"/api/v1/inbox/summary",
+    r"/api/v1/inbox/attention-alerts",
+    r"/api/v1/inbox/dispositions",
+    r"/api/v1/inbox/bot-settings",
+    _CHAT + r"(/(summary|activity|journey))?",
+)]
 _ALLOWED_POSTS = [re.compile(p) for p in (
     r"/api/v1/whatsapp/campaigns",
     # Its own demo campaigns only (routers/whatsapp refuses any other).
     r"/api/v1/whatsapp/campaigns/[^/]+/cancel",
     r"/api/v1/whatsapp/contacts/validate",
-    # Reads made as a POST: they work something out and store nothing (masked like any answer).
-    r"/api/v1/whatsapp/audience/(summary|preview)",
     r"/api/v1/inbox/demo/reset",
     _CHAT + r"/(messages|read|bot|handover|disposition|attention|claude-draft/send|claude-draft/discard)",
 )]
@@ -127,15 +136,18 @@ _ALLOWED_POSTS = [re.compile(p) for p in (
 def may_request(method: str, path: str) -> bool:
     """Whether a demo account may make this request at all."""
     method = method.upper()
-    chat = re.fullmatch(_CHAT + r"(/.*)?", path)
-    if chat:
-        # A chat route only for the demo number's own chat.
-        if not same_number(chat.group("digits"), demo_number()):
-            return False
     if method in ("GET", "HEAD", "OPTIONS"):
-        return not _REFUSED_GETS.fullmatch(path)
-    if method == "POST":
-        return any(rule.fullmatch(path) for rule in _ALLOWED_POSTS)
+        rules = _ALLOWED_GETS
+    elif method == "POST":
+        rules = _ALLOWED_POSTS
+    else:
+        return False
+    for rule in rules:
+        m = rule.fullmatch(path)
+        if m:
+            # A chat route only for the demo number's own chat.
+            digits = m.groupdict().get("digits")
+            return digits is None or same_number(digits, demo_number())
     return False
 
 
@@ -190,13 +202,16 @@ def _is_phone_key(key: str) -> bool:
     return k in _PHONE_KEYS or k.endswith("_phone") or k.endswith("_mobile")
 
 
-def mask(value, key: str = "", parent: Optional[dict] = None):
-    """A JSON value with people's details masked; see the sets above."""
+def mask(value, key: str = "", parent: Optional[dict] = None, shops: bool = False):
+    """
+    A JSON value with people's details masked; see the sets above. With `shops`
+    (Business Data, where every record is a shop) a record's "name" is kept.
+    """
     k = (key or "").lower()
     if isinstance(value, dict):
-        return {kk: mask(v, kk, value) for kk, v in value.items()}
+        return {kk: mask(v, kk, value, shops) for kk, v in value.items()}
     if isinstance(value, list):
-        return [mask(v, key, parent) for v in value]
+        return [mask(v, key, parent, shops) for v in value]
     if value is None or isinstance(value, bool):
         return value
     if _is_phone_key(k):
@@ -205,7 +220,7 @@ def mask(value, key: str = "", parent: Optional[dict] = None):
         return HIDDEN if value != "" else value
     if k in _PERSON_KEYS:
         return mask_name(value)
-    if k == "name" and parent is not None and not (_BUSINESS_MARKS & set(parent)) \
+    if k == "name" and not shops and parent is not None and not (_BUSINESS_MARKS & set(parent)) \
             and any(_is_phone_key(pk) for pk in parent):
         # A person's record (an applicant, a coordinator), not a shop's.
         return mask_name(value)
@@ -218,6 +233,11 @@ def mask(value, key: str = "", parent: Optional[dict] = None):
 
 def should_mask(path: str) -> bool:
     return not _UNMASKED.fullmatch(path)
+
+
+def shop_records(path: str) -> bool:
+    """Business Data: every record is a shop, its name public on Google Maps."""
+    return re.fullmatch(r"/api/v1/businesses(/.*)?", path) is not None
 
 
 def is_demo_campaign(campaign) -> bool:

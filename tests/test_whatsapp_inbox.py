@@ -5144,33 +5144,34 @@ def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launchin
     assert r.status_code == 409
 
 
-def test_the_demo_account_reads_the_real_pages_but_changes_nothing(db, client, as_demo):
-    # Refused even to read: documents, exports, recordings, the agents' internals, other chats.
-    for path in ("/api/v1/export/businesses", "/api/v1/inbox/documents/x", "/api/v1/call-recordings/export",
-                 "/api/v1/agents/audit", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}"):
+def test_the_demo_account_sees_its_pages_alone(db, client, as_demo):
+    # Refused: every page but the dashboard, Business Data, its campaigns and its chat.
+    for path in ("/api/v1/applications", "/api/v1/inbox/tickets", "/api/v1/export/businesses",
+                 "/api/v1/inbox/documents/x", "/api/v1/agents/audit", "/api/v1/whatsapp/spend",
+                 "/api/v1/config/locations", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}"):
         assert client.get(path).status_code == 403, path
-    # Changing anything outside the demo is refused.
     for path in ("/api/v1/whatsapp/campaigns/x/resume", "/api/v1/whatsapp/templates", "/api/v1/discovery/batch",
                  "/api/v1/whatsapp/insights/ask", f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages"):
         assert client.post(path, json={}).status_code == 403, path
     assert client.put("/api/v1/inbox/bot-settings", json={}).status_code == 403
-    # The real pages open.
-    assert client.get("/api/v1/inbox/tickets").status_code == 200
+    # The dashboard's real figures and Business Data open.
+    assert client.get("/api/v1/stats").status_code == 200
+    assert client.get("/api/v1/businesses").status_code == 200
 
 
-def test_the_demo_account_never_sees_a_persons_details(db, client, as_demo, monkeypatch):
-    # An applicant's own name and number, as the Applications page lists them, as admin first.
-    from types import SimpleNamespace
-    from src.services import auth_service
-    _submitted(db, client)
-    digits = PHONE.lstrip("+")
-    admin = SimpleNamespace(email="admin@eko.co.in", role="admin", inbox_scope=None)
-    monkeypatch.setattr(auth_service, "user_from_token", lambda db, token: admin)
-    assert digits in client.get("/api/v1/applications").text
-    monkeypatch.setattr(auth_service, "user_from_token", lambda db, token: as_demo)
-    r = client.get("/api/v1/applications")
-    assert r.status_code == 200 and digits not in r.text and digits[-10:] not in r.text
-    assert "•" in r.text
+def test_the_demo_account_never_sees_a_shop_owners_number(db, client, as_demo):
+    from src.models import Business
+    db.add(Business(business_id="bdemo1", job_id="jdemo1", name="Shree Mobile Shop", phone="+919811122233",
+                     category="Mobile shop", state="Bihar", district="Patna",
+                     source_query="mobile shop Patna", dedup_key="bdemo1"))
+    db.commit()
+    try:
+        r = client.get("/api/v1/businesses")
+        assert r.status_code == 200, r.text
+        assert "Shree Mobile Shop" in r.text and "9811122233" not in r.text and "•" in r.text
+    finally:
+        db.query(Business).filter_by(business_id="bdemo1").delete()
+        db.commit()
 
 
 def test_masking_keeps_shop_names_and_hides_people():

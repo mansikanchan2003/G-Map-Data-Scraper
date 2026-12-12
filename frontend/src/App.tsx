@@ -31,7 +31,6 @@ const ApplicationsView = lazy(() => import('./views/ApplicationsView').then(m =>
 const DispositionsView = lazy(() => import('./views/DispositionsView').then(m => ({ default: m.DispositionsView })));
 const AgentQualityView = lazy(() => import('./views/AgentQualityView').then(m => ({ default: m.AgentQualityView })));
 const InboxView = lazy(() => import('./views/InboxView').then(m => ({ default: m.InboxView })));
-const DemoDashboardView = lazy(() => import('./views/DemoDashboardView').then(m => ({ default: m.DemoDashboardView })));
 const WhatsAppHistoryView = lazy(() => import('./views/WhatsAppHistoryView').then(m => ({ default: m.WhatsAppHistoryView })));
 
 export default function App() {
@@ -209,9 +208,9 @@ export default function App() {
               <div className="w-7 h-7 border-3 border-sky-400 border-t-transparent rounded-full animate-spin" />
             </div>
           }>
-          {shownTab === 'dashboard' && isDemo(user.role) && <DemoDashboardView onNavigate={handleTabChange} />}
-          {shownTab === 'dashboard' && !isDemo(user.role) && (
+          {shownTab === 'dashboard' && (
             <DashboardView
+              demo={isDemo(user.role)}
               stats={stats}
               discoveryStatus={discoveryStatus}
               loading={loadingStats}
@@ -246,7 +245,7 @@ export default function App() {
 
           {shownTab === 'whatsapp-inbox' && <InboxView readOnly={readOnly} scope={user.inbox_scope} isAdmin={user.role === 'admin'} />}
 
-          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} demo={isDemo(user.role)} />}
+          {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} />}
           {shownTab === 'dispositions' && <DispositionsView readOnly={readOnly} can={can} />}
           {shownTab === 'agent-quality' && <AgentQualityView can={can} isAdmin={user.role === 'admin'} canAudit={user.role === 'admin' || user.role === 'manager'} />}
           {shownTab === 'partners' && <PartnersView />}

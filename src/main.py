@@ -176,7 +176,7 @@ async def _masked_for_demo(response, path: str):
         if gzipped:
             import gzip as _gzip
             body = _gzip.decompress(body)
-        data = demo_account.mask(_json.loads(body))
+        data = demo_account.mask(_json.loads(body), shops=demo_account.shop_records(path))
     except (ValueError, OSError) as e:
         logging.getLogger("gmap_scraper.demo").warning(f"demo mask failed path={path} err={e} head={body[:80]!r}")
         # Not JSON after all: never pass on what could not be checked.
