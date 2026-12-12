@@ -159,6 +159,37 @@ PUBLIC_API_PREFIXES = (
 )
 
 
+async def _masked_for_demo(response, path: str):
+    """A JSON answer with people's details masked; anything else passes unchanged."""
+    import json as _json
+
+    from starlette.responses import Response
+
+    from src.services import demo_account
+
+    if not demo_account.should_mask(path) or "application/json" not in response.headers.get("content-type", ""):
+        return response
+    body = b"".join([chunk async for chunk in response.body_iterator])
+    # Compression runs before this step, so an answer may arrive gzipped: opened, masked, packed again.
+    gzipped = response.headers.get("content-encoding", "").lower() == "gzip"
+    try:
+        if gzipped:
+            import gzip as _gzip
+            body = _gzip.decompress(body)
+        data = demo_account.mask(_json.loads(body))
+    except (ValueError, OSError) as e:
+        logging.getLogger("gmap_scraper.demo").warning(f"demo mask failed path={path} err={e} head={body[:80]!r}")
+        # Not JSON after all: never pass on what could not be checked.
+        return Response(_json.dumps({"detail": "Hidden in the demo"}), status_code=response.status_code,
+                        media_type="application/json")
+    headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-type")}
+    out = _json.dumps(data, ensure_ascii=False).encode("utf-8")
+    if gzipped:
+        import gzip as _gzip
+        out = _gzip.compress(out)
+    return Response(out, status_code=response.status_code, headers=headers, media_type="application/json")
+
+
 @app.middleware("http")
 async def require_session(request, call_next):
     from starlette.responses import JSONResponse
@@ -249,6 +280,10 @@ async def require_session(request, call_next):
             db.close()
 
     response = await call_next(request)
+    # The demo account's answers lose people's names, numbers and emails on the way out
+    # (services/demo_account.mask), whatever route made them.
+    if getattr(request.state, "demo", False) and is_api:
+        response = await _masked_for_demo(response, path)
     # Basic browser protections on every answer (the standards review, 1 Nov 2026).
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")

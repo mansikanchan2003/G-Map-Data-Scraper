@@ -15,8 +15,18 @@ const VIEW_ONLY_TABS: NavTab[] = [
   'agent-quality',
 ];
 
-/** The demo account's tabs: its dashboard, its one-number campaigns and their history, and that number's chat. */
-export const DEMO_TABS: NavTab[] = ['dashboard', 'whatsapp-campaign', 'whatsapp-history', 'whatsapp-inbox'];
+/**
+ * The demo account's tabs (12 Dec 2026): its own dashboard and one-number campaigns, and
+ * the real pages view-only, people's details masked by the server (services/demo_account).
+ * Not the Template Studio (it spends on AI) nor Agent quality (the team's controls).
+ */
+export const DEMO_TABS: NavTab[] = [
+  'dashboard', 'businesses', 'jobs', 'config', 'whatsapp-campaign', 'whatsapp-templates', 'whatsapp-history',
+  'whatsapp-insights', 'whatsapp-inbox', 'applications', 'dispositions', 'partners', 'dc-data',
+];
+
+/** Where the demo account may act: its campaign to the demo number and that number's chat. Elsewhere it only looks. */
+export const DEMO_ACTIVE_TABS: NavTab[] = ['whatsapp-campaign', 'whatsapp-inbox'];
 
 /** The account that shows client demos (services/demo_account on the server). */
 export const isDemo = (role?: string | null) => role === 'demo';

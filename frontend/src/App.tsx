@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AttentionAlerts } from './components/AttentionAlerts';
 import { useTheme } from './hooks/useTheme';
 import type { NavTab } from './components/Header';
 import { useAuth } from './hooks/useAuth';
-import { canOpen, homeTab, isDemo, isReadOnly } from './utils/permissions';
+import { canOpen, DEMO_ACTIVE_TABS, homeTab, isDemo, isReadOnly } from './utils/permissions';
 import { LoginView } from './views/LoginView';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { ChangePasswordForm } from './components/ChangePasswordForm';
@@ -50,9 +50,6 @@ export default function App() {
   const [latencyMs, setLatencyMs] = useState<number | undefined>(undefined);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const { user, loading: authLoading, login, google, logout, signup } = useAuth();
-  // The demo account's pages read their own figures: the real stats are not its to load.
-  const demoRef = useRef(false);
-  demoRef.current = isDemo(user?.role);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [changingPassword, setChangingPassword] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
@@ -100,7 +97,7 @@ export default function App() {
     try {
       const [healthRes, statsRes] = await Promise.all([
         checkBackendHealth().catch((e) => ({ status: 'error', latencyMs: e.latencyMs, err: e })),
-        demoRef.current ? Promise.resolve(null) : fetchStats().catch((e) => {
+        fetchStats().catch((e) => {
           setStatsError(e);
           return null;
         }),
@@ -120,7 +117,7 @@ export default function App() {
       }
 
       // Fetch discovery status
-      if (!demoRef.current) try {
+      try {
         const disc = await fetchDiscoveryStatus();
         setDiscoveryStatus(disc);
       } catch {
@@ -163,7 +160,8 @@ export default function App() {
   // link — falls back to the dashboard rather than showing a page of errors.
   const shownTab: NavTab = canOpen(user.role, activeTab, user.allowed_tabs) ? activeTab : homeTab(user.role, user.allowed_tabs, user.home_tab);
   const can = (tab: NavTab) => canOpen(user.role, tab, user.allowed_tabs);
-  const readOnly = isReadOnly(user.role);
+  // The demo account only looks, except on its campaign and its chat (the server enforces both).
+  const readOnly = isReadOnly(user.role) || (isDemo(user.role) && !DEMO_ACTIVE_TABS.includes(shownTab));
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans antialiased select-none ${readOnly ? 'read-only' : ''}`}>

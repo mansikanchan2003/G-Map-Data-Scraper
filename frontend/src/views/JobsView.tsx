@@ -161,7 +161,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
               <span>Refresh</span>
             </button>
 
-            <button
+            <button data-edit
               onClick={handleRetryAllFailed}
               disabled={retryingAll || failedJobsCount === 0}
               className="h-8 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-mono-code text-xs font-semibold rounded flex items-center gap-1.5 transition-all shadow-sm cursor-pointer active:scale-95 disabled:opacity-50"
@@ -370,7 +370,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         </button>
 
                         {job.status === 'FAILED' || job.status === 'BLOCKED' ? (
-                          <button
+                          <button data-edit
                             onClick={() => handleRetrySingle(job.job_id)}
                             disabled={isBusy}
                             className="px-2 py-0.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-[10px] uppercase font-semibold transition-colors disabled:opacity-50 cursor-pointer"
@@ -378,7 +378,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                             {isBusy ? '...' : 'Retry'}
                           </button>
                         ) : job.status === 'PENDING' ? (
-                          <button
+                          <button data-edit
                             onClick={() => handleRunSingle(job.job_id)}
                             disabled={isBusy}
                             className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[10px] uppercase font-semibold transition-colors disabled:opacity-50 cursor-pointer"

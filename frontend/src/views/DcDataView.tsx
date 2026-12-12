@@ -126,12 +126,12 @@ export const DcDataView: React.FC = () => {
             <span className={`material-symbols-outlined text-[16px] text-slate-400 ${loading ? 'animate-spin' : ''}`}>refresh</span>
             Refresh
           </button>
-          <button onClick={() => triggerExcelStream(exportFilters)}
+          <button data-edit onClick={() => triggerExcelStream(exportFilters)}
             className="h-8 px-3 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold rounded flex items-center gap-1.5 cursor-pointer">
             <span className="material-symbols-outlined text-[16px]">download</span>
             Excel
           </button>
-          <button onClick={() => triggerCsvStream(exportFilters)}
+          <button data-edit onClick={() => triggerCsvStream(exportFilters)}
             className="h-8 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs rounded cursor-pointer">
             CSV
           </button>
