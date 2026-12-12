@@ -874,10 +874,14 @@ INVEST_VIDEO_GU = os.environ.get("BOT_INVEST_VIDEO_GU", os.path.join("data", "bo
 # The same breakdown for Haryana and Punjab (the user, 19 Nov 2026): Haryana's for leads a
 # Haryana campaign reached, Punjab's for a Punjab campaign's leads and for anyone asking in
 # Punjabi (Haryana's leads write Hindi, so only the campaign tells them apart).
+# And in Hindi and English for everyone else (the user, 12 Dec 2026), by the language they
+# chat in: Hindi (Devanagari or Latin letters) gets Hindi's, English English's.
 INVEST_VIDEOS = {
     "gu": INVEST_VIDEO_GU,
     "haryana": os.environ.get("BOT_INVEST_VIDEO_HARYANA", os.path.join("data", "bot_media", "investment_haryana.mp4")),
     "punjab": os.environ.get("BOT_INVEST_VIDEO_PUNJAB", os.path.join("data", "bot_media", "investment_punjab.mp4")),
+    "hi": os.environ.get("BOT_INVEST_VIDEO_HI", os.path.join("data", "bot_media", "investment_hi.mp4")),
+    "en": os.environ.get("BOT_INVEST_VIDEO_EN", os.path.join("data", "bot_media", "investment_en.mp4")),
 }
 INVEST_VIDEO_MAX_BYTES = 16 * 1024 * 1024
 INVEST_VIDEO_DAYS = 25
@@ -898,6 +902,12 @@ def _video_path(video: str) -> str:
 
 def _video_setting(video: str) -> str:
     return INVEST_VIDEO_SETTING if video == "gu" else f"bot_invest_video_{video}"
+
+
+def _video_ready(video: str) -> bool:
+    """Whether the video's file is on the server and small enough for WhatsApp."""
+    path = _video_path(video)
+    return os.path.isfile(path) and os.path.getsize(path) <= INVEST_VIDEO_MAX_BYTES
 
 
 def _newest_campaign_reach(db: Session, phone: str):
@@ -949,7 +959,8 @@ def invest_video_for(db: Session, conv, said: str = "") -> Optional[str]:
     """
     Which breakdown video a lead gets, or None (the text goes): Gujarati for a Gujarat
     campaign's lead; Punjab's for a Punjab campaign's lead or anyone writing or chatting in
-    Punjabi; Haryana's for a Haryana campaign's lead.
+    Punjabi; Haryana's for a Haryana campaign's lead; otherwise Hindi's or English's by the
+    language they chat in (12 Dec 2026). Without the file, the text goes as before.
     """
     if from_gujarat_campaign(db, conv.phone):
         return "gu"
@@ -958,8 +969,11 @@ def invest_video_for(db: Session, conv, said: str = "") -> Optional[str]:
         return "punjab"
     if state == "haryana":
         return "haryana"
-    if _GURMUKHI.search(said or "") or _lang(db, conv) == "pa":
+    lang = _lang(db, conv)
+    if _GURMUKHI.search(said or "") or lang == "pa":
         return "punjab"
+    if lang in ("hi", "en"):
+        return lang
     return None
 
 
@@ -1272,7 +1286,8 @@ def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
         if "investment" in faq:
             # How much, then what the money is for: it stays theirs. A Gujarat
             # campaign's lead gets the video after the answer instead of the text.
-            if agent_controls_on_video(db) and invest_video_for(db, conv, said):
+            video = agent_controls_on_video(db) and invest_video_for(db, conv, said)
+            if video and _video_ready(video):
                 invest_video = True
             else:
                 answer += "\n\n" + _t(db, conv, "invest_explained")

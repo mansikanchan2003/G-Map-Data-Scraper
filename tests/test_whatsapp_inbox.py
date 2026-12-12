@@ -4615,7 +4615,7 @@ def _state_campaign(db, state, name="CSP Nov 18"):
 def test_each_state_campaign_gets_its_own_breakdown_video(db):
     tap_campaign(db)
     c = conv(db)
-    assert onboarding_bot.invest_video_for(db, c) is None
+    assert onboarding_bot.invest_video_for(db, c) == "en"                             # chatting in English
     assert onboarding_bot.invest_video_for(db, c, "ਨਿਵੇਸ਼ ਕਿੰਨਾ ਹੈ?") == "punjab"       # asked in Punjabi
     _state_campaign(db, "Haryana")
     assert onboarding_bot.campaign_state(db, PHONE) == "haryana"
@@ -4638,6 +4638,33 @@ def test_a_punjab_campaign_lead_gets_the_punjab_video_before_the_question(db, tm
     video = db.query(WhatsAppMessage).filter_by(phone=PHONE, kind="video").one()
     assert video.payload["video"] == "punjab"
 
+
+
+@pytest.mark.parametrize("lang", ["hi", "en"])
+def test_hindi_and_english_leads_get_their_own_breakdown_video(db, tmp_path, monkeypatch, lang):
+    """12 Dec 2026: outside Gujarat, Punjab and Haryana, the video in the language they chat in."""
+    path = tmp_path / f"investment_{lang}.mp4"
+    path.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"0" * 1000)
+    monkeypatch.setitem(onboarding_bot.INVEST_VIDEOS, lang, str(path))
+    monkeypatch.setattr(onboarding_bot, "_upload_in_background", lambda *a: None)
+    onboarding_bot.upload_invest_video(str(path), db=db, video=lang)
+    tap_campaign(db, lang=lang)
+    say(db, SERVED_PIN)
+    assert onboarding_bot.invest_video_for(db, conv(db)) == lang
+    count = len(StubMeta.sent)
+    qualify(db)
+    (k1, _caption), (k2, _q) = _sent_kinds(count)[:2]
+    assert k1 == "video" and k2 == "buttons"
+    assert db.query(WhatsAppMessage).filter_by(phone=PHONE, kind="video").one().payload["video"] == lang
+
+
+def test_without_the_hindi_file_the_text_breakdown_goes(db, tmp_path, monkeypatch):
+    monkeypatch.setitem(onboarding_bot.INVEST_VIDEOS, "hi", str(tmp_path / "missing.mp4"))
+    tap_campaign(db, lang="hi")
+    say(db, SERVED_PIN)
+    count = len(StubMeta.sent)
+    qualify(db)
+    assert "video" not in [k for k, _b in _sent_kinds(count)]
 
 def _claude_json(**kw):
     import json
