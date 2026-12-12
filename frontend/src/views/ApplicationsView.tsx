@@ -158,7 +158,7 @@ const Progress: React.FC<{ a: Application }> = ({ a }) => {
   );
 };
 
-/** With `demo` (the demo account) the page also shows the WhatsApp outreach card (components/EstimatedLeadsCard). */
+/** With `demo` (the demo account) the page shows the WhatsApp outreach card (components/EstimatedLeadsCard) in place of the Leads section. */
 export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean }> = ({ readOnly, can, simple, demo = false }) => {
   const [items, setItems] = useState<Application[]>([]);
   const [stats, setStats] = useState<ApplicationStats | null>(null);
@@ -349,7 +349,8 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
 
         {!showRemoved && demo && <EstimatedLeadsCard />}
 
-        {!showRemoved && <LeadsBlock leads={leads} onOpen={openRow} />}
+        {/* Not on the demo account (12 Dec 2026): its card above stands in for this section. */}
+        {!showRemoved && !demo && <LeadsBlock leads={leads} onOpen={openRow} />}
 
         {!showRemoved && (
           <>
