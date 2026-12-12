@@ -5,6 +5,7 @@ import { ScaleBars } from '../components/ScaleBars';
 import { fetchCampaigns, type WhatsAppCampaign } from '../api/whatsapp';
 import { fetchDemoSummary, maskNumber, resetDemoChat, type DemoSummary } from '../api/demo';
 import { formatDateTime } from '../utils/datetime';
+import { tilt3d } from '../utils/tilt3d';
 
 /**
  * The demo account's dashboard (12 Dec 2026). Built from the real dashboard's
@@ -59,7 +60,7 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
   return (
     <div className="flex-1 p-4 lg:p-6 flex flex-col gap-6 overflow-y-auto select-none bg-slate-950 text-slate-100 [&>*]:shrink-0">
       {/* The headline, as on the real dashboard. */}
-      <section className="relative overflow-hidden rounded-2xl shadow-md text-white"
+      <section {...tilt3d(1.2)} className="card-3d relative overflow-hidden rounded-2xl text-white"
         style={{ background: 'linear-gradient(120deg, #0a3543 0%, #16435a 55%, #1d5a6e 100%)' }}>
         <span className="material-symbols-outlined absolute -right-10 -bottom-16 text-[260px] text-white/5 pointer-events-none select-none">forum</span>
         <div className="relative p-6 flex flex-wrap items-center gap-6">
@@ -109,8 +110,8 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
             ['demo', 'Demo messages sent', demoSent, 'smartphone', '#6ee7b7', demoSent ? 1 : 0, 'whatsapp-history'],
             ['read', 'Demo messages read', demoRead, 'done_all', '#c4b5fd', demoSent ? demoRead / demoSent : 0, 'whatsapp-history'],
           ] as const).map(([key, label, value, icon, colour, share, tab]) => (
-            <button key={key} onClick={() => tab && onNavigate(tab)}
-              className={`text-left rounded-xl px-4 py-3 bg-white/10 transition ${tab ? 'hover:bg-white/15 cursor-pointer' : 'cursor-default'}`}>
+            <button key={key} onClick={() => tab && onNavigate(tab)} {...tilt3d(6)}
+              className={`card-3d-sm card-3d-glass text-left rounded-xl px-4 py-3 bg-white/10 ${tab ? 'hover:bg-white/15 cursor-pointer' : 'cursor-default'}`}>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-white/75 text-[12px]">
                   <span className="material-symbols-outlined text-[16px]" style={{ color: colour }}>{icon}</span>{label}
@@ -151,7 +152,7 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
 
       {/* Messages to estimated leads beside the size of the outreach, as the real one's jobs and search. */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
+        <div {...tilt3d(2)} className="card-3d lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
               <span className="h-8 w-8 rounded-lg bg-sky-950 text-sky-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">donut_large</span></span>
@@ -171,7 +172,7 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
           />
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
+        <div {...tilt3d(3)} className="card-3d lg:col-span-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4">
           <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
             <span className="h-8 w-8 rounded-lg bg-violet-950 text-violet-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">grid_view</span></span>
             Size of the outreach
@@ -199,7 +200,7 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
       </section>
 
       {/* The last demo campaign, as the real one's last batch. */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-sm">
+      <section className="card-3d rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
             <span className="h-8 w-8 rounded-lg bg-emerald-950 text-emerald-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">alt_route</span></span>
@@ -211,23 +212,23 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
           </span>
         </div>
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt3d(6)} className="card-3d-sm rounded-xl border border-slate-800 bg-slate-950 p-4">
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-sky-400">schedule</span>Started</div>
             <div className="text-[14px] font-semibold text-slate-100 mt-1.5">{last?.started_at || last?.created_at ? formatDateTime((last.started_at || last.created_at)!) : '—'}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt3d(6)} className="card-3d-sm rounded-xl border border-slate-800 bg-slate-950 p-4">
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-emerald-400">send</span>Sent</div>
             <div className="text-2xl font-bold tabular-nums text-slate-100 mt-1">
               {last?.successful_count ?? 0}<span className="text-sm font-normal text-slate-500"> / {last?.total_contacts ?? 0}</span>
               {!!last?.failed_count && <span className="ml-2 text-[12px] font-semibold text-rose-400">{last.failed_count} failed</span>}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt3d(6)} className="card-3d-sm rounded-xl border border-slate-800 bg-slate-950 p-4">
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-emerald-400">done_all</span>Delivered · read</div>
             <div className="text-2xl font-bold tabular-nums text-emerald-400 mt-1">{last?.delivered_count ?? 0} · {last?.read_count ?? 0}</div>
             <div className="text-[11.5px] text-slate-500 mt-0.5">as WhatsApp reports them</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div {...tilt3d(6)} className="card-3d-sm rounded-xl border border-slate-800 bg-slate-950 p-4">
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="material-symbols-outlined text-[16px] text-amber-400">touch_app</span>Replies & taps</div>
             <div className="text-2xl font-bold tabular-nums text-amber-400 mt-1">{(last?.button_click_count ?? 0) + (last?.unique_visits ?? 0)}</div>
             <div className="text-[11.5px] text-slate-500 mt-0.5">button taps and link visits</div>
@@ -235,7 +236,7 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
+      <section className="card-3d rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4">
         <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
           <span className="h-8 w-8 rounded-lg bg-amber-950 text-amber-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">bolt</span></span>
           Quick actions
@@ -252,7 +253,8 @@ export const DemoDashboardView: React.FC<{ onNavigate: (tab: NavTab) => void }> 
               onClick: reset, disabled: resetting },
           ]).map(a => (
             <button key={a.key} onClick={a.onClick} disabled={a.disabled}
-              className="group flex items-center gap-3 text-left rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 hover:border-slate-700 hover:-translate-y-0.5 hover:shadow-md transition disabled:opacity-50 disabled:hover:translate-y-0 cursor-pointer disabled:cursor-not-allowed">
+              {...tilt3d(6)}
+              className="card-3d-sm group flex items-center gap-3 text-left rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 hover:border-slate-700 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed">
               <span className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${a.tint}`}>
                 <span className="material-symbols-outlined text-[20px]">{a.icon}</span>
               </span>
