@@ -12,7 +12,7 @@ The onboarding bot: what happens after someone taps a campaign's buttons.
       Yes                   -> a link to the upload page
       documents submitted   -> "Thank you, our team will reach out"
 
-    tap "Personal Guidance Chahiye" -> choose a language
+    tap "Personal Guidance Chahiye" (English: "... Needed") -> choose a language
       language chosen       -> "Available for personal guidance tomorrow?" [Yes] [No]
       Yes                   -> "Our team will contact you soon"
       No                    -> "When would suit you?" -> noted, team told

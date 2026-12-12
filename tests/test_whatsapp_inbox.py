@@ -5206,3 +5206,11 @@ def test_only_the_demo_account_and_admin_read_the_demo_summary(db, client):
 def test_the_demo_count_leaves_out_tests_as_insights_does():
     from src.services import campaign_insights
     assert demo_account.TEST_CAMPAIGN_MAX == campaign_insights.TEST_CAMPAIGN_MAX
+
+
+def test_an_english_template_can_say_personal_guidance_needed():
+    from src.services import campaign_buttons
+    assert campaign_buttons.webinar_label("en") == "Personal Guidance Chahiye"   # Hinglish templates
+    assert len(campaign_buttons.ENGLISH) <= 25                                   # Meta's button limit
+    assert campaign_buttons.is_webinar("Personal Guidance Needed")
+    assert campaign_buttons.is_webinar("Personal Guidance Chahiye")

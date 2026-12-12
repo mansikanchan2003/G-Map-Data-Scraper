@@ -13,6 +13,7 @@ from typing import Optional
 INTERESTED = "Interested"
 
 # "Personal Guidance Chahiye" in each language a template can be written in.
+# "en" is Hinglish: the templates in Latin letters are Hinglish.
 # Each is within Meta's 25-character limit for a template's button. (The
 # dict keeps its old name: the flow behind it is still called "webinar" in
 # the code and the stored conversations.)
@@ -78,7 +79,12 @@ def key(text: Optional[str]) -> str:
                    if ch.isalnum() or unicodedata.category(ch).startswith("M"))
 
 
-WEBINAR_KEYS = {key(label) for labels in (WEBINAR, OLD_WEBINAR) for label in labels.values()}
+# The label on a template in plain English (the user, 12 Dec 2026): a tap on it
+# starts the same flow.
+ENGLISH = "Personal Guidance Needed"
+
+WEBINAR_KEYS = ({key(label) for labels in (WEBINAR, OLD_WEBINAR) for label in labels.values()}
+                | {key(ENGLISH)})
 
 
 def is_webinar(text: Optional[str]) -> bool:
