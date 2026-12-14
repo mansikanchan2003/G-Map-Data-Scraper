@@ -21,10 +21,13 @@ import { AudienceSelector } from '../components/AudienceSelector';
 
 interface BusinessesViewProps {
   initialSearch?: string;
+  /** The demo account: its campaigns reach the demo number alone (services/demo_account). */
+  demo?: boolean;
 }
 
 export const BusinessesView: React.FC<BusinessesViewProps> = ({
   initialSearch = '',
+  demo = false,
 }) => {
   const [audienceOpen, setAudienceOpen] = useState(false);
   const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
@@ -496,6 +499,7 @@ export const BusinessesView: React.FC<BusinessesViewProps> = ({
       </footer>
       <AudienceSelector
         isOpen={audienceOpen}
+        demo={demo}
         onClose={() => setAudienceOpen(false)}
         onCampaign={() => {
           setAudienceOpen(false);

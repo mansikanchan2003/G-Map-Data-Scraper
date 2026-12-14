@@ -5352,3 +5352,14 @@ def test_the_demo_contact_takes_its_details_from_the_env(db, client, as_demo, mo
     [c] = client.post("/api/v1/whatsapp/audience/preview", json={"states": ["Nowhere"]}).json()["contacts"]
     assert c["phone"] == DEMO
     assert c["variables"] == {"name": "Demo User", "category": "Hardware Shop", "district": "AMBALA"}
+
+
+def test_the_pages_fixed_demo_contact_reaches_the_demo_number(db, client, launching, as_demo):
+    # The page's own contact, when the server's audience does not answer: phone "demo".
+    r = client.post("/api/v1/whatsapp/campaigns", json={
+        "name": "Live demo", "template_id": launching["template"], "account_id": launching["account"],
+        "data_source_type": "scraped", "contacts": [{"name": "Demo User", "phone": "demo",
+                                                     "variables": {"name": "Demo User", "category": "Hardware Shop"}}]})
+    assert r.status_code == 200, r.text
+    rec = db.query(WhatsAppCampaignRecipient).filter_by(campaign_id=r.json()["campaign_id"]).one()
+    assert (rec.phone, rec.status) == (DEMO, "PENDING")

@@ -220,6 +220,7 @@ export default function App() {
           {shownTab === 'businesses' && (
             <BusinessesView
               initialSearch={searchQuery}
+              demo={isDemo(user.role)}
             />
           )}
 

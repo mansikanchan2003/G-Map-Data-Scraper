@@ -34,7 +34,16 @@ interface Props {
   onCampaign: () => void;
   /** A template is being written for the audience, which waits for it: go to the Template Studio. */
   onTemplateFirst: () => void;
+  /** The demo account: one person, the demo number, whatever is picked. */
+  demo?: boolean;
 }
+
+// The demo account's one contact, should the server's answer not come: the
+// server puts DEMO_NUMBER in place of the phone, whatever is sent.
+const DEMO_CONTACT = {
+  name: 'Ayush Dubey', phone: 'demo',
+  variables: { name: 'Ayush Dubey', category: 'Hardware Shop', district: 'AMBALA' },
+};
 
 // A pick's key names the levels above it ("Gujarat|Rajkot"), since the same
 // district or tehsil name can exist in two places.
@@ -53,7 +62,7 @@ const under = (key: string, parent: string) => key.startsWith(parent + SEP);
  * Counts refresh as the selection changes so the decision is made against real
  * numbers rather than after the fact.
  */
-export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign, onTemplateFirst }) => {
+export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign, onTemplateFirst, demo = false }) => {
   const [options, setOptions] = useState<AudienceOptions | null>(null);
   const [states, setStates] = useState<string[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
@@ -172,6 +181,19 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
    */
   const handleContinue = async (way: 'campaign' | 'template') => {
     setBuilding(way);
+    if (demo && way === 'campaign') {
+      // Always one person, the demo number: the server's own contact if it
+      // answers, the fixed one if not. Nothing here can keep it shut.
+      let contacts: any[] = [DEMO_CONTACT];
+      try {
+        const preview = await fetchAudiencePreview(filters);
+        if (preview.contacts.length > 0) contacts = preview.contacts.slice(0, 1);
+      } catch { /* the fixed contact goes */ }
+      stashAudience({ contacts, label: 'Demo number' });
+      setBuilding(false);
+      onCampaign();
+      return;
+    }
     try {
       const preview = await fetchAudiencePreview(filters);
       if (preview.contacts.length === 0) {
@@ -359,7 +381,7 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
           <div className="bg-emerald-950/30 border border-emerald-800 rounded-lg px-4 py-3 flex items-center justify-between">
             <span className="text-sm text-emerald-300">This campaign will message</span>
             <span className="text-2xl font-bold text-emerald-400">
-              {summary?.sendable?.toLocaleString() ?? '—'}
+              {demo ? '1' : (summary?.sendable?.toLocaleString() ?? '—')}
             </span>
           </div>
         </div>
@@ -371,7 +393,7 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               onClick={() => handleContinue('template')}
-              disabled={!!building || !summary || summary.sendable === 0}
+              disabled={!!building || (!demo && (!summary || summary.sendable === 0))}
               title="The Template Studio writes a template for these businesses; approve it, then go on to the campaign"
               className="px-4 py-2.5 border border-violet-600 text-violet-300 hover:bg-violet-950 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold rounded transition-colors flex items-center gap-2"
             >
@@ -380,7 +402,7 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
             </button>
             <button
               onClick={() => handleContinue('campaign')}
-              disabled={!!building || !summary || summary.sendable === 0}
+              disabled={!!building || (!demo && (!summary || summary.sendable === 0))}
               className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold rounded shadow transition-colors flex items-center gap-2"
             >
               <span className="material-symbols-outlined text-[18px]">campaign</span>
