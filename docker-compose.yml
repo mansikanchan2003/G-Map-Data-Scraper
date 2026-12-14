@@ -197,6 +197,14 @@ services:
       KIOSK_KAI_ASK_DAILY: ${KIOSK_KAI_ASK_DAILY:-20}
       # Campaigns this large wait for a second person to approve them (maker-checker); 0 turns it off.
       CAMPAIGN_APPROVAL_MIN: ${CAMPAIGN_APPROVAL_MIN:-200}
+      # The demo account (services/demo_account): its campaigns reach DEMO_NUMBER alone;
+      # DEMO_NAME, DEMO_CATEGORY, DEMO_DISTRICT and DEMO_STATE fill a template's blanks.
+      DEMO_NUMBER: ${DEMO_NUMBER:-}
+      DEMO_LEAD_RATE: ${DEMO_LEAD_RATE:-}
+      DEMO_NAME: ${DEMO_NAME:-}
+      DEMO_CATEGORY: ${DEMO_CATEGORY:-}
+      DEMO_DISTRICT: ${DEMO_DISTRICT:-}
+      DEMO_STATE: ${DEMO_STATE:-}
       KIOSK_KAI_URL: ${KIOSK_KAI_URL:-https://indev.eko.in/kiosk-kai/mcp}
 
       # Campaign link tracking. PUBLIC_BASE_URL must be an address a phone can
