@@ -5297,6 +5297,50 @@ def test_the_demo_account_sees_the_app_as_everyone_does(db, client, as_demo):
     assert client.get("/api/v1/applications").status_code == 200
 
 
+def test_the_demo_account_opens_every_page_but_saves_nothing(db, client, as_demo):
+    # 14 Dec 2026, as asked: Agent quality and the rest open; a change is refused, and says why.
+    from src.models.inbox import WhatsAppConversation
+    db.add(WhatsAppConversation(phone=PHONE))
+    db.commit()
+    assert client.get("/api/v1/agents/quality").status_code == 200
+    assert client.get("/api/v1/agents/controls").status_code == 200
+    for method, path, body in (
+            ("post", "/api/v1/inbox/conversations/919000000001/messages", {"message": "Hello"}),
+            ("post", "/api/v1/inbox/conversations/919000000001/disposition", {"disposition": "Interested"}),
+            ("put", "/api/v1/inbox/bot-settings", {}),
+            ("post", "/api/v1/agents/playground/reply", {}),
+            ("put", "/api/v1/agents/controls/agents/campaign_sending", {"on": False}),
+            ("post", "/api/v1/config/sync", {}),
+            ("delete", "/api/v1/inbox/faq/teach", None)):
+        r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
+        assert r.status_code == 403, path
+        assert r.json()["detail"] == demo_account.REFUSED, path
+    assert not db.query(WhatsAppConversation).filter_by(phone=PHONE).one().handled_by
+    # Applicants' documents and exports stay out of a client demo.
+    r = client.get("/api/v1/export/businesses")
+    assert r.status_code == 403 and r.json()["detail"] == demo_account.REFUSED_READ
+
+
+def test_the_demo_account_may_run_the_live_demo_alone(monkeypatch):
+    monkeypatch.setenv("DEMO_NUMBER", "87000 00000")
+    may = demo_account.may_make_request
+    assert may("GET", "/api/v1/inbox/conversations/919000000001")
+    # Its campaigns (locked to the demo number by the route) and their own actions.
+    assert may("POST", "/api/v1/whatsapp/campaigns")
+    assert may("POST", "/api/v1/whatsapp/campaigns/abc/cancel")
+    # The audience count and contact check, which store nothing.
+    assert may("POST", "/api/v1/whatsapp/audience/preview", ("/api/v1/whatsapp/audience/preview",))
+    # The demo number's own chat in the Inbox, and no other.
+    assert may("POST", "/api/v1/inbox/conversations/918700000000/messages")
+    assert may("POST", "/api/v1/inbox/conversations/918700000000/handover")
+    assert not may("POST", "/api/v1/inbox/conversations/919000000001/messages")
+    assert not may("POST", "/api/v1/inbox/conversations/918700000000/erase")
+    assert not may("POST", "/api/v1/whatsapp/templates")
+    assert not may("DELETE", "/api/v1/whatsapp/campaigns/abc")
+    monkeypatch.delenv("DEMO_NUMBER")
+    assert not may("POST", "/api/v1/inbox/conversations/918700000000/messages")
+
+
 def test_the_demo_summary_counts_delivered_messages(db, client, as_demo):
     # The fixture's campaign has 50 people; its one recipient was read, so delivered.
     db.query(WhatsAppCampaignRecipient).update({"sent_at": inbox.now(), "read_at": inbox.now()})

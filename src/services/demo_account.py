@@ -2,7 +2,9 @@
 The demo account (12 Dec 2026): one sign-in for showing DISHA to clients.
 
 As confirmed with the person who asked: the demo account sees the app exactly as
-everyone does, with the real data, and works like an operator. Two things differ:
+everyone does, with the real data. Since 14 Dec 2026 (as asked) it opens every page,
+Agent quality included, but nothing it changes is saved (may_make_request below),
+except what a live demo needs. Two things differ besides:
   - its campaigns reach one number only, DEMO_NUMBER, and nobody else (checked
     when one is made and again before each message is sent; routers/whatsapp,
     services/whatsapp_service), and it cannot approve, resume or stop anyone
@@ -37,6 +39,31 @@ def demo_number() -> Optional[str]:
         return None
     canonical, error = WhatsAppNormalizer.normalize_phone(raw)
     return None if error else canonical
+
+
+# What a demo account may change (14 Dec 2026, as asked): it sees everything and
+# saves nothing, except the live demo itself. Its campaigns go to the demo number
+# alone (routers/whatsapp locks them), and its chat with the demo number in the
+# Inbox. Everything else that writes is refused, here, once, for every route.
+_ALLOWED_WRITES = re.compile(
+    r"^/api/v1/whatsapp/campaigns(/[^/]+/(approve|reject|resume|cancel))?$")
+# The Inbox, for the demo number's own chat only.
+_INBOX_WRITE = re.compile(r"^/api/v1/inbox/conversations/([^/]+)/(messages|media|read|bot|handover)$")
+
+REFUSED = "This is a demo account: you can see everything, but changes are not saved."
+# Applicants' documents, exports and call recordings stay out of client demos, as for a member.
+REFUSED_READ = "This is a demo account: applicants' documents, exports and call recordings stay private."
+
+
+def may_make_request(method: str, path: str, safe_posts=(), refused_reads=None) -> bool:
+    """Whether the demo account may make this request (reads but private files; writes only for the live demo)."""
+    if method.upper() in ("GET", "HEAD", "OPTIONS"):
+        return not (refused_reads and refused_reads.match(path))
+    if path in safe_posts or _ALLOWED_WRITES.match(path):
+        return True
+    m = _INBOX_WRITE.match(path)
+    number = demo_number()
+    return bool(m and number and re.sub(r"\D", "", m.group(1)) == re.sub(r"\D", "", number))
 
 
 def lead_rate() -> float:

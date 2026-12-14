@@ -217,10 +217,17 @@ async def require_session(request, call_next):
         # A view-only role is refused here, once, for every route there is
         # or will be: hiding the buttons would stop nobody who called the
         # API directly.
-        if not auth_service.may_make_request(user, request.method, path):
+        # The demo account (14 Dec 2026, as asked) sees everything and saves nothing but the live demo.
+        allowed = (demo_account.may_make_request(request.method, path, auth_service.READ_ONLY_SAFE_POSTS,
+                                                 auth_service.READ_ONLY_REFUSED_READS)
+                   if request.state.demo else auth_service.may_make_request(user, request.method, path))
+        if not allowed:
             if who:
-                audit.write(who, request.method, path, 403, {"refused": "view-only"})
+                audit.write(who, request.method, path, 403, {"refused": "demo" if request.state.demo else "view-only"})
             reading = request.method in ("GET", "HEAD")
+            if request.state.demo:
+                return JSONResponse({"detail": demo_account.REFUSED_READ if reading else demo_account.REFUSED},
+                                    status_code=403)
             return JSONResponse(
                 {"detail": "You have view-only access, so documents and exports cannot be opened from your account."
                  if reading else "You have view-only access, so this cannot be changed from your account."},
