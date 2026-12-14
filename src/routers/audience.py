@@ -308,11 +308,17 @@ def _build(db: Session, f: AudienceFilters, with_contacts: bool):
 @router.post("/summary", response_model=AudienceSummary)
 def audience_summary(filters: AudienceFilters, request: Request, db: Session = Depends(get_db)):
     """Counts for the current selection, without building the contact list."""
-    summary, _ = _build(db, filters, with_contacts=False)
     if _is_demo(request):
-        # The demo account's campaign reaches the demo number alone, whatever is picked.
-        summary.update(sendable=1, limit_applied=1)
+        # The demo account's campaign reaches the demo number alone, whatever is
+        # picked, so its count is 1 at once: no counting through every business,
+        # which on a slow server kept Continue to campaign shut while it ran.
+        return AudienceSummary(**_DEMO_SUMMARY)
+    summary, _ = _build(db, filters, with_contacts=False)
     return AudienceSummary(**summary)
+
+
+_DEMO_SUMMARY = dict(total_businesses=1, with_phone=1, already_contacted=0, never_contacted=1,
+                     sendable=1, limit_applied=1, opted_out=0)
 
 
 def _is_demo(request: Request) -> bool:
@@ -331,8 +337,11 @@ def _demo_audience(db: Session, filters: AudienceFilters, summary: dict) -> list
     number = demo_account.demo_number()
     if not number:
         raise HTTPException(status_code=409, detail="No demo number is set on the server (DEMO_NUMBER).")
-    _, pool = _build(db, filters.model_copy(update={"include_already_contacted": True, "limit": 1}),
-                     with_contacts=True)
+    fields = ("name", "category", "district", "state")
+    pool = []
+    if not all((os.environ.get("DEMO_" + f.upper()) or "").strip() for f in fields[:3]):
+        _, pool = _build(db, filters.model_copy(update={"include_already_contacted": True, "limit": 1}),
+                         with_contacts=True)
     contact = dict(pool[0]) if pool else {"name": "Demo"}
     contact["phone"] = number
     # What the server's .env sets for the demo (DEMO_NAME, DEMO_CATEGORY,
@@ -350,9 +359,11 @@ def _demo_audience(db: Session, filters: AudienceFilters, summary: dict) -> list
 @router.post("/preview", response_model=AudiencePreview)
 def audience_preview(filters: AudienceFilters, request: Request, db: Session = Depends(get_db)):
     """The contacts a campaign would be created with, ready to hand over."""
-    summary, contacts = _build(db, filters, with_contacts=True)
     if _is_demo(request):
+        summary = dict(_DEMO_SUMMARY)
         contacts = _demo_audience(db, filters, summary)
+        return AudiencePreview(**summary, contacts=contacts)
+    summary, contacts = _build(db, filters, with_contacts=True)
     logger.info(
         f"audience event=AUDIENCE_SELECTED selection={_selection(filters)} branches={filters.branches} "
         f"limit={filters.limit} "
