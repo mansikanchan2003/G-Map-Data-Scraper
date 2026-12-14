@@ -353,8 +353,9 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
         {/* Not on the demo account (12 Dec 2026): its card above stands in for this section. */}
         {!showRemoved && !demo && <LeadsBlock leads={leads} onOpen={openRow} />}
 
-        {/* Who to call today, most likely to apply first (12 Dec 2026). */}
-        {!showRemoved && !demo && <CallTodayBlock onOpen={openRow} />}
+        {/* Who to call today, most likely to apply first (12 Dec 2026): behind a button,
+            in a popup, since 14 Dec 2026 (the user). */}
+        {!showRemoved && !demo && <CallTodayLauncher onOpen={openRow} />}
 
         {!showRemoved && (
           <>
@@ -663,10 +664,76 @@ const CHANCE: Record<'high' | 'medium' | 'low', { label: string; chip: string; b
  * Who to call today (12 Dec 2026): every call due by tonight from the call plan, the most likely
  * to apply first, with why in plain words. An order to call in, not a measured chance.
  */
-const CallTodayBlock: React.FC<{ onOpen: (phone: string) => void }> = ({ onOpen }) => {
+const PILL: Record<'high' | 'medium' | 'low', string> = {
+  high: 'bg-emerald-400 text-emerald-950',
+  medium: 'bg-amber-400 text-amber-950',
+  low: 'bg-slate-200 text-slate-800',
+};
+
+/**
+ * The button that opens Who to call today in a popup (14 Dec 2026): the list is
+ * hidden until asked for. It shows how many calls are due and the High, Medium
+ * and Low counts, so the page still says at a glance whether there is work.
+ */
+const CallTodayLauncher: React.FC<{ onOpen: (phone: string) => void }> = ({ onOpen }) => {
   const [data, setData] = useState<CallToday | null>(null);
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => { fetchCallToday().then(setData).catch(() => setFailed(true)); }, []);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  if (failed) return null;
+  const n = data?.calls.length ?? 0;
+  return (
+    <>
+      <button onClick={() => setOpen(true)}
+        className="group w-full text-left rounded-2xl overflow-hidden shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        style={{ background: 'linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #3730a3 100%)' }}>
+        <div className="relative px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-white">
+          <span className="material-symbols-outlined absolute -right-3 -bottom-8 text-[110px] text-white/10 pointer-events-none select-none">call</span>
+          <div className="flex items-center gap-2.5">
+            <span className="h-9 w-9 rounded-lg flex items-center justify-center bg-emerald-400 text-indigo-950 group-hover:scale-105 transition-transform">
+              <Icon name="phone_in_talk" className="text-[20px]" />
+            </span>
+            <div>
+              <div className="text-[15px] font-semibold">Who to call today?
+                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-white/15 text-xs font-bold align-middle">{data ? n : '…'}</span></div>
+              <div className="text-xs text-white/65">{data && n === 0 ? 'No calls due today' : 'Click to see the list, most likely to apply first'}</div>
+            </div>
+          </div>
+          <div className="relative flex items-center gap-2 text-[11.5px]">
+            {/* Solid colours here, so the three read at a glance on the dark strip; shown at 0 too. */}
+            {data && (['high', 'medium', 'low'] as const).map(k => (
+              <span key={k} className={`px-2.5 py-0.5 rounded-full font-bold shadow-sm ${PILL[k]}`}>{CHANCE[k].label} {data.counts[k]}</span>
+            ))}
+            <span className="h-7 px-2.5 rounded-lg bg-white/15 group-hover:bg-white/25 flex items-center gap-1 font-semibold transition-colors">
+              Open<Icon name="open_in_new" className="text-[15px]" /></span>
+          </div>
+        </div>
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
+          onClick={() => setOpen(false)}>
+          <div className="relative w-full max-w-5xl my-auto" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setOpen(false)} title="Close (Esc)"
+              className="absolute top-3 right-3 z-10 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center">
+              <Icon name="close" className="text-[18px]" /></button>
+            <CallTodayBlock preload={data} onOpen={phone => { setOpen(false); onOpen(phone); }} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+const CallTodayBlock: React.FC<{ onOpen: (phone: string) => void; preload?: CallToday | null }> = ({ onOpen, preload }) => {
+  const [data, setData] = useState<CallToday | null>(preload ?? null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { if (!preload) fetchCallToday().then(setData).catch(() => setFailed(true)); }, [preload]);
   const calls = data?.calls || [];
   const more = useShowMore(calls, 6);
   if (failed) return null;
@@ -674,7 +741,7 @@ const CallTodayBlock: React.FC<{ onOpen: (phone: string) => void }> = ({ onOpen 
   return (
     <section className="rounded-2xl overflow-hidden shadow-md"
       style={{ background: 'linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #3730a3 100%)' }}>
-      <div className="relative px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-white">
+      <div className="relative px-5 py-4 pr-14 flex flex-wrap items-center justify-between gap-3 text-white">
         <span className="material-symbols-outlined absolute -right-4 -bottom-10 text-[140px] text-white/10 pointer-events-none select-none">call</span>
         <div className="flex items-center gap-2.5">
           <span className="h-9 w-9 rounded-lg flex items-center justify-center bg-emerald-400 text-indigo-950">
