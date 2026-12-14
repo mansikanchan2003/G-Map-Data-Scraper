@@ -7,9 +7,10 @@ contacted should be reached again. Those questions are answered here so the
 campaign builder receives a finished contact list rather than a raw export.
 """
 import logging
+import os
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
@@ -305,16 +306,53 @@ def _build(db: Session, f: AudienceFilters, with_contacts: bool):
 
 
 @router.post("/summary", response_model=AudienceSummary)
-def audience_summary(filters: AudienceFilters, db: Session = Depends(get_db)):
+def audience_summary(filters: AudienceFilters, request: Request, db: Session = Depends(get_db)):
     """Counts for the current selection, without building the contact list."""
     summary, _ = _build(db, filters, with_contacts=False)
+    if _is_demo(request):
+        # The demo account's campaign reaches the demo number alone, whatever is picked.
+        summary.update(sendable=1, limit_applied=1)
     return AudienceSummary(**summary)
 
 
+def _is_demo(request: Request) -> bool:
+    """Signed in as the demo account (services/demo_account); set by the session gate."""
+    return bool(getattr(request.state, "demo", False))
+
+
+def _demo_audience(db: Session, filters: AudienceFilters, summary: dict) -> list:
+    """
+    The demo account's audience: one person, the demo number, whatever was
+    picked (the user, 14 Dec 2026). The first business of the selection, the
+    already messaged included, lends its name and details for the template's
+    blanks; with none, the contact is the demo number alone.
+    """
+    from src.services import demo_account
+    number = demo_account.demo_number()
+    if not number:
+        raise HTTPException(status_code=409, detail="No demo number is set on the server (DEMO_NUMBER).")
+    _, pool = _build(db, filters.model_copy(update={"include_already_contacted": True, "limit": 1}),
+                     with_contacts=True)
+    contact = dict(pool[0]) if pool else {"name": "Demo"}
+    contact["phone"] = number
+    # What the server's .env sets for the demo (DEMO_NAME, DEMO_CATEGORY,
+    # DEMO_DISTRICT, DEMO_STATE) wins over the business's own details.
+    for field in ("name", "category", "district", "state"):
+        value = (os.environ.get("DEMO_" + field.upper()) or "").strip()
+        if value:
+            contact[field] = value
+    # Sent as the template's values, so they fill its blanks as they are.
+    contact["variables"] = {k: contact[k] for k in ("name", "category", "district", "state") if contact.get(k)}
+    summary.update(sendable=1, limit_applied=1)
+    return [contact]
+
+
 @router.post("/preview", response_model=AudiencePreview)
-def audience_preview(filters: AudienceFilters, db: Session = Depends(get_db)):
+def audience_preview(filters: AudienceFilters, request: Request, db: Session = Depends(get_db)):
     """The contacts a campaign would be created with, ready to hand over."""
     summary, contacts = _build(db, filters, with_contacts=True)
+    if _is_demo(request):
+        contacts = _demo_audience(db, filters, summary)
     logger.info(
         f"audience event=AUDIENCE_SELECTED selection={_selection(filters)} branches={filters.branches} "
         f"limit={filters.limit} "

@@ -5330,3 +5330,25 @@ def test_an_english_template_can_say_personal_guidance_needed():
     assert len(campaign_buttons.ENGLISH) <= 25                                   # Meta's button limit
     assert campaign_buttons.is_webinar("Personal Guidance Needed")
     assert campaign_buttons.is_webinar("Personal Guidance Chahiye")
+
+
+def test_the_demo_audience_is_the_demo_number_whatever_is_picked(db, client, as_demo):
+    # Nothing in the selection at all: still one person, the demo number.
+    f = {"states": ["Nowhere"]}
+    assert client.post("/api/v1/whatsapp/audience/summary", json=f).json()["sendable"] == 1
+    out = client.post("/api/v1/whatsapp/audience/preview", json=f).json()
+    assert out["sendable"] == 1 and [c["phone"] for c in out["contacts"]] == [DEMO]
+
+
+def test_others_see_the_real_audience(db, client):
+    _as("op@eko.co.in", "operator")
+    assert client.post("/api/v1/whatsapp/audience/summary", json={"states": ["Nowhere"]}).json()["sendable"] == 0
+
+
+def test_the_demo_contact_takes_its_details_from_the_env(db, client, as_demo, monkeypatch):
+    monkeypatch.setenv("DEMO_NAME", "Demo User")
+    monkeypatch.setenv("DEMO_CATEGORY", "Hardware Shop")
+    monkeypatch.setenv("DEMO_DISTRICT", "AMBALA")
+    [c] = client.post("/api/v1/whatsapp/audience/preview", json={"states": ["Nowhere"]}).json()["contacts"]
+    assert c["phone"] == DEMO
+    assert c["variables"] == {"name": "Demo User", "category": "Hardware Shop", "district": "AMBALA"}
