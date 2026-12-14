@@ -648,8 +648,11 @@ def create_campaign(req: WhatsAppCampaignCreate, background_tasks: BackgroundTas
             raise HTTPException(status_code=409, detail="No demo number is set on the server (DEMO_NUMBER).")
         # The name and the template's fields the presenter typed are kept; the number never is.
         given = (req.contacts or [{}])[0] or {}
+        # The business id is kept too: a template filled from scraped data
+        # ({{category}}, {{district}}) takes its values from that business.
         contacts = [{"phone": locked, "name": (given.get("name") or "Demo"),
-                     "variables": given.get("variables") or None}]
+                     "variables": given.get("variables") or None,
+                     "business_id": given.get("business_id")}]
 
     # Validation passes, create Campaign record
     campaign_service = WhatsAppCampaignService(db)

@@ -5261,6 +5261,25 @@ def test_the_demo_account_sends_to_the_demo_number_alone(db, client, launching, 
                        json={"reason": "not now"}).status_code == 403
 
 
+def test_a_demo_campaign_from_business_data_fills_the_business_blanks(db, client, launching, as_demo):
+    # A template with {{category}}, sent from scraped data: the first business fills it.
+    from src.models import Business
+    tmpl, biz = uuid.uuid4().hex, uuid.uuid4().hex
+    db.add(WhatsAppTemplate(template_id=tmpl, name="Hindi video", status="APPROVED", origin="agent",
+                            body="Namaste {{name}}, {{category}} ke saath CSP kholiye: {{link}}",
+                            generation={"variables": ["category"]}))
+    db.add(Business(business_id=biz, job_id="J1", name="Sharma Mobile", phone="+919000006666", category="Mobile shop",
+                    source_query="q", dedup_key="demo-k"))
+    db.commit()
+    r = client.post("/api/v1/whatsapp/campaigns", json={
+        "name": "Live demo", "template_id": tmpl, "account_id": launching["account"],
+        "data_source_type": "scraped", "contacts": [{"name": "Sharma Mobile", "phone": "+919000006666",
+                                                     "business_id": biz}]})
+    assert r.status_code == 200, r.text
+    rec = db.query(WhatsAppCampaignRecipient).filter_by(campaign_id=r.json()["campaign_id"]).one()
+    assert (rec.phone, rec.status, rec.variables["category"]) == (DEMO, "PENDING", "Mobile shop")
+
+
 def test_the_demo_account_cannot_send_without_a_demo_number(db, client, launching, as_demo, monkeypatch):
     monkeypatch.delenv("DEMO_NUMBER")
     r = client.post("/api/v1/whatsapp/campaigns", json={
