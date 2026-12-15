@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { approveUser, createUser, fetchUsers, rejectUser, revokeUser, setInboxScope, setUserTabs, type AuthUser, type GrantRole } from '../api';
+import { approveUser, createUser, fetchUsers, rejectUser, resetUserPinTwin, revokeUser, setInboxScope, setUserTabs, type AuthUser, type GrantRole } from '../api';
 
 /**
  * The approvals queue.
@@ -267,6 +267,20 @@ export const ApprovalsView: React.FC = () => {
     }
   };
 
+  // pinTwin (15 Dec 2026): a lost or changed phone. The next sign-in asks for a number and a PIN again.
+  const resetPinTwin = async (user: AuthUser) => {
+    if (!window.confirm(`Reset ${user.email}'s pinTwin PIN? Their next sign-in asks for their mobile number and a new PIN.`)) return;
+    setBusyId(user.user_id);
+    try {
+      await resetUserPinTwin(user.user_id);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || 'Could not reset the pinTwin PIN.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const decide = async (user: AuthUser, approve: boolean) => {
     if (!approve) {
       const reason = window.prompt(`Decline ${user.email}? You can give a reason (optional):`, '');
@@ -510,7 +524,33 @@ export const ApprovalsView: React.FC = () => {
                           >
                             Restore access
                           </button>
+                        ) : u.status === 'APPROVED' && u.pintwin_set_at && u.role === 'admin' ? (
+                          <button
+                            onClick={() => resetPinTwin(u)}
+                            disabled={busyId === u.user_id}
+                            title="Lost or changed phone: their next sign-in sets up pinTwin again"
+                            className="h-7 px-2.5 rounded text-[11px] font-semibold border
+                                       border-sky-900 bg-slate-900 text-sky-300
+                                       hover:bg-sky-950 transition-colors cursor-pointer
+                                       disabled:opacity-40 inline-flex items-center gap-1"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">shield_lock</span>Reset PIN
+                          </button>
                         ) : u.role !== 'admin' ? (
+                          <>
+                          {u.pintwin_set_at && (
+                            <button
+                              onClick={() => resetPinTwin(u)}
+                              disabled={busyId === u.user_id}
+                              title="Lost or changed phone: their next sign-in sets up pinTwin again"
+                              className="h-7 px-2.5 rounded text-[11px] font-semibold border
+                                         border-sky-900 bg-slate-900 text-sky-300
+                                         hover:bg-sky-950 transition-colors cursor-pointer
+                                         disabled:opacity-40 inline-flex items-center gap-1"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">shield_lock</span>Reset PIN
+                            </button>
+                          )}
                           <button
                             onClick={() => revoke(u)}
                             disabled={busyId === u.user_id}
@@ -521,6 +561,7 @@ export const ApprovalsView: React.FC = () => {
                           >
                             Remove access
                           </button>
+                          </>
                         ) : (
                           <span className="text-[11px] text-slate-600">—</span>
                         )}

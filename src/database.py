@@ -111,6 +111,9 @@ def _migrate_db(eng) -> None:
             "reset_code_attempts": "INTEGER NOT NULL DEFAULT 0",
             "allowed_tabs": "JSON",
             "inbox_scope": "VARCHAR(20)",
+            "pintwin_mobile": "VARCHAR(10)",
+            "pintwin_pin_hash": "VARCHAR(64)",
+            "pintwin_set_at": "DATETIME",
         }
         with eng.connect() as conn:
             for name, ddl in added.items():

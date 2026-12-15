@@ -299,16 +299,20 @@ def finish_password_reset(db: Session, user: Optional[User], code: str, new_pass
     return True
 
 
-def issue_token(user: User) -> str:
+def issue_token(user: User, second_step: bool = False) -> str:
+    """A session. `second_step`: issued after the pinTwin PIN, which a session needs while pinTwin is on."""
     now = datetime.now(timezone.utc)
+    claims = {
+        "sub": user.user_id,
+        "email": user.email,
+        "role": user.role,
+        "iat": now,
+        "exp": now + timedelta(hours=TOKEN_TTL_HOURS),
+    }
+    if second_step:
+        claims["2s"] = 1
     return jwt.encode(
-        {
-            "sub": user.user_id,
-            "email": user.email,
-            "role": user.role,
-            "iat": now,
-            "exp": now + timedelta(hours=TOKEN_TTL_HOURS),
-        },
+        claims,
         jwt_secret(),
         algorithm="HS256",
     )
@@ -331,6 +335,11 @@ def user_from_token(db: Session, token: str) -> Optional[User]:
     """
     payload = read_token(token)
     if not payload:
+        return None
+    # While pinTwin is on, a session from the password alone (or from before it
+    # was switched on) is not enough: everyone passes the PIN step once.
+    from src.services import pintwin_signin
+    if pintwin_signin.enabled() and not payload.get("2s"):
         return None
     user = db.query(User).filter(User.user_id == payload.get("sub")).first()
     if not user or user.status != "APPROVED":

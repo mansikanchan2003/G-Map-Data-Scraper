@@ -84,6 +84,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
     if (!response.ok) {
       let errorDetail = `HTTP ${response.status}: ${response.statusText}`;
+      let errorCode: string | undefined;
       // The body can be read only once (17 Nov 2026: reading it again after a
       // failed json() hid every refusal's reason behind "body stream already read").
       const errorText = await response.text().catch(() => '');
@@ -95,6 +96,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
           errorDetail = typeof errorJson.detail === 'string'
             ? errorJson.detail
             : (errorJson.detail.message || JSON.stringify(errorJson.detail));
+          if (typeof errorJson.detail === 'object' && typeof errorJson.detail.code === 'string') {
+            errorCode = errorJson.detail.code;
+          }
         } else if (errorJson.error?.message) {
           errorDetail = errorJson.error.message;
         } else if (errorJson.message) {
@@ -109,6 +113,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         status: response.status,
         endpoint: normalizedEndpoint,
         isNetworkError: false,
+        code: errorCode,
       };
       throw apiErr;
     }
@@ -586,6 +591,48 @@ export interface AuthUser {
   home_tab?: string | null;
   /** The simple Applications page, for a teammate without a technical background. */
   simple_view?: boolean;
+  /** When this person set their pinTwin PIN; null means their next sign-in sets it up. */
+  pintwin_set_at?: string | null;
+}
+
+/**
+ * The password (or Google) was right, and the pinTwin step comes next (15 Dec 2026).
+ * setup: first time (mobile, SMS code, PIN twice); verify: the PIN through a one-time
+ * key; reset: Forgot PIN. The number is only ever shown masked.
+ */
+export interface SecondStep {
+  two_step: 'setup' | 'verify' | 'reset';
+  step: 'mobile' | 'otp' | 'pin1' | 'pin2' | 'enter';
+  mobile_hint: string | null;
+}
+
+/** A key strip: the ten digits under positions 0 to 9, good for expires_in seconds. Never stored. */
+export interface PinTwinStrip extends SecondStep {
+  strip: string;
+  expires_in: number;
+}
+
+export function isSecondStep(x: unknown): x is SecondStep {
+  return !!x && typeof x === 'object' && 'two_step' in (x as object);
+}
+
+const PT = '/api/v1/auth/pintwin';
+export const pinTwin = {
+  sendOtp: (mobile?: string) =>
+    request<SecondStep>(`${PT}/send-otp`, { method: 'POST', body: JSON.stringify({ mobile: mobile ?? null }) }),
+  verifyOtp: (otp: string) =>
+    request<SecondStep>(`${PT}/verify-otp`, { method: 'POST', body: JSON.stringify({ otp }) }),
+  key: () => request<PinTwinStrip>(`${PT}/key`, { method: 'POST' }),
+  /** The four digits typed through the strip: the PIN encoded by that key, never the PIN. */
+  pin: (digits: string) =>
+    request<SecondStep | AuthUser>(`${PT}/pin`, { method: 'POST', body: JSON.stringify({ digits }) }),
+  forgot: () => request<SecondStep>(`${PT}/forgot`, { method: 'POST' }),
+  startOver: () => request<SecondStep>(`${PT}/start-over`, { method: 'POST' }),
+};
+
+/** Admin: clears someone's pinTwin set-up (a lost or changed phone); their next sign-in sets it up again. */
+export async function resetUserPinTwin(userId: string): Promise<AuthUser> {
+  return request<AuthUser>(`/api/v1/auth/users/${encodeURIComponent(userId)}/pintwin-reset`, { method: 'POST' });
 }
 
 export interface SignupResult {
@@ -626,8 +673,8 @@ export async function changePassword(email: string, currentPassword: string,
   });
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  return request<AuthUser>('/api/v1/auth/login', {
+export async function login(email: string, password: string): Promise<AuthUser | SecondStep> {
+  return request<AuthUser | SecondStep>('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
@@ -645,8 +692,8 @@ export async function fetchGoogleConfig(): Promise<GoogleConfig> {
  * becomes an access request instead (status PENDING), like Request access.
  */
 export async function googleSignIn(credential: string,
-                                   role?: 'member' | 'manager' | 'operator'): Promise<AuthUser | SignupResult> {
-  return request<AuthUser | SignupResult>('/api/v1/auth/google', {
+                                   role?: 'member' | 'manager' | 'operator'): Promise<AuthUser | SignupResult | SecondStep> {
+  return request<AuthUser | SignupResult | SecondStep>('/api/v1/auth/google', {
     method: 'POST', body: JSON.stringify({ credential, role: role || null }),
   });
 }

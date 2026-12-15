@@ -137,6 +137,12 @@ services:
       # the app makes a random key once in data/.auth_jwt_secret; never the
       # database password. SMTP is optional: approvals still appear in the queue.
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
+      # pinTwin, the second sign-in step (15 Dec 2026). Off unless PINTWIN_ENABLED=1.
+      # PINTWIN_PIN_SECRET keys the PIN fingerprints (32+ characters); without it the
+      # app makes one in data/.pintwin_pin_secret. Losing it means every PIN is set again.
+      PINTWIN_ENABLED: ${PINTWIN_ENABLED:-0}
+      PINTWIN_BASE_URL: ${PINTWIN_BASE_URL:-}
+      PINTWIN_PIN_SECRET: ${PINTWIN_PIN_SECRET:-}
       # The first admin's address (required; deploy.sh checks) and its first password,
       # read only while that account has none; it never overwrites one already set.
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}

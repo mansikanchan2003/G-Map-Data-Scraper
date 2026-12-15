@@ -140,6 +140,10 @@ Google Maps ──► Businesses ──► WhatsApp campaign ──► "Interest
 ### 8. Administration
 
 - **Sign-in.** Email and password, or Google, restricted to the organisation's domain.
+- **pinTwin, the second step** (on with `PINTWIN_ENABLED=1`). After the password, a
+  person types their PIN through a one-time pinTwin key strip. The first time they
+  add their mobile number, confirm an SMS code and set the PIN. An admin can
+  reset someone's PIN from Access Requests (lost or changed phone).
 - **Access requests.** People request access and an admin approves them. An admin can
   also **create users** directly.
 - **Roles:**
@@ -402,6 +406,12 @@ push. Deploys refuse a commit whose CI is not green.
   - the WhatsApp webhook, checked by Meta's signature;
   - the call webhooks, checked by shared secrets;
   - tracking redirects and the personal upload page, checked by their tokens.
+- **pinTwin second step.**
+  - Every pinTwin call is made by the server; the browser never calls pinTwin.
+  - The browser gets only the key strip and a masked number, never the OTP or a key id.
+  - The PIN is never stored or logged. DISHA keeps an HMAC fingerprint of it, keyed
+    by `PINTWIN_PIN_SECRET`, because pinTwin has no call to check a PIN.
+  - Keys and the first PIN entry stay in the API's memory for one sign-in only.
 - **Least privilege.**
   - View-only members cannot change anything; the server enforces it.
   - Admin-only actions are checked on the server.

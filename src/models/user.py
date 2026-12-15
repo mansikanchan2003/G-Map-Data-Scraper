@@ -49,6 +49,12 @@ class User(Base):
     reset_code_hash = Column(String(64), nullable=True)
     reset_code_sent_at = Column(DateTime(timezone=True), nullable=True)
     reset_code_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    # pinTwin, the second sign-in step (15 Dec 2026): the mobile number it is set up
+    # for, and a keyed fingerprint of the PIN (HMAC under PINTWIN_PIN_SECRET), never
+    # the PIN. Both empty: the next sign-in sets it up.
+    pintwin_mobile = Column(String(10), nullable=True)
+    pintwin_pin_hash = Column(String(64), nullable=True)
+    pintwin_set_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(),
                         onupdate=func.now(), nullable=False)

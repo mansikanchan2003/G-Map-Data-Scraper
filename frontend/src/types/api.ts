@@ -171,6 +171,8 @@ export interface ApiError {
   status?: number;
   endpoint?: string;
   isNetworkError?: boolean;
+  /** A refusal's code, when the server gives one (the pinTwin step: otp, pin, mismatch, expired, restart...). */
+  code?: string;
 }
 
 export interface GoogleSheetsExportResult {

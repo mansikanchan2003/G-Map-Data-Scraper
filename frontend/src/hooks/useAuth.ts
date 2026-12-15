@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   fetchMe, googleSignIn as apiGoogle, login as apiLogin, logout as apiLogout, signup as apiSignup,
-  type AuthUser, type SignupResult,
+  isSecondStep, type AuthUser, type SecondStep, type SignupResult,
 } from '../api';
 import { showTicketAlertsAgain } from '../utils/ticketAlerts';
 
@@ -27,18 +27,26 @@ export function useAuth() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  // With pinTwin on, the password only opens the second step: no user until the PIN.
+  const login = useCallback(async (email: string, password: string): Promise<AuthUser | SecondStep> => {
     const me = await apiLogin(email, password);
+    if (isSecondStep(me)) return me;
     showTicketAlertsAgain();   // every sign-in shows the ticket alerts again
     setUser(me);
     return me;
+  }, []);
+
+  /** The pinTwin step is done: the session is set, and this is who signed in. */
+  const finish = useCallback((me: AuthUser) => {
+    showTicketAlertsAgain();
+    setUser(me);
   }, []);
 
   // Google: signed in when the account is approved; a request otherwise.
   const google = useCallback(async (credential: string, role?: 'member' | 'manager' | 'operator') => {
     const res = await apiGoogle(credential, role);
     if ('user_id' in res) { showTicketAlertsAgain(); setUser(res); }
-    return res as AuthUser | SignupResult;
+    return res as AuthUser | SignupResult | SecondStep;
   }, []);
 
   const logout = useCallback(async () => {
@@ -51,5 +59,5 @@ export function useAuth() {
     }
   }, []);
 
-  return { user, loading, login, google, logout, signup: apiSignup, refresh };
+  return { user, loading, login, google, logout, finish, signup: apiSignup, refresh };
 }

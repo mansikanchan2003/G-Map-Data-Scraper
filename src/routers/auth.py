@@ -18,6 +18,7 @@ from src.database import get_db
 from src.models import User
 from src.services import auth_service as auth
 from src.services import notifier
+from src.services import pintwin_signin as pintwin
 
 logger = logging.getLogger("gmap_scraper.auth")
 
@@ -75,6 +76,8 @@ class UserResponse(BaseModel):
     # The tab this person lands on, and the simple Applications page (auth_service.ui_prefs).
     home_tab: Optional[str] = None
     simple_view: bool = False
+    # When this person set their pinTwin PIN; empty means their next sign-in sets it up.
+    pintwin_set_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -242,13 +245,161 @@ def login(payload: LoginRequest, response: Response, request: Request, db: Sessi
             auth.login_failed(email, ip)
         raise refused
     auth.login_succeeded(email)
+    return _after_first_step(user, response, db, "password")
 
+
+def _after_first_step(user: User, response: Response, db: Session, via: str):
+    """
+    The password (or Google) is right. With pinTwin off, that is a session. With it
+    on, it is only a second-step cookie: the session comes after the PIN.
+    """
+    if pintwin.enabled():
+        ch = pintwin.begin(user)
+        response.delete_cookie(auth.COOKIE_NAME, path="/")
+        _set_second_step_cookie(response, pintwin.cookie_for(ch, auth.jwt_secret()))
+        logger.info(f"auth event=SECOND_STEP email={user.email} mode={ch.mode} via={via}")
+        return pintwin.state(ch)
+    return _signed_in(user, response, db, via)
+
+
+def _signed_in(user: User, response: Response, db: Session, via: str, second_step: bool = False):
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
-
-    _set_session_cookie(response, auth.issue_token(user))
-    logger.info(f"auth event=LOGIN email={email} role={user.role}")
+    _set_session_cookie(response, auth.issue_token(user, second_step=second_step))
+    logger.info(f"auth event=LOGIN email={user.email} role={user.role} via={via}")
     return as_response(user)
+
+
+def _set_second_step_cookie(response: Response, token: str) -> None:
+    response.set_cookie(pintwin.COOKIE_NAME, token, httponly=True,
+                        secure=_public_app_url().startswith("https://"), samesite="strict",
+                        max_age=pintwin.CHALLENGE_TTL, path="/")
+
+
+# --------------------------------------------------------------------------
+# pinTwin: the second step (15 Dec 2026)
+#
+# Every pinTwin call is made here, by the server. The browser sends the mobile
+# number, the SMS code and the four digits it typed through the key strip; it
+# gets back only the strip, the step and a masked number. Bodies are not logged.
+# --------------------------------------------------------------------------
+
+class PinTwinMobile(BaseModel):
+    mobile: Optional[str] = Field(None, max_length=20)
+
+
+class PinTwinOtp(BaseModel):
+    otp: str = Field(..., max_length=10)
+
+
+class PinTwinPin(BaseModel):
+    # The four digits typed through the key strip: the PIN encoded with that key, never the PIN.
+    digits: str = Field(..., max_length=4)
+
+
+def _challenge(request: Request) -> pintwin.Challenge:
+    if not pintwin.enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    ch = pintwin.from_cookie(request.cookies.get(pintwin.COOKIE_NAME, ""), auth.jwt_secret())
+    if not ch:
+        raise HTTPException(status_code=401, detail={"message": "Your sign-in timed out. Please sign in again.",
+                                                     "code": "restart"})
+    return ch
+
+
+def _step(ch: pintwin.Challenge, fn, *args):
+    with ch.lock:   # one pinTwin call at a time per person: pinTwin locks the number for 5 s
+        try:
+            return fn(ch, *args)
+        except pintwin.StepError as err:
+            if err.code == "restart":
+                pintwin.end(ch)
+            raise HTTPException(status_code=err.status, detail={"message": err.message, "code": err.code})
+
+
+@router.get("/pintwin/state")
+def pintwin_state(request: Request):
+    return pintwin.state(_challenge(request))
+
+
+@router.post("/pintwin/send-otp")
+def pintwin_send_otp(payload: PinTwinMobile, request: Request):
+    ch = _challenge(request)
+    return _step(ch, pintwin.send_otp, payload.mobile)
+
+
+@router.post("/pintwin/verify-otp")
+def pintwin_verify_otp(payload: PinTwinOtp, request: Request):
+    ch = _challenge(request)
+    return _step(ch, pintwin.verify_otp, payload.otp)
+
+
+@router.post("/pintwin/key")
+def pintwin_key(request: Request):
+    """The key strip for the screen in front of the person. Never prefetched by the page."""
+    ch = _challenge(request)
+    return _step(ch, pintwin.key)
+
+
+@router.post("/pintwin/forgot")
+def pintwin_forgot(request: Request):
+    ch = _challenge(request)
+    return _step(ch, pintwin.forgot)
+
+
+@router.post("/pintwin/start-over")
+def pintwin_start_over(request: Request):
+    ch = _challenge(request)
+    return _step(ch, pintwin.start_over)
+
+
+@router.post("/pintwin/pin")
+def pintwin_pin(payload: PinTwinPin, request: Request, response: Response, db: Session = Depends(get_db)):
+    """One PIN entry, typed through the key on screen. The last one signs the person in."""
+    from types import SimpleNamespace
+    from src.services import audit
+
+    ch = _challenge(request)
+    user = db.query(User).filter(User.user_id == ch.user_id).first()
+    if not user or user.status != "APPROVED":
+        pintwin.end(ch)
+        raise HTTPException(status_code=403, detail={"message": "This account is not active.", "code": "restart"})
+    ip = client_ip(request)
+    if ch.mode == "verify":
+        wait = auth.login_locked(user.email, ip)
+        if wait:
+            pintwin.end(ch)
+            raise HTTPException(status_code=429, detail={
+                "message": f"Too many sign-in attempts. Try again in {wait} minute{'s' if wait > 1 else ''}.",
+                "code": "restart"})
+
+    result = _step(ch, pintwin.enter_pin, payload.digits)
+    if result is not None and "typed_fingerprint" not in result:
+        return result                                    # the next screen of set-up
+
+    if result is None:                                   # a PIN was just set
+        user.pintwin_mobile = ch.mobile
+        user.pintwin_pin_hash = ch.new_fingerprint
+        user.pintwin_set_at = datetime.now(timezone.utc)
+        logger.info(f"auth event=PINTWIN_SET email={user.email} mode={ch.mode}")
+    else:
+        import hmac
+        if not (user.pintwin_pin_hash and hmac.compare_digest(result["typed_fingerprint"], user.pintwin_pin_hash)):
+            ch.pin_wrong += 1
+            auth.login_failed(user.email, ip)
+            audit.write(SimpleNamespace(email=user.email, role=user.role), "POST", "/api/v1/auth/pintwin/pin", 401,
+                        {"refused": "wrong pinTwin PIN"})
+            if ch.pin_wrong >= pintwin.MAX_PIN_WRONG:
+                pintwin.end(ch)
+                raise HTTPException(status_code=401, detail={
+                    "message": "Too many wrong PINs. Please sign in again.", "code": "restart"})
+            raise HTTPException(status_code=401, detail={
+                "message": "That PIN is not right. Get a new key and try again.", "code": "wrong"})
+        auth.login_succeeded(user.email)
+    pintwin.end(ch)
+    audit.write(SimpleNamespace(email=user.email, role=user.role), "POST", "/api/v1/auth/pintwin/pin", 200, None)
+    response.delete_cookie(pintwin.COOKIE_NAME, path="/")
+    return _signed_in(user, response, db, "pintwin", second_step=True)
 
 
 # --------------------------------------------------------------------------
@@ -333,13 +484,10 @@ def google_sign_in(payload: GoogleRequest, response: Response, request: Request,
                 refused.status_code if refused else 200, None)
     if refused:
         raise refused
-    user.last_login_at = datetime.now(timezone.utc)
     if not user.full_name and claims.get("name"):
         user.full_name = claims["name"].strip()[:200]
     db.commit()
-    _set_session_cookie(response, auth.issue_token(user))
-    logger.info(f"auth event=LOGIN email={email} role={user.role} via=google")
-    return as_response(user)
+    return _after_first_step(user, response, db, "google")
 
 
 @router.post("/forgot-password")
@@ -436,6 +584,7 @@ def change_password(payload: ChangePasswordRequest, response: Response, db: Sess
 @router.post("/logout")
 def logout(response: Response):
     response.delete_cookie(auth.COOKIE_NAME, path="/")
+    response.delete_cookie(pintwin.COOKIE_NAME, path="/")
     return {"status": "signed out"}
 
 
@@ -593,6 +742,23 @@ class CreateUserRequest(BaseModel):
     password: Optional[str] = Field(None, max_length=200)
     tabs: Optional[List[str]] = None
     inbox_scope: Optional[str] = None
+
+
+@router.post("/users/{user_id}/pintwin-reset", response_model=UserResponse)
+def reset_pintwin(user_id: str, admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+    """
+    Clears someone's pinTwin set-up, for a lost or changed phone: their next sign-in
+    asks for a mobile number and a PIN again. Their open sessions stay as they are.
+    """
+    user = db.query(User).filter(User.user_id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="No such user")
+    user.pintwin_mobile = None
+    user.pintwin_pin_hash = None
+    user.pintwin_set_at = None
+    db.commit()
+    logger.info(f"auth event=PINTWIN_RESET email={user.email} by={admin.email}")
+    return as_response(user)
 
 
 @router.post("/users", response_model=UserResponse, status_code=201)

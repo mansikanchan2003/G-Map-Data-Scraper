@@ -1,7 +1,8 @@
 import { ForgotPasswordForm } from '../components/ForgotPasswordForm';
 import { GoogleButton } from '../components/GoogleButton';
+import { PinTwinDialog } from '../components/PinTwinDialog';
 import React, { useState } from 'react';
-import type { AuthUser, SignupResult } from '../api';
+import { isSecondStep, logout as apiLogout, type AuthUser, type SecondStep, type SignupResult } from '../api';
 
 /**
  * The way in, and the way to ask to be let in.
@@ -17,11 +18,14 @@ import type { AuthUser, SignupResult } from '../api';
  */
 
 interface Props {
-  onLogin: (email: string, password: string) => Promise<AuthUser>;
+  /** A user, or (with pinTwin on) the second step to finish first. */
+  onLogin: (email: string, password: string) => Promise<AuthUser | SecondStep>;
   onSignup: (email: string, password: string, fullName?: string,
              role?: 'member' | 'manager' | 'operator') => Promise<{ message: string }>;
   /** Google's sign-in: signs in an approved account, or sends a request for a new one. */
-  onGoogle?: (credential: string, role?: 'member' | 'manager' | 'operator') => Promise<AuthUser | SignupResult>;
+  onGoogle?: (credential: string, role?: 'member' | 'manager' | 'operator') => Promise<AuthUser | SignupResult | SecondStep>;
+  /** The pinTwin step finished: the person is signed in. */
+  onSignedIn?: (user: AuthUser) => void;
 }
 
 const ALLOWED_DOMAIN = 'eko.co.in';
@@ -99,7 +103,8 @@ const Illustration: React.FC = () => (
   </svg>
 );
 
-export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle }) => {
+export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle, onSignedIn }) => {
+  const [second, setSecond] = useState<SecondStep | null>(null);
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -120,7 +125,8 @@ export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle }) => {
     setNotice(null);
     try {
       if (mode === 'login') {
-        await onLogin(email.trim(), password);
+        const res = await onLogin(email.trim(), password);
+        if (isSecondStep(res)) { setSecond(res); setPassword(''); }
       } else {
         const res = await onSignup(email.trim(), password, fullName.trim() || undefined, role);
         setNotice(res.message);
@@ -143,7 +149,8 @@ export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle }) => {
     try {
       const res = await onGoogle(credential, mode === 'signup' ? role : undefined);
       // Signed in: the app takes over. A request: say so, like the form does.
-      if (!('user_id' in res)) { setNotice(res.message); setMode('login'); }
+      if (isSecondStep(res)) setSecond(res);
+      else if (!('user_id' in res)) { setNotice(res.message); setMode('login'); }
     } catch (err: any) {
       setError(err?.message || 'Google sign-in failed. Try again.');
     } finally {
@@ -165,6 +172,11 @@ export const LoginView: React.FC<Props> = ({ onLogin, onSignup, onGoogle }) => {
   return (
     <div className="min-h-screen w-full bg-slate-950 text-slate-100 grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[1.05fr_1fr]">
       <style>{STYLE}</style>
+      {second && (
+        <PinTwinDialog initial={second}
+          onDone={u => { setSecond(null); onSignedIn?.(u); }}
+          onCancel={() => { setSecond(null); apiLogout().catch(() => undefined); }} />
+      )}
 
       {/* The story: DISHA, and the four steps of its work */}
       <aside className="relative overflow-hidden text-white px-6 pt-7 pb-8 sm:px-10 lg:px-14 lg:py-12 flex flex-col rounded-b-[2rem] lg:rounded-none"

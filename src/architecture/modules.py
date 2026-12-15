@@ -22,7 +22,7 @@ MODULES: Dict[str, List[str]] = {
     "platform": [
         "config", "database", "roles", "background", "worker", "main", "architecture/",
         "utils/", "schemas/common", "evals/",
-        "services/auth_service", "services/audit", "services/agent_controls", "services/agent_telemetry",
+        "services/auth_service", "services/pintwin_client", "services/pintwin_signin", "services/audit", "services/agent_controls", "services/agent_telemetry",
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",

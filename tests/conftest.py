@@ -38,7 +38,7 @@ def signed_in_by_default(request, monkeypatch):
     code path in play: routes are still resolved through it, so a route that
     forgets its dependencies still fails here the way it would in production.
     """
-    if request.node.fspath.basename == "test_auth.py":
+    if request.node.fspath.basename in ("test_auth.py", "test_pintwin_signin.py", "test_pintwin_live.py"):
         yield
         return
 
