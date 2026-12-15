@@ -83,6 +83,20 @@ def send_otp(number: str) -> bool:
     return reply.ok(1)
 
 
+def send_otp_keep_code(number: str) -> Optional[str]:
+    """
+    Call 1, keeping the code pinTwin puts in its reply, for PINTWIN_SKIP_SMS only (no SMS
+    service yet, guide sections 3 and 8). The code stays on the server: the caller verifies
+    it at once and drops it. None when the call failed.
+    """
+    reply = _form("POST", "verification", "/customers/verification",
+                  {"id": f"mobile_number:{number}", "customer_id": number, "is_server_initiated": "true"})
+    if not reply.ok(1):
+        return None
+    code = str(reply.data.get("otp") or "")
+    return code or None
+
+
 def verify_otp(number: str, otp: str) -> str:
     """Call 2. 'ok', 'wrong' (type 13), 'none_sent' (type 12) or 'error'. id_token is dropped."""
     if not (otp.isdigit() and 3 <= len(otp) <= 10):

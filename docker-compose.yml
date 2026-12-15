@@ -143,6 +143,9 @@ services:
       PINTWIN_ENABLED: ${PINTWIN_ENABLED:-0}
       PINTWIN_BASE_URL: ${PINTWIN_BASE_URL:-}
       PINTWIN_PIN_SECRET: ${PINTWIN_PIN_SECRET:-}
+      # No SMS service yet: 1 verifies the number with the code in pinTwin's own reply
+      # (never sent to the page). Proves nothing about the phone: testing only.
+      PINTWIN_SKIP_SMS: ${PINTWIN_SKIP_SMS:-0}
       # The first admin's address (required; deploy.sh checks) and its first password,
       # read only while that account has none; it never overwrites one already set.
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}

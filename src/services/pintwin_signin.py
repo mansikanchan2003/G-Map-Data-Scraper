@@ -54,6 +54,16 @@ def enabled() -> bool:
     return (os.environ.get("PINTWIN_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def skip_sms() -> bool:
+    """
+    PINTWIN_SKIP_SMS (15 Dec 2026): no SMS service yet. pinTwin still returns the code in
+    its reply (guide 3), so the server verifies the number with it at once and the person
+    goes from the mobile number straight to the PIN. The code never reaches the page.
+    Nothing then proves the person holds that phone: for testing only, off once SMS works.
+    """
+    return (os.environ.get("PINTWIN_SKIP_SMS") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 class StepError(Exception):
     """A refusal the page shows as it is. `code` tells the page what to do next."""
 
@@ -247,6 +257,15 @@ def send_otp(ch: Challenge, mobile: Optional[str]) -> dict:
     wait = OTP_RESEND_GAP - (time.monotonic() - ch.otp_sent_at)
     if ch.otp_sends and wait > 0:
         raise StepError(f"Please wait {int(wait) + 1} seconds before asking for another code.", "wait", 429)
+    if skip_sms():
+        code = _call(pt.send_otp_keep_code, ch.mobile)
+        if not code:
+            raise StepError(GENERIC, "error", 502)
+        ch.otp_sends += 1
+        ch.otp_sent_at = time.monotonic()
+        ch.step = "otp"
+        logger.warning("pintwin event=SMS_SKIPPED: the number was verified with pinTwin's own reply (PINTWIN_SKIP_SMS)")
+        return verify_otp(ch, code)
     if not _call(pt.send_otp, ch.mobile):
         raise StepError(GENERIC, "error", 502)
     ch.otp_sends += 1

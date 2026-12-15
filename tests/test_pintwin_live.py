@@ -128,3 +128,19 @@ def test_disha_sign_in_end_to_end(client):
     r = client.post("/api/v1/auth/pintwin/pin", json={"digits": type_through(strip)})
     assert r.status_code == 200
     assert client.get("/api/v1/auth/me").status_code == 200
+
+
+def test_disha_set_up_without_sms(client, monkeypatch):
+    """PINTWIN_SKIP_SMS against the real server: the number verified from pinTwin's own reply."""
+    monkeypatch.setenv("PINTWIN_SKIP_SMS", "1")
+    n = fresh_number()
+    while pt.has_booklet(n):
+        n = fresh_number()
+    assert sign_in(client)["two_step"] == "setup"
+    r = client.post("/api/v1/auth/pintwin/send-otp", json={"mobile": n})
+    assert r.status_code == 200 and r.json()["step"] == "pin1", r.json()
+    s1 = client.post("/api/v1/auth/pintwin/key").json()["strip"]
+    client.post("/api/v1/auth/pintwin/pin", json={"digits": type_through(s1)})
+    s2 = client.post("/api/v1/auth/pintwin/key").json()["strip"]
+    assert client.post("/api/v1/auth/pintwin/pin", json={"digits": type_through(s2)}).status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 200

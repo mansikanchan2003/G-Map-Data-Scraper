@@ -462,3 +462,38 @@ def test_nothing_secret_reaches_the_log(client, fake, caplog):
         for k in b["keys"]:
             assert k not in log
     assert "pin1" not in log and "pin2" not in log and f"={PIN}" not in log
+
+
+# --------------------------------------------------------------------------
+# PINTWIN_SKIP_SMS: no SMS service yet (15 Dec 2026)
+# --------------------------------------------------------------------------
+
+class TestSkipSms:
+    def test_mobile_goes_straight_to_the_pin_and_the_code_stays_on_the_server(self, client, fake, monkeypatch, caplog):
+        monkeypatch.setenv("PINTWIN_SKIP_SMS", "1")
+        caplog.set_level(logging.DEBUG)
+        sign_in(client)
+        r = client.post("/api/v1/auth/pintwin/send-otp", json={"mobile": MOBILE})
+        assert r.status_code == 200 and r.json()["step"] == "pin1", r.text
+        assert set(r.json()) == {"two_step", "step", "mobile_hint"}          # no code in the answer
+        assert MOBILE in fake.verified                                         # verified by the server itself
+        assert "SMS_SKIPPED" in caplog.text
+        s1 = client.post("/api/v1/auth/pintwin/key").json()["strip"]
+        client.post("/api/v1/auth/pintwin/pin", json={"digits": type_through(s1)})
+        s2 = client.post("/api/v1/auth/pintwin/key").json()["strip"]
+        assert client.post("/api/v1/auth/pintwin/pin", json={"digits": type_through(s2)}).status_code == 200
+        assert client.get("/api/v1/auth/me").status_code == 200
+
+    def test_forgot_pin_skips_the_code_too(self, client, fake, monkeypatch):
+        set_up(client, fake)
+        monkeypatch.setenv("PINTWIN_SKIP_SMS", "1")
+        client.post("/api/v1/auth/logout")
+        sign_in(client)
+        r = client.post("/api/v1/auth/pintwin/forgot")
+        assert r.status_code == 200 and r.json()["step"] == "pin1"
+
+    def test_off_still_asks_for_the_code(self, client, fake, monkeypatch):
+        monkeypatch.setenv("PINTWIN_SKIP_SMS", "0")
+        sign_in(client)
+        r = client.post("/api/v1/auth/pintwin/send-otp", json={"mobile": MOBILE})
+        assert r.json()["step"] == "otp"
