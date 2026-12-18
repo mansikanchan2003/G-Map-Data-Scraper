@@ -9,6 +9,7 @@
 # 4. Pulls, builds, and runs the golden set on the new image: stops if it fails.
 # 5. Backs the database up (backups/), then runs the migrations.
 # 6. Starts the new backend, worker and scraper, and waits for /health to say healthy.
+# 7. Tells Kiosk KAI what changed (src/services/kai_notify.py; never fails the deploy).
 #
 # Touches only this folder and its own containers. Never deletes anything.
 set -euo pipefail
@@ -105,6 +106,12 @@ for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"status":"healthy"'; then
     echo "$STAMP ${CURRENT:0:7} -> ${TARGET:0:7} healthy" >> .deploy/history
     docker compose ps --format "table {{.Service}}	{{.Status}}" $SERVICES 2>/dev/null || true
+    # Tell Kiosk KAI what this deploy changed (src/services/kai_notify.py). Never fails the deploy.
+    { echo "FROM $CURRENT"; echo "TO $TARGET"
+      git log --no-merges --format='C %h %s' "$CURRENT..$TARGET" 2>/dev/null
+      git diff --name-only "$CURRENT" "$TARGET" 2>/dev/null | sed 's/^/F /'
+    } | timeout 90 docker compose exec -T backend python -m src.services.kai_notify \
+      || echo "Kiosk KAI was not told about this deploy; the deploy itself is fine."
     say "Deployed ${TARGET:0:7}. Healthy. To go back: bash scripts/rollback.sh"
     exit 0
   fi

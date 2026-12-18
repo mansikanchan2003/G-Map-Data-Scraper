@@ -31,7 +31,7 @@ MODULES: Dict[str, List[str]] = {
     "integrations": [
         "services/meta_whatsapp_service", "services/gemini_client",
         "services/google_sheets", "services/notifier", "services/email_html", "services/email_i18n",
-        "services/eko_digilocker", "services/kiosk_kai", "services/transcribe",
+        "services/eko_digilocker", "services/kiosk_kai", "services/kai_notify", "services/transcribe",
         "services/google_drive", "services/eko_acquisition_client",
     ],
     # Finding businesses on Google Maps: places, categories, jobs, the scraper and its autopilot.

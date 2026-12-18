@@ -2,8 +2,10 @@
 Kiosk KAI, read by the app: what happens to our leads after AutoGMap.
 
 Kiosk KAI (https://indev.eko.in/kiosk-kai/mcp) is one read-only MCP server
-over AutoGMap, the Kiosk Application Form, where our leads apply, and TARA,
-which runs the CSPs they become. The growth plan, AutoGMap's feedback loop,
+over AutoGMap, the Kiosk Application Form and TARA, which runs the CSPs. Our
+qualified leads stay in AutoGMap and go to Eko Acquisition after their
+documents; the form holds only those who apply there directly from a campaign
+link (knowledge/autogmap-lead-flow.md). The growth plan, AutoGMap's feedback loop,
 reads three things from it:
 
 - autogmap.tara_context: TARA's CSP network and revenue forecasts, live, in

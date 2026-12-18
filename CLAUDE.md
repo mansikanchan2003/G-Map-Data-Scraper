@@ -1,9 +1,18 @@
 ## Kiosk KAI: AUTOGMAP's live data, and the Kiosk Application Form and TARA beside it
 
 The `kiosk-kai` MCP server (https://indev.eko.in/kiosk-kai/mcp, key from the KAI_KEY environment variable) answers
-from the live databases and the code of AUTOGMAP, the Kiosk Application Form (where AUTOGMAP's leads apply) and TARA
-(which runs the CSPs those applicants become). It is read-only, and no tool returns a person's name, phone, email or
-message. Never print KAI_KEY or write it into a file.
+from the live databases and the code of AUTOGMAP, the Kiosk Application Form and TARA (which runs the CSPs). It is
+read-only, and no tool returns a person's name, phone, email or message. Never print KAI_KEY or write it into a file.
+
+Where our leads go (the owner, 2026-12-18):
+- A qualified lead stays in DISHA. The bot qualifies the person, and their documents go into DISHA's own database.
+- Only after the documents are uploaded is the lead handed over to Eko Acquisition (`handed_over`), as view-only data.
+- The Kiosk Application Form is a separate path: someone who taps a campaign link and applies there directly. Its
+  applicants are not DISHA's qualified leads.
+- `knowledge/autogmap-lead-flow.md` is Kiosk KAI's pack for this. Change it in the same commit as the code it
+  describes; `tests/test_kai_knowledge.py` checks what it cites.
+- Every `scripts/deploy.sh` run tells Kiosk KAI what changed (`src/services/kai_notify.py`). Its nightly snapshot of
+  `/home/mansi/AUTOGMAP` picks up the code and the pack.
 
 When to use it in this repository:
 - Before changing campaigns, journeys, qualification, branch matching or the goal: check the live figures first with
