@@ -94,11 +94,14 @@ def test_a_form_lead_is_joined_to_the_disha_application_with_the_same_mobile(cli
     assert k["flagged"] == ["12th pass only", "borderline age"]
     assert k["source"] == "DISHA" and k["bank"] == "SBI" and k["pincode_matched"] is True
     assert k["documents"][0]["label"] == "PAN Card (Self Attested)"
-    assert [x["label"] for x in k["activity"]] == ["Started application — Mobile", "Edited by an admin"]
-    assert k["activity"][1]["actor"] == "shashank"
+    # The heavy parts come only when the lead is opened (22 Dec 2026).
+    assert "activity" not in k and "fields" not in k and k["activity_count"] == 2
+    full = client.get("/api/v1/applications/kiosk/7").json()
+    assert [x["label"] for x in full["activity"]] == ["Started application — Mobile", "Edited by an admin"]
+    assert full["activity"][1]["actor"] == "shashank"
     assert {"question": "Do you have Franchise Background?", "answer": "Yes", "id": "franchise_background"} in k["answers"]
     assert {"question": "What is your highest education qualification?", "answer": "12th pass", "id": "education"} in k["answers"]
-    labels = {f["label"]: f["value"] for f in k["fields"]}
+    labels = {f["label"]: f["value"] for f in full["fields"]}
     assert labels["Bank"] == "SBI" and labels["Shop type"] == "Kirana" and labels["PAN verified"] == "Yes"
     assert labels["Gender"] == "Female"
     # DISHA's own totals are DISHA's own.
@@ -114,7 +117,8 @@ def test_a_lead_only_on_the_form_is_a_row_of_its_own_counted_in_none_of_dishas_b
     assert r["stage"] == "Kiosk form · Qualifying" and r["verdict"] == "Kiosk form: Not yet"
     assert not (r["pin_qualified"] or r["strongly_qualified"] or r["not_qualified"] or r["submitted"])
     # A column the form adds later is still shown, under its own name.
-    assert {"key": "brand_new_column", "label": "Brand new column", "value": "kept"} in r["kiosk"]["fields"]
+    full = client.get("/api/v1/applications/kiosk/8").json()
+    assert {"key": "brand_new_column", "label": "Brand new column", "value": "kept"} in full["fields"]
 
 
 def test_form_rows_are_not_on_the_removed_list(client, form):
@@ -162,3 +166,23 @@ def test_our_old_autogmap_links_show_as_disha():
     assert source_label({"utm_source": "Bank Sakhi"}) == "Bank Sakhi"
     assert source_label({"utm_source": ""}) == "Direct"
     assert source_label({"utm_source": "AutoGMap", "fbclid": "x"}) == "Facebook"
+
+
+def test_an_unknown_form_lead_is_not_found(client, form):
+    assert client.get("/api/v1/applications/kiosk/999").status_code == 404
+
+
+def test_an_old_list_is_served_at_once_and_a_fresh_one_read_in_the_background(client, form, monkeypatch):
+    started = []
+    monkeypatch.setattr(kiosk_form_api.threading, "Thread",
+                        lambda target, **kw: type("T", (), {"start": lambda self: started.append(target)})())
+    _by_phone(client)
+    assert len(form) == 2 and not started          # the first read waits for the form
+    kiosk_form_api._cache["at"] -= kiosk_form_api.CACHE_SECONDS + 1
+    stats, _ = _by_phone(client)
+    assert stats["kiosk"]["total"] == 2 and len(form) == 2   # the old list, at once
+    assert len(started) == 1
+    _by_phone(client)
+    assert len(started) == 1                       # one background read at a time
+    started[0]()
+    assert len(form) == 4 and kiosk_form_api._cache["refreshing"] is False

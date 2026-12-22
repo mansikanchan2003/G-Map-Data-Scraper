@@ -232,10 +232,17 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const openComments = (phone: string) => { setOpen(phone); setCommentFocus(phone); };
   const openRow = (phone: string) => {
     setFilter('all'); setStage(''); setSearch(''); setOpen(phone);
+    const at = items.findIndex(x => x.phone === phone);
+    setTimeout(() => setLimit(l => Math.max(l, at + 1)), 0);
     setTimeout(() => document.getElementById(`app-${phone}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   };
 
   const stages = useMemo(() => Array.from(new Set(items.map(a => a.stage))).sort(), [items]);
+  // The table draws PAGE rows at a time (22 Dec 2026): with the Kiosk form's leads it has 400+,
+  // and drawing them all at once made the tab slow to open.
+  const PAGE = 50;
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); }, [filter, search, stage, col, showRemoved]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const pick = FILTERS.find(f => f.key === filter)!.pick;
@@ -368,7 +375,13 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
 
         {/* Who to call today, most likely to apply first (12 Dec 2026): behind a button,
             in a popup, since 14 Dec 2026 (the user). */}
-        {!showRemoved && !demo && <CallTodayLauncher onOpen={openRow} />}
+        {/* Test recordings sit beside it, also behind a button and in a popup (22 Dec 2026, the user). */}
+        {!showRemoved && (!demo || !readOnly) && (
+          <div className="flex flex-col lg:flex-row gap-3 [&>*]:min-w-0">
+            {!demo && <div className="flex-[2]"><CallTodayLauncher onOpen={openRow} /></div>}
+            {!readOnly && <TestRecordingsCard />}
+          </div>
+        )}
 
         {!showRemoved && (
           <>
@@ -428,9 +441,6 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
               onPick={() => setFilter(filter === 'kiosk' ? 'all' : 'kiosk')} />
           </>
         )}
-
-        {/* Calls with the team's test phones, while the call-recorder app is tested. */}
-        {!readOnly && <TestRecordingsCard />}
 
         {/* The list, with search, stage and export. */}
         <section className="rounded-xl border border-slate-800 bg-slate-900 shadow-sm overflow-hidden">
@@ -524,7 +534,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                     <Icon name="inbox" className="text-[32px] block mx-auto mb-1 text-slate-600" />
                     {showRemoved ? 'No removed applications.' : 'No applications match.'}
                   </td></tr>
-                ) : shown.map(a => (
+                ) : shown.slice(0, limit).map(a => (
                   <React.Fragment key={a.phone}>
                     <tr id={`app-${a.phone}`} className={`align-top transition-colors hover:bg-slate-950/60 ${open === a.phone ? 'bg-slate-950/60' : ''}`}>
                       <td className="px-3 py-3">
@@ -688,6 +698,16 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                     )}
                   </React.Fragment>
                 ))}
+                {shown.length > limit && (
+                  <tr><td colSpan={6} className="px-4 py-4 text-center">
+                    <button onClick={() => setLimit(l => l + PAGE)}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-200 text-[12.5px] font-semibold hover:bg-sky-500/25 transition-colors">
+                      <Icon name="expand_more" className="text-[18px]" />Show {Math.min(PAGE, shown.length - limit)} more
+                      <span className="text-sky-300/70 font-normal">· {limit} of {shown.length} shown</span>
+                    </button>
+                    <button onClick={() => setLimit(shown.length)} className="ml-3 text-[12px] font-semibold text-slate-400 hover:text-slate-200 hover:underline">Show all</button>
+                  </td></tr>
+                )}
               </tbody>
             </table>
           </div>

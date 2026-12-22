@@ -96,12 +96,14 @@ export interface KioskLead {
   pincode: string | null;
   district: string | null;
   state: string | null;
-  /** Every column the form sends, with the dashboard's name for it. */
-  fields: { key: string; label: string; value: string }[];
+  /** Every column the form sends, with the dashboard's name for it. Only on fetchKioskLead (22 Dec 2026). */
+  fields?: { key: string; label: string; value: string }[];
   answers: { id: string; question: string; answer: string }[];
   documents: { key: string; label: string; filename: string; mime_type: string; size: number; uploaded_at: string }[];
   notes: { author: string; note: string; created_at: string }[];
-  activity: { event: string; label: string; detail: string | null; actor: string | null; created_at: string }[];
+  /** Only on fetchKioskLead; the list carries activity_count. */
+  activity?: { event: string; label: string; detail: string | null; actor: string | null; created_at: string }[];
+  activity_count?: number;
 }
 
 export interface KioskStats {
@@ -242,6 +244,9 @@ export const teachNoteRule = (phrase: string, disposition: string) =>
 export const forgetNoteRule = (phrase: string) =>
   call<NoteRules>('/note-rules/forget', { method: 'POST', body: JSON.stringify({ phrase }) });
 export const fetchCallToday = () => call<CallToday>('/call-today');
+
+/** One Kiosk form lead in full (its fields and activity), when it is opened (22 Dec 2026). */
+export const fetchKioskLead = (id: string | number) => call<KioskLead>(`/kiosk/${encodeURIComponent(String(id))}`);
 
 export const deleteApplicationComment = (commentId: string) =>
   call<{ status: string }>(`/comments/${commentId}`, { method: 'DELETE' });

@@ -94,6 +94,16 @@ def call_today(db: Session = Depends(get_db)):
     return call_plan.ranked_today(db)
 
 
+@router.get("/kiosk/{lead_id}")
+def kiosk_lead(lead_id: str):
+    """One Kiosk form lead in full, with its fields and activity, when it is opened (22 Dec 2026)."""
+    from src.services import kiosk_form_leads
+    lead = kiosk_form_leads.detail(lead_id)
+    if lead is None:
+        raise HTTPException(404, "This lead is not on the Kiosk form")
+    return lead
+
+
 @router.post("/comments/{comment_id}/undo")
 def undo_comment_disposition(comment_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Puts back the disposition a note's words replaced, when they were read wrongly."""

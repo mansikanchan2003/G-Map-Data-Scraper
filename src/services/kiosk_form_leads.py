@@ -115,6 +115,25 @@ def view(lead: Dict) -> Dict:
     }
 
 
+# Shown only when a lead is opened, read then with detail() (22 Dec 2026): on the list they were
+# two thirds of a 2 MB answer, and the Applications tab waited for all of it.
+HEAVY = ("fields", "activity")
+
+
+def _light(v: Dict) -> Dict:
+    out = {k: x for k, x in v.items() if k not in HEAVY}
+    out["activity_count"] = len(v.get("activity") or [])
+    return out
+
+
+def detail(lead_id: str) -> Optional[Dict]:
+    """One form lead in full, with its fields and activity timeline, from the cached list."""
+    for lead in kiosk_form_api.leads()["leads"] or []:
+        if str(lead.get("id")) == str(lead_id):
+            return view(lead)
+    return None
+
+
 def _row(v: Dict) -> Dict:
     """A form lead with no DISHA application, in the shape of an Applications row."""
     return {
@@ -157,7 +176,7 @@ def merge(items: List[Dict], include_form_only: bool = True) -> Dict:
     by_mobile: Dict[str, Dict] = {}
     no_mobile: List[Dict] = []
     for lead in got["leads"]:
-        v = view(lead)
+        v = _light(view(lead))
         key = last10(v["mobile"])
         # Two form records for one number: the one changed last wins.
         if key and (key not in by_mobile or (v["changed_at"] or "") > (by_mobile[key]["changed_at"] or "")):

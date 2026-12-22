@@ -29,7 +29,7 @@ MAX_PAGES = 20
 CACHE_SECONDS = 120
 
 _lock = threading.Lock()
-_cache: Dict = {"at": 0.0, "leads": None, "error": None, "read_at": None}
+_cache: Dict = {"at": 0.0, "leads": None, "error": None, "read_at": None, "refreshing": False}
 
 
 def configured() -> bool:
@@ -63,25 +63,51 @@ def _read_all() -> List[Dict]:
     raise RuntimeError(f"more than {MAX_PAGES * PAGE_SIZE} leads; raise MAX_PAGES")
 
 
+def _store(got: Optional[List[Dict]], error: Optional[str]) -> None:
+    if error is None:
+        _cache.update(at=time.monotonic(), leads=got, error=None,
+                      read_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    else:  # network, refusal, bad JSON: keep what we had
+        logger.warning("Kiosk form leads not read: %s", error)
+        _cache.update(at=time.monotonic(), error=error[:200])
+
+
+def _read() -> None:
+    try:
+        got, error = _read_all(), None
+    except Exception as e:
+        got, error = None, str(e)
+    with _lock:
+        _store(got, error)
+        _cache["refreshing"] = False
+
+
 def leads(force: bool = False) -> Dict:
     """
     {"configured", "leads": [...] or None, "error": str or None, "read_at": ISO time or None}.
     Leads are the API's own records; a failure keeps the last good list.
+
+    Only the first read (or a forced one) waits for the form. After that an old list is
+    served at once and a fresh one is read in the background (22 Dec 2026): reading the
+    form takes about 4 seconds, and the Applications tab used to wait for it every
+    two minutes.
     """
     if not configured():
         return {"configured": False, "leads": None, "error": None, "read_at": None}
     with _lock:
-        if force or _cache["leads"] is None or time.monotonic() - _cache["at"] > CACHE_SECONDS:
+        stale = time.monotonic() - _cache["at"] > CACHE_SECONDS
+        if force or (_cache["leads"] is None and (stale or not _cache["at"])):
             try:
-                got = _read_all()
-                _cache.update(at=time.monotonic(), leads=got, error=None,
-                              read_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-            except Exception as e:  # network, refusal, bad JSON: keep what we had
-                logger.warning("Kiosk form leads not read: %s", e)
-                _cache.update(at=time.monotonic(), error=str(e)[:200])
+                got, error = _read_all(), None
+            except Exception as e:
+                got, error = None, str(e)
+            _store(got, error)
+        elif stale and not _cache.get("refreshing"):
+            _cache["refreshing"] = True
+            threading.Thread(target=_read, name="kiosk-form-leads", daemon=True).start()
         return {"configured": True, "leads": _cache["leads"], "error": _cache["error"], "read_at": _cache["read_at"]}
 
 
 def reset_cache() -> None:
     with _lock:
-        _cache.update(at=0.0, leads=None, error=None, read_at=None)
+        _cache.update(at=0.0, leads=None, error=None, read_at=None, refreshing=False)

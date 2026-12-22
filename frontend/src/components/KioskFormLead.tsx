@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import type { Application, KioskLead, KioskStats } from '../api/applications';
+import React, { useEffect, useState } from 'react';
+import { fetchKioskLead, type Application, type KioskLead, type KioskStats } from '../api/applications';
 import { formatDateTime } from '../utils/datetime';
 
 /**
@@ -185,9 +185,22 @@ const kb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${
 /** Everything the form holds on one lead: every column, answers, documents, call log, timeline. */
 export const KioskDetails: React.FC<{ k: KioskLead }> = ({ k }) => {
   const [allActivity, setAllActivity] = useState(false);
-  const milestones = k.activity.filter(a => a.event !== 'field_changed');
-  const changes = k.activity.length - milestones.length;
-  const timeline = allActivity ? k.activity : milestones;
+  // The list leaves out the fields and the activity (22 Dec 2026); they are read when the lead is opened.
+  const [full, setFull] = useState<KioskLead | null>(k.fields && k.activity ? k : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (full || k.id == null) return;
+    let alive = true;
+    fetchKioskLead(k.id).then(r => alive && setFull(r)).catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [k.id, full]);
+  const activity = full?.activity ?? [];
+  const waiting = !full && !failed
+    ? <p className="text-[12.5px] text-slate-500 flex items-center gap-1.5"><Icon name="progress_activity" className="text-[15px] animate-spin" />Loading…</p>
+    : !full ? <p className="text-[12.5px] text-rose-300">Could not read this from the Kiosk form. Try again in a minute.</p> : null;
+  const milestones = activity.filter(a => a.event !== 'field_changed');
+  const changes = activity.length - milestones.length;
+  const timeline = allActivity ? activity : milestones;
   return (
     <div className="mt-4 rounded-xl border border-teal-500/30 bg-slate-900 overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center gap-2">
@@ -213,7 +226,7 @@ export const KioskDetails: React.FC<{ k: KioskLead }> = ({ k }) => {
           <div>
             <div className="text-xs font-semibold text-slate-400 mb-2">Application details</div>
             <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
-              {k.fields.map(f => <Fact key={f.key} label={f.label}
+              {waiting}{full?.fields?.map(f => <Fact key={f.key} label={f.label}
                 value={/^\d{4}-\d\d-\d\dT\d\d:/.test(f.value) ? formatDateTime(f.value) : f.value} />)}
             </div>
           </div>
@@ -264,7 +277,7 @@ export const KioskDetails: React.FC<{ k: KioskLead }> = ({ k }) => {
           </div>
           <div>
             <div className="text-xs font-semibold text-slate-400 mb-2">Activity</div>
-            {timeline.length ? (
+            {waiting ?? (timeline.length ? (
               <ol className="relative border-l border-slate-800 ml-1.5 space-y-2">
                 {[...timeline].reverse().map((a, i) => (
                   <li key={i} className="relative pl-3 text-[12.5px]">
@@ -276,7 +289,7 @@ export const KioskDetails: React.FC<{ k: KioskLead }> = ({ k }) => {
                   </li>
                 ))}
               </ol>
-            ) : <p className="text-[12.5px] text-slate-500">No activity.</p>}
+            ) : <p className="text-[12.5px] text-slate-500">No activity.</p>)}
             {changes > 0 && (
               <button onClick={() => setAllActivity(v => !v)} className="mt-2 text-[11.5px] font-semibold text-sky-300 hover:underline">
                 {allActivity ? 'Hide field changes' : `Show ${changes} field change${changes === 1 ? '' : 's'} too`}
