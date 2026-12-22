@@ -92,7 +92,7 @@ def test_a_form_lead_is_joined_to_the_disha_application_with_the_same_mobile(cli
     # The form's dashboard labels.
     assert k["stage"] == "Submitted" and k["verdict_label"] == "Strongly qualified"
     assert k["flagged"] == ["12th pass only", "borderline age"]
-    assert k["source"] == "AutoGMap" and k["bank"] == "SBI" and k["pincode_matched"] is True
+    assert k["source"] == "DISHA" and k["bank"] == "SBI" and k["pincode_matched"] is True
     assert k["documents"][0]["label"] == "PAN Card (Self Attested)"
     assert [x["label"] for x in k["activity"]] == ["Started application — Mobile", "Edited by an admin"]
     assert k["activity"][1]["actor"] == "shashank"
@@ -153,3 +153,12 @@ def test_other_callers_get_dishas_rows_only(client, form):
 def test_last10_matches_any_way_of_writing_a_number():
     assert kiosk_form_leads.last10("+91 90000 00002") == kiosk_form_leads.last10("09000000002") == "9000000002"
     assert kiosk_form_leads.last10("123") == ""
+
+
+def test_our_old_autogmap_links_show_as_disha():
+    from src.services.kiosk_form_leads import source_label
+    assert source_label({"utm_source": "AutoGMap"}) == "DISHA"
+    assert source_label({"utm_source": "DISHA"}) == "DISHA"
+    assert source_label({"utm_source": "Bank Sakhi"}) == "Bank Sakhi"
+    assert source_label({"utm_source": ""}) == "Direct"
+    assert source_label({"utm_source": "AutoGMap", "fbclid": "x"}) == "Facebook"

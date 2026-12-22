@@ -15,7 +15,7 @@ import { LeadJourneyView } from './LeadJourneyView';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
 import { InterestChip, INTEREST } from '../components/InterestChip';
-import { KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
+import { DishaChip, KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
 
 /**
  * Everyone who started onboarding through the WhatsApp bot: how far they got,
@@ -536,7 +536,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                             {a.lead_at && <div className="text-[11px] text-slate-500 whitespace-nowrap mt-0.5" title="When the lead came in">
                               <Icon name="schedule" className="text-[13px] align-[-2px] mr-0.5" />{formatDateTime(a.lead_at)}</div>}
                             {a.interest && <div className="mt-1"><InterestChip interest={a.interest} /></div>}
-                            {a.kiosk && <div className="mt-1"><KioskChip only={a.origin === 'kiosk'} /></div>}
+                            {(a.origin !== 'kiosk' || a.kiosk) && <div className="mt-1 flex flex-wrap gap-1">{a.origin !== 'kiosk' && <DishaChip />}{a.kiosk && <KioskChip only={a.origin === 'kiosk'} />}</div>}
                           </div>
                         </div>
                       </td>

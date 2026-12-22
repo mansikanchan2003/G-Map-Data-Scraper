@@ -48,6 +48,14 @@ export const KioskChip: React.FC<{ only?: boolean }> = ({ only }) => (
   </span>
 );
 
+/** DISHA's own applications (the WhatsApp chat), beside the Kiosk form's rows (22 Dec 2026). */
+export const DishaChip: React.FC = () => (
+  <span className={`${pill} bg-indigo-500/15 border-indigo-500/40 text-indigo-300`}
+    title="Applied through DISHA's WhatsApp chat">
+    <Icon name="forum" className="text-[13px]" />DISHA
+  </span>
+);
+
 export const KioskStage: React.FC<{ k: KioskLead }> = ({ k }) => k.stage
   ? <span className={`${pill} ${KIOSK_STAGE_STYLE[k.stage] || KIOSK_STAGE_STYLE.Qualifying}`}>{k.stage}</span> : null;
 
@@ -151,7 +159,7 @@ export const KioskSummary: React.FC<{ stats?: KioskStats | null; rows: Applicati
             ))}
           </div>
           <p className="text-[11px] text-slate-500 mt-3 leading-snug">
-            DISHA's leads show on the form as "AutoGMap". The totals above the list are DISHA's WhatsApp applications only.
+            Leads from DISHA's links show as "DISHA" (older ones carry "AutoGMap" on the form itself). The totals above the list are DISHA's WhatsApp applications only.
           </p>
         </div>
       </div>

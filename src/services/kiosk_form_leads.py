@@ -24,10 +24,12 @@ def last10(phone: Optional[str]) -> str:
 
 
 def source_label(lead: Dict) -> str:
-    """sourceLabel() in the form's AdminBadges.tsx: Facebook, else utm_source, else Direct."""
+    """sourceLabel() in the form's AdminBadges.tsx: Facebook, else utm_source, else Direct.
+    Our own links said utm_source=AutoGMap before the rename, so those leads show as DISHA (22 Dec 2026)."""
     if lead.get("fbclid"):
         return "Facebook"
-    return lead.get("utm_source") or "Direct"
+    src = lead.get("utm_source") or "Direct"
+    return "DISHA" if src.strip().lower() in ("autogmap", "disha") else src
 
 
 def _flags(raw: Optional[str]) -> List[str]:
