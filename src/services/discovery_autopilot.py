@@ -669,13 +669,36 @@ def tick(db: Session, clock: Callable[[], datetime] = _now,
     _write(db, STATE_KEY, state)
     db.commit()
 
-    result = runner(BatchRequest(
-        batch_size=len(upcoming["job_ids"]),
-        job_ids=upcoming["job_ids"],
-        trigger_source=TRIGGER,
-        delay_between_jobs_seconds=min(60.0, settings["job_delay_seconds"] * slow),
-        delay_jitter_seconds=min(120.0, settings["job_delay_jitter_seconds"] * slow),
-    ), db)
+    # The autopilot remains the parent and the existing runner remains the one
+    # scraper operation. The logical contract adds validation/ownership without
+    # a new queue, session, process or change to the batch's sequential work.
+    from src.services import template_workers
+    worker_task = template_workers.WorkerTask(
+        parent_id=active.round_id,
+        task_id=f"{active.round_id}:{upcoming['batch']}",
+        parent_agent="discovery_autopilot",
+        worker_type=template_workers.WorkerType.DISCOVERY_BATCH,
+        input=template_workers.DiscoveryBatchInput(
+            round_id=active.round_id,
+            batch_number=upcoming["batch"],
+            state=active.state,
+            job_ids=upcoming["job_ids"],
+            trigger_source=TRIGGER,
+            delay_between_jobs_seconds=min(60.0, settings["job_delay_seconds"] * slow),
+            delay_jitter_seconds=min(120.0, settings["job_delay_jitter_seconds"] * slow),
+        ),
+    )
+
+    def execute_existing_batch(worker_input):
+        return runner(BatchRequest(
+            batch_size=len(worker_input.job_ids),
+            job_ids=worker_input.job_ids,
+            trigger_source=worker_input.trigger_source,
+            delay_between_jobs_seconds=worker_input.delay_between_jobs_seconds,
+            delay_jitter_seconds=worker_input.delay_jitter_seconds,
+        ), db)
+
+    result = template_workers.execute(worker_task, execute_existing_batch).output.model_dump()
 
     db.refresh(active)
     plan = [dict(b) for b in active.plan]

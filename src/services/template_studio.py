@@ -1216,14 +1216,55 @@ def create_placeholders(db: Session, state: str, count: int, brief: Optional[str
 
 
 def run_generation(template_ids: List[str], state: str, brief: Optional[str]) -> None:
-    """Background entry point: fills the placeholder rows created for a round."""
+    """Template Writer parent: delegates text, validation and image stages.
+
+    Placeholder rows remain the durable record. Image-unavailable drafts use
+    the existing PHOTO_PENDING recovery queue; unfinished text is failed by
+    the existing restart recovery so it is never silently duplicated.
+    """
     from src.database import SessionLocal
+    from src.services import template_workers
+
+    parent_id = "template_writer:" + ":".join(sorted(template_ids))
+    if not template_workers.claim_parent(parent_id):
+        logger.info("template_studio event=DUPLICATE_PARENT_SKIPPED parent_id=%s", parent_id)
+        return
 
     db = SessionLocal()
     try:
-        rows = db.query(WhatsAppTemplate).filter(WhatsAppTemplate.template_id.in_(template_ids)).all()
+        rows = (db.query(WhatsAppTemplate)
+                .filter(WhatsAppTemplate.template_id.in_(template_ids),
+                        WhatsAppTemplate.status == GENERATING)
+                .all())
+        if not rows:
+            return
         language_code = creative_brief.language_for_state(state)
         client = GeminiClient()
+
+        def record_worker(worker_type, task_id, status, error=None, template_id=None):
+            targets = rows if template_id is None else [r for r in rows if r.template_id == template_id]
+            for row in targets:
+                generation = dict(row.generation or {})
+                orchestration = dict(generation.get("orchestration") or {})
+                orchestration.update({"version": 1, "parent_id": parent_id,
+                                      "parent_agent": "template_writer", "status": "running"})
+                workers = dict(orchestration.get("workers") or {})
+                workers[worker_type.value] = {"task_id": task_id, "status": status}
+                if error:
+                    workers[worker_type.value]["error"] = str(error)[:500]
+                orchestration["workers"] = workers
+                generation["orchestration"] = orchestration
+                row.generation = generation
+            db.commit()
+
+        def finish_parent(status):
+            for row in rows:
+                generation = dict(row.generation or {})
+                orchestration = dict(generation.get("orchestration") or {})
+                orchestration["status"] = status
+                generation["orchestration"] = orchestration
+                row.generation = generation
+            db.commit()
 
         def fail_all(reason: str):
             for t in rows:
@@ -1233,6 +1274,7 @@ def run_generation(template_ids: List[str], state: str, brief: Optional[str]) ->
             db.commit()
 
         started, prompt, context = time.time(), None, []
+        content_task = validation_task = None
         try:
             history = _review_history(db, state)
             angles = assign_angles(len(rows), history["tried_keys"])
@@ -1244,24 +1286,69 @@ def run_generation(template_ids: List[str], state: str, brief: Optional[str]) ->
                 variety.prompt_section(plans, variety.already_used(db, language_code)),
             )
             context = prompt_context(references, performance, history, brief)
-            variants = _write_copy(client, prompt, angles, language_code)
+            content_task = template_workers.WorkerTask(
+                parent_id, "template_writer", template_workers.WorkerType.CONTENT,
+                {"template_ids": list(template_ids), "state": state, "language_code": language_code,
+                 "brief": brief, "angles": angles},
+            )
+            record_worker(content_task.worker_type, content_task.task_id, "running")
+            variants = template_workers.execute(
+                content_task,
+                lambda _input: {"variants": _write_copy(client, prompt, angles, language_code)},
+            ).output.variants
+            record_worker(content_task.worker_type, content_task.task_id, "succeeded")
+            validation_task = template_workers.WorkerTask(
+                parent_id, "template_writer", template_workers.WorkerType.VALIDATION,
+                {"count": len(variants), "language_code": language_code},
+            )
+
+            def validate_output(_input):
+                results = []
+                for variant in variants:
+                    errors = validate_copy(variant, language_code)
+                    variant["_errors"] = list(dict.fromkeys([*(variant.get("_errors") or []), *errors]))
+                    results.append(errors)
+                return {"results": results}
+
+            record_worker(validation_task.worker_type, validation_task.task_id, "running")
+            template_workers.execute(validation_task, validate_output)
+            record_worker(validation_task.worker_type, validation_task.task_id, "succeeded")
             models = {"text": client.text_model()}
         except Exception as e:
             logger.exception("template_studio event=COPY_FAILED")
+            failed_task = validation_task or content_task
+            if failed_task is not None:
+                record_worker(failed_task.worker_type, failed_task.task_id, "failed", str(e))
             for t in rows:
                 agent_telemetry.log(db, "template_writer", "template", t.template_id, None, prompt=prompt,
                                     context=context, outcome="failed", error=str(e))
             fail_all(str(e) if isinstance(e, GeminiError) else f"Copywriting failed: {e}")
+            finish_parent("failed")
             return
         took = int((time.time() - started) * 1000)
 
         for tmpl, variant, look in zip(rows, variants, plans):
+            creative_task = None
+            active_task = None
             try:
                 # The copy is saved before the photo is attempted, so a photo
                 # failure — no image quota, say — keeps the writing, and
                 # "New photo" can finish the draft later.
                 errors = variant.pop("_errors", [])
                 first_errors = variant.pop("_first_errors", [])
+                quality_task = template_workers.WorkerTask(
+                    parent_id, "template_writer", template_workers.WorkerType.QUALITY,
+                    {"template_id": tmpl.template_id},
+                )
+                active_task = quality_task
+                record_worker(quality_task.worker_type, quality_task.task_id, "running",
+                              template_id=tmpl.template_id)
+                quality = template_workers.execute(
+                    quality_task,
+                    lambda _input: {"evaluation": evaluation(first_errors, errors)},
+                ).output.evaluation
+                record_worker(quality_task.worker_type, quality_task.task_id, "succeeded",
+                              template_id=tmpl.template_id)
                 tmpl.body = (variant.get("body") or "").strip()
                 tmpl.footer = (variant.get("footer") or "").strip() or None
                 # The quick replies are fixed, not written: the bot answers
@@ -1290,15 +1377,30 @@ def run_generation(template_ids: List[str], state: str, brief: Optional[str]) ->
                 }
                 agent_telemetry.log(db, "template_writer", "template", tmpl.template_id, tmpl.body, prompt=prompt,
                                     context=context, model=models["text"], latency_ms=took,
-                                    evaluation=evaluation(first_errors, errors))
+                                    evaluation=quality)
                 db.commit()
 
                 try:
-                    header = _make_header(client, tmpl, variant, state)
+                    creative_task = template_workers.WorkerTask(
+                        parent_id, "template_writer", template_workers.WorkerType.CREATIVE,
+                        {"template_id": tmpl.template_id, "state": state},
+                    )
+                    active_task = creative_task
+                    record_worker(creative_task.worker_type, creative_task.task_id, "running",
+                                  template_id=tmpl.template_id)
+                    header = template_workers.execute(
+                        creative_task,
+                        lambda _input: {"header": _make_header(client, tmpl, variant, state)},
+                    ).output.header
                 except ImageUnavailable as e:
+                    creative_task.status = template_workers.TaskStatus.WAITING
+                    record_worker(creative_task.worker_type, creative_task.task_id, "waiting", str(e),
+                                  template_id=tmpl.template_id)
                     _park_for_photo(tmpl, dict(tmpl.generation), e)
                     db.commit()
                     continue
+                record_worker(creative_task.worker_type, creative_task.task_id, "succeeded",
+                              template_id=tmpl.template_id)
                 tmpl.generation = {
                     **tmpl.generation,
                     **header,
@@ -1310,6 +1412,9 @@ def run_generation(template_ids: List[str], state: str, brief: Optional[str]) ->
             except Exception as e:
                 db.rollback()
                 logger.exception(f"template_studio event=VARIANT_FAILED template_id={tmpl.template_id}")
+                if active_task is not None:
+                    record_worker(active_task.worker_type, active_task.task_id, "failed", str(e),
+                                  template_id=tmpl.template_id)
                 tmpl.status = GENERATION_FAILED
                 tmpl.generation = {**(tmpl.generation or {}), "angle": variant.get("angle"),
                                    "angle_key": variant.get("angle_key"), "error": str(e)}
@@ -1317,8 +1422,13 @@ def run_generation(template_ids: List[str], state: str, brief: Optional[str]) ->
 
         # Fewer variants came back than were asked for.
         fail_all("The copywriter returned fewer variants than requested")
+        finish_parent("failed" if any(t.status == GENERATION_FAILED for t in rows)
+                       else "waiting_photo" if any(t.status == PHOTO_PENDING for t in rows)
+                       else "waiting_approval" if any(t.status == AWAITING_APPROVAL for t in rows)
+                       else "failed")
     finally:
         db.close()
+        template_workers.release_parent(parent_id)
 
 
 def run_new_photo(template_id: str, fresh: bool = True) -> None:
@@ -1350,9 +1460,29 @@ def run_new_photo(template_id: str, fresh: bool = True) -> None:
             gen.setdefault("models", {})["image"] = client.last_used_image_model
             for key in ("error", "photo_retry_at", "photo_waits"):
                 gen.pop(key, None)
+            orchestration = dict(gen.get("orchestration") or {})
+            if orchestration:
+                workers = dict(orchestration.get("workers") or {})
+                worker = dict(workers.get("creative_generation") or {})
+                if worker:
+                    worker["status"] = "succeeded"
+                    workers["creative_generation"] = worker
+                    orchestration["workers"] = workers
+                orchestration["status"] = "waiting_approval"
+                gen["orchestration"] = orchestration
             tmpl.generation = gen
             tmpl.status = AWAITING_APPROVAL
         except ImageUnavailable as e:
+            orchestration = dict(gen.get("orchestration") or {})
+            if orchestration:
+                workers = dict(orchestration.get("workers") or {})
+                worker = dict(workers.get("creative_generation") or {})
+                if worker:
+                    worker["status"] = "waiting"
+                    workers["creative_generation"] = worker
+                    orchestration["workers"] = workers
+                orchestration["status"] = "waiting_photo"
+                gen["orchestration"] = orchestration
             if tmpl.header_content:
                 # It already has a usable poster; it stays in review with that.
                 gen["error"] = "No new photo: the free image allowance is used up for now. Try again later."
@@ -1362,6 +1492,17 @@ def run_new_photo(template_id: str, fresh: bool = True) -> None:
                 _park_for_photo(tmpl, gen, e)
         except Exception as e:
             logger.exception(f"template_studio event=PHOTO_FAILED template_id={template_id}")
+            orchestration = dict(gen.get("orchestration") or {})
+            if orchestration:
+                workers = dict(orchestration.get("workers") or {})
+                worker = dict(workers.get("creative_generation") or {})
+                if worker:
+                    worker["status"] = "failed"
+                    worker["error"] = str(e)[:500]
+                    workers["creative_generation"] = worker
+                    orchestration["workers"] = workers
+                orchestration["status"] = "failed"
+                gen["orchestration"] = orchestration
             gen["error"] = str(e)
             tmpl.generation = gen
             tmpl.status = AWAITING_APPROVAL if _usable_without_photo(tmpl) else GENERATION_FAILED

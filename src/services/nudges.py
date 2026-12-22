@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from src.models.inbox import WhatsAppConversation, WhatsAppMessage
 from src.services import inbox
 from src.services import onboarding_bot as bot
+from src.services import template_workers
 
 logger = logging.getLogger("gmap_scraper.nudges")
 
@@ -71,6 +72,23 @@ def due(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     # An hour, unless the admin accepted another timing for this question from the bot coach.
     from src.services import learning_loop
     return now - inbox.aware(last.created_at) >= learning_loop.nudge_delay(db, conv.bot_step)
+
+
+def _due_worker(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
+    """Run the existing read-only eligibility rule as a typed logical worker."""
+    task = template_workers.WorkerTask(
+        parent_id="nudges-tick",
+        parent_agent="nudges",
+        worker_type=template_workers.WorkerType.NUDGE_ELIGIBILITY,
+        input={"phone": conv.phone, "bot_step": conv.bot_step, "checked_at": now},
+    )
+
+    def check(data):
+        if data.phone != conv.phone or data.bot_step != conv.bot_step:
+            raise ValueError("nudge eligibility context changed before execution")
+        return {"phone": data.phone, "eligible": due(db, conv, data.checked_at)}
+
+    return template_workers.execute(task, check).output.eligible
 
 
 def nudge(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
@@ -144,7 +162,7 @@ def tick(db: Session, now: Optional[datetime] = None) -> int:
                   .filter(WhatsAppConversation.bot_step.in_(bot.NUDGE_STEPS)).all())
     for conv in candidates:
         try:
-            if due(db, conv, now) and inbox.from_campaign(db, conv.phone) and nudge(db, conv, now):
+            if _due_worker(db, conv, now) and inbox.from_campaign(db, conv.phone) and nudge(db, conv, now):
                 sent += 1
             elif closure_due(db, conv, now) and inbox.from_campaign(db, conv.phone) and close(db, conv, now):
                 sent += 1

@@ -90,6 +90,29 @@ def for_conversation(conv: WhatsAppConversation, key: str) -> str:
     return key
 
 
+def _normalize_document_key(conv: WhatsAppConversation, msg: WhatsAppMessage, key: str) -> str:
+    """Apply the existing programme-specific key mapping through a typed metadata worker."""
+    from src.services import template_workers
+
+    esaf_program = bot.is_esaf(conv)
+    task = template_workers.WorkerTask(
+        parent_id=f"document:{msg.message_id}",
+        parent_agent="chat_document_reader",
+        worker_type=template_workers.WorkerType.DOCUMENT_KEY_NORMALIZATION,
+        input={"phone": conv.phone, "message_id": msg.message_id,
+               "document_key": key, "esaf_program": esaf_program},
+    )
+
+    def normalize(data):
+        if (data.phone != conv.phone or data.message_id != msg.message_id
+                or data.esaf_program != bot.is_esaf(conv)):
+            raise ValueError("document classification context changed before execution")
+        return {"phone": data.phone, "message_id": data.message_id,
+                "document_key": for_conversation(conv, data.document_key)}
+
+    return template_workers.execute(task, normalize).output.document_key
+
+
 def _run(args: list) -> str:
     out = subprocess.run(args, capture_output=True, timeout=OCR_SECONDS, check=False)
     return out.stdout.decode("utf-8", "ignore")
@@ -151,7 +174,7 @@ def process(db: Session, msg: WhatsAppMessage, read=ocr) -> Optional[str]:
         bot.flag(conv, "Sent a file in the chat that the bot could not recognise as a document: please look at it.")
         db.commit()
         return None
-    key = for_conversation(conv, key)
+    key = _normalize_document_key(conv, msg, key)
     have = {d for (d,) in db.query(OnboardingDocument.doc_type).filter(OnboardingDocument.phone == conv.phone)}
     if key in bot.rows_done(have):
         # Already in (from the upload page, or an earlier photo): the first stays.

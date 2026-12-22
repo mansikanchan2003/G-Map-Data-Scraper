@@ -193,6 +193,14 @@ def brief(db: Session) -> str:
     return INSTRUCTIONS + "\n\nEVIDENCE (JSON):\n" + json.dumps(evidence(db), ensure_ascii=False, indent=1)
 
 
+def content_task(db: Session):
+    """Build the bounded host-side analysis task without persisting sensitive evidence."""
+    from src.services.template_workers import BotCoachContentInput, WorkerTask, WorkerType
+    parent_id = uuid.uuid4().hex
+    return WorkerTask(parent_id=parent_id, parent_agent=AGENT, worker_type=WorkerType.BOT_COACH_CONTENT,
+                      input=BotCoachContentInput(prompt=brief(db), timeout_seconds=180))
+
+
 # --- Reading Claude's answer --------------------------------------------------------
 
 def _json_in(text: str) -> dict:
@@ -212,8 +220,21 @@ def _json_in(text: str) -> dict:
     return json.loads(m.group(0))
 
 
-def ingest(db: Session, answer: str) -> dict:
-    """Checks Claude's proposals and adds the sound ones to the learning loop. Returns what was kept and dropped."""
+def _proposal_payload(text: str) -> dict:
+    data = _json_in(text)
+    if not isinstance(data, dict):
+        raise ValueError("Bot Coach response must be a JSON object")
+    for key in ("nudge_timing", "nudge_variant", "faq_link"):
+        values = data.get(key) or []
+        if not isinstance(values, list) or any(not isinstance(item, dict) for item in values):
+            raise ValueError(f"Bot Coach {key} must be a list of proposal objects")
+    if data.get("summary") is not None and not isinstance(data["summary"], str):
+        raise ValueError("Bot Coach summary must be text")
+    return data
+
+
+def _validate_and_store(db: Session, answer: str) -> dict:
+    """Existing deterministic proposal checks and persistence, behind the validation worker."""
     from src.services import agent_controls, eko_knowledge, learning_loop, nudge_messages
     from src.services import onboarding_bot as bot
 
@@ -221,7 +242,7 @@ def ingest(db: Session, answer: str) -> dict:
         return {"kept": 0, "dropped": ["The bot coach is switched off on the Agent quality page"]}
     from src.services import claude_budget
     claude_budget.record(db, "bot_coach", answer)
-    data = _json_in(answer)
+    data = _proposal_payload(answer)
     run_id, at = uuid.uuid4().hex[:12], _now().isoformat()
     evidence_ = {"run_id": run_id, "agent": AGENT, "edit_ratio": None, "by": BY, "at": at}
     faq_ids = {f["id"]: f for f in eko_knowledge.FAQ}
@@ -283,6 +304,35 @@ def ingest(db: Session, answer: str) -> dict:
     return {"kept": len(kept), "dropped": dropped, "summary": data.get("summary")}
 
 
+def ingest(db: Session, answer: str) -> dict:
+    """Delegate one result to deterministic proposal validation; never applies proposals."""
+    from src.services.template_workers import BotCoachValidationInput, WorkerTask, WorkerType, execute
+    task = WorkerTask(parent_id=uuid.uuid4().hex, parent_agent=AGENT,
+                      worker_type=WorkerType.BOT_COACH_VALIDATION,
+                      input=BotCoachValidationInput(raw_response=answer))
+    result = execute(task, lambda worker_input: _validate_and_store(db, worker_input.raw_response))
+    output = result.output
+    # Keep the established ingest response shape, including the optional summary.
+    return {"kept": output.kept, "dropped": output.dropped, "summary": output.summary}
+
+
+def ingest_worker_result(db: Session, payload: dict) -> dict:
+    """Validate the typed host-worker handoff and then validate proposals deterministically."""
+    from src.services.template_workers import (BotCoachContentInput, BotCoachContentOutput,
+                                               WorkerTask, WorkerType, accept_external_result)
+    if not isinstance(payload, dict) or not isinstance(payload.get("worker_task_id"), str):
+        raise ValueError("invalid Bot Coach worker result envelope")
+    task = WorkerTask(parent_id=payload["worker_task_id"], parent_agent=AGENT,
+                      task_id=payload["worker_task_id"], worker_type=WorkerType.BOT_COACH_CONTENT,
+                      input=BotCoachContentInput(prompt="host-side bounded Claude execution"))
+    result = accept_external_result(task, BotCoachContentOutput(
+        raw_response=payload.get("raw_response", ""), worker_error=payload.get("worker_error")
+    ).model_dump())
+    if result.output.worker_error:
+        raise RuntimeError("Bot Coach host-side provider worker failed")
+    return ingest(db, result.output.raw_response)
+
+
 # --- The two steps the host script runs inside the app (scripts/run_bot_coach.sh) ----
 #   python -m src.services.bot_coach brief  > brief.txt
 #   python -m src.services.bot_coach ingest < answer.json
@@ -306,7 +356,14 @@ def main(argv: List[str]) -> int:
             return 0
         if what == "ingest":
             sys.stdin.reconfigure(encoding="utf-8")
-            print(json.dumps(ingest(db, sys.stdin.read()), ensure_ascii=False))
+            raw = sys.stdin.read()
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = None
+            result = ingest_worker_result(db, payload) if isinstance(payload, dict) and "worker_task_id" in payload \
+                else ingest(db, raw)
+            print(json.dumps(result, ensure_ascii=False))
             from src.services import scheduled_jobs
             scheduled_jobs.ran(db, "bot_coach")
             return 0

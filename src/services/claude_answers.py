@@ -217,7 +217,20 @@ def pending_questions(db: Session) -> List[dict]:
         last_in = last_in.replace(tzinfo=timezone.utc) if last_in and last_in.tzinfo is None else last_in
         if not at or now - at > WAIT or not last_in or now - last_in > WINDOW or not tickets.open_ticket(db, conv.phone):
             continue
-        out.append({"id": a["id"], "prompt": prompt(a)})
+        from src.services import template_workers
+        task = template_workers.WorkerTask(
+            parent_id=f"claude_answers:{a['id']}", parent_agent=AGENT,
+            worker_type=template_workers.WorkerType.CLAUDE_CONTENT,
+            input={"ask_id": a["id"], "prompt": prompt(a), "timeout_seconds": 180},
+            task_id=a["id"],
+        )
+        out.append({"id": a["id"], "prompt": task.input.prompt,
+                    "worker_task": {"task_id": task.task_id, "parent_id": task.parent_id,
+                                    "parent_agent": task.parent_agent,
+                                    "worker_type": task.worker_type.value,
+                                    "status": task.status.value, "attempt": task.attempt,
+                                    "max_attempts": task.max_attempts,
+                                    "input": task.input.model_dump()}})
     return out
 
 
@@ -234,8 +247,34 @@ def _parse(text: str) -> dict:
     return bot_coach._json_in(text)
 
 
+def _validate_worker_response(raw_response: str, a: dict) -> dict:
+    """Deterministic checks for one returned answer; never sends or persists it."""
+    from src.services import eko_knowledge as ek
+    try:
+        got = _parse(raw_response)
+    except Exception:
+        return {"valid": False, "why": "Claude's reply was not readable"}
+    answer = " ".join(str(got.get("answer") or "").split(" ")).strip()
+    if not got.get("can_answer") or not answer:
+        return {"valid": False, "why": f"Claude could not answer: {got.get('why') or 'no answer'}"}
+    if len(answer) > MAX_ANSWER_CHARS:
+        return {"valid": False, "why": "Claude's answer was too long"}
+    given = got.get("answers") if isinstance(got.get("answers"), dict) else {}
+    given = {**{"en": got.get("answer_en"), "hi": got.get("answer_hi"),
+                "hinglish": got.get("answer_hinglish")}, **given}
+    answers = {k: " ".join(str(v).split()) for k, v in given.items()
+               if k in LANGS and v and str(v).strip() and len(str(v)) <= MAX_ANSWER_CHARS}
+    lang = a.get("lang") if a.get("lang") in LANGS else "hi"
+    answers[lang] = answer
+    problems = [problem for text in answers.values() for problem in ek.vocabulary_problems(text)]
+    if problems:
+        return {"valid": False,
+                "why": "Claude's answer broke Eko's word rules: " + "; ".join(problems[:3])}
+    return {"valid": True, "answer": answer, "answers": answers}
+
+
 def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
-    """Claude's answer to one waiting question: sent and learned if sound, else left for the team."""
+    """Accept one host-worker result, validate it, then save a human-reviewed draft or leave it."""
     # Every call is counted against DISHA's share of the plan, whatever came of it.
     from src.services import claude_budget
     claude_budget.record(db, "question" if not ask_id.startswith(("dcplan:", INTEREST_PREFIX)) else ask_id.split(":")[0],
@@ -246,44 +285,72 @@ def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
         from src.services import dc_visit
         return {"id": ask_id, **dc_visit.plan_ingest(db, claude_output)}
     from src.models.inbox import WhatsAppConversation
-    from src.services import eko_knowledge as ek, tickets
+    from src.services import tickets
 
     conv = next((c for c in db.query(WhatsAppConversation).filter(WhatsAppConversation.needs_attention.is_(True)).all()
-                 if ((c.bot_data or {}).get("claude_ask") or {}).get("id") == ask_id), None)
+                 if (((c.bot_data or {}).get("claude_ask") or {}).get("id") == ask_id
+                     and ((c.bot_data or {}).get("claude_ask") or {}).get("state") == "waiting")), None)
     if conv is None:
         return {"id": ask_id, "done": False, "why": "no longer waiting (a person answered, or it was solved)"}
     a = dict(conv.bot_data["claude_ask"])
+    from src.services import template_workers
+    parent_id = f"claude_answers:{ask_id}"
+    content_task = template_workers.WorkerTask(
+        parent_id, AGENT, template_workers.WorkerType.CLAUDE_CONTENT,
+        {"ask_id": ask_id, "prompt": prompt(a), "timeout_seconds": 180}, task_id=ask_id,
+    )
+    worker_error = None
+    try:
+        outer = json.loads(claude_output)
+        if isinstance(outer, dict):
+            worker_error = outer.get("worker_error")
+    except (TypeError, ValueError):
+        pass
+    content = template_workers.accept_external_result(
+        content_task, {"raw_response": claude_output, "worker_error": worker_error})
+    validation_task = template_workers.WorkerTask(
+        parent_id, AGENT, template_workers.WorkerType.CLAUDE_VALIDATION,
+        {"ask_id": ask_id, "raw_response": content.output.raw_response},
+    )
+
+    def record_orchestration(status: str, why: Optional[str] = None) -> None:
+        orchestration = {"version": 1, "parent_id": parent_id, "parent_agent": AGENT, "status": status,
+                         "workers": {
+                             template_workers.WorkerType.CLAUDE_CONTENT.value:
+                                 {"task_id": content_task.task_id, "status": content_task.status.value},
+                             template_workers.WorkerType.CLAUDE_VALIDATION.value:
+                                 {"task_id": validation_task.task_id, "status": validation_task.status.value},
+                         }}
+        if why:
+            orchestration["error"] = why[:300]
+        a["orchestration"] = orchestration
 
     def leave(why: str) -> dict:
         a.update(state="left", why=why[:300], left_at=_now().isoformat())
+        record_orchestration("left", why)
         conv.bot_data = {**conv.bot_data, "claude_ask": a}
         flag_modified(conv, "bot_data")
         db.commit()
         return {"id": ask_id, "done": False, "why": why}
 
     try:
-        got = _parse(claude_output)
+        checked = template_workers.execute(
+            validation_task,
+            lambda task_input: _validate_worker_response(task_input.raw_response, a),
+        ).output
     except Exception:
-        return leave("Claude's reply was not readable")
-    answer = " ".join(str(got.get("answer") or "").split(" ")).strip()
-    if not got.get("can_answer") or not answer:
-        return leave(f"Claude could not answer: {got.get('why') or 'no answer'}")
-    if len(answer) > MAX_ANSWER_CHARS:
-        return leave("Claude's answer was too long")
-    given = got.get("answers") if isinstance(got.get("answers"), dict) else {}
-    given = {**{"en": got.get("answer_en"), "hi": got.get("answer_hi"), "hinglish": got.get("answer_hinglish")}, **given}
-    answers = {k: " ".join(str(v).split()) for k, v in given.items()
-               if k in LANGS and v and str(v).strip() and len(str(v)) <= MAX_ANSWER_CHARS}
-    lang = a.get("lang") if a.get("lang") in LANGS else "hi"
-    answers[lang] = answer          # what they are sent, in their own language, always kept
-    problems = [p for text in answers.values() for p in ek.vocabulary_problems(text)]
-    if problems:
-        return leave("Claude's answer broke Eko's word rules: " + "; ".join(problems[:3]))
+        return leave("Claude's reply could not be validated")
+    if not checked.valid:
+        return leave(checked.why or "Claude's reply was not readable")
+    answer, answers = checked.answer or "", checked.answers
     if not tickets.open_ticket(db, conv.phone):
+        validation_task.status = template_workers.TaskStatus.FAILED
+        validation_task.error_kind = template_workers.ErrorKind.VALIDATION
         return leave("the ticket was already solved")
 
     # A draft for the team, never sent by Claude (AGM-F07).
     a.update(state="draft", answer=answer, answers=answers, drafted_at=_now().isoformat())
+    record_orchestration("waiting_approval")
     conv.bot_data = {**conv.bot_data, "claude_ask": a}
     flag_modified(conv, "bot_data")
     db.commit()

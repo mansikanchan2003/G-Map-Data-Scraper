@@ -565,6 +565,26 @@ class WhatsAppCampaignService:
         return campaign
 
     def execute_campaign(self, campaign_id: str):
+        """Run the existing dispatch owner through one typed, single-attempt worker."""
+        from src.services import template_workers
+
+        task = template_workers.WorkerTask(
+            parent_id=campaign_id,
+            task_id=f"campaign:{campaign_id}",
+            parent_agent="campaign_sender",
+            worker_type=template_workers.WorkerType.CAMPAIGN_EXECUTION,
+            input=template_workers.CampaignExecutionInput(campaign_id=campaign_id),
+        )
+
+        def dispatch_existing_campaign(worker_input):
+            self._execute_campaign_owned(worker_input.campaign_id)
+            # The campaign's persisted state and recipient rows remain the
+            # source of truth; this only confirms the owned handler returned.
+            return {"campaign_id": worker_input.campaign_id, "handler_returned": True}
+
+        template_workers.execute(task, dispatch_existing_campaign)
+
+    def _execute_campaign_owned(self, campaign_id: str):
         """
         Background task to execute a campaign.
         Iterates over PENDING recipients, calls Meta API, logs results.

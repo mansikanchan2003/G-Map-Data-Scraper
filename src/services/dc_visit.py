@@ -147,8 +147,8 @@ def queue_quiet(db: Session, now: Optional[datetime] = None) -> int:
     unanswered for AFTER_NUDGE, the next reminder is this offer (a template once their 24-hour
     window has closed), in place of the next follow-up in line. Returns how many were queued.
     """
-    from src.models.inbox import FollowUp, WhatsAppConversation
-    from src.services import applications, dispositions as dz, followups, inbox
+    from src.models.inbox import WhatsAppConversation
+    from src.services import applications, followups, inbox
     now = now or _now()
     from src.services import dc_network
     if not dc_network.load(db) or plan(db)["point"] != "after_nudge":
@@ -166,15 +166,8 @@ def queue_quiet(db: Session, now: Optional[datetime] = None) -> int:
         dc = dc_of(db, conv)
         if not dc:
             continue
-        # In place of the next follow-up reminder in line.
-        nxt = (db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status.in_(followups.PENDING),
-                                         FollowUp.wants == dz.NUDGE, FollowUp.purpose != PURPOSE)
-               .order_by(FollowUp.due_at).first())
-        if nxt is not None:
-            nxt.status, nxt.note, nxt.done_at = "cancelled", "Replaced by the District Coordinator visit offer", now
-        db.add(FollowUp(followup_id=uuid.uuid4().hex, phone=conv.phone, disposition=conv.disposition or "int_in_bot_flow",
-                        purpose=PURPOSE, owner=dz.BOT, wants=dz.NUDGE, due_at=now, status="scheduled", attempt=1,
-                        expects_reply=True, cancel_on_reply=False, created_by="dc_visit", created_at=now))
+        # In place of the next follow-up reminder in line (followups owns the scheduling).
+        followups.schedule_dc_visit_offer(db, conv, now)
         _mark(conv, "after_nudge", dc)
         n += 1
     if n:

@@ -999,6 +999,27 @@ def test_someone_quiet_for_an_hour_is_nudged_once_with_the_same_question(db):
     assert nudges.tick(db, _hours_later(3)) == 0, "one reminder per pause"
 
 
+def test_nudge_tick_uses_one_typed_eligibility_worker_and_preserves_single_send(db, monkeypatch):
+    from src.services import template_workers
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    calls = []
+    original_execute = template_workers.execute
+
+    def capture(task, handler):
+        calls.append((task.parent_agent, task.worker_type, task.input.phone, task.input.bot_step))
+        return original_execute(task, handler)
+
+    monkeypatch.setattr(template_workers, "execute", capture)
+    before = len(StubMeta.sent)
+    assert nudges.tick(db, _hours_later(1.1)) == 1
+    assert calls == [("nudges", template_workers.WorkerType.NUDGE_ELIGIBILITY,
+                      PHONE, conv(db).bot_step)]
+    assert len(StubMeta.sent) == before + 1
+    assert nudges.tick(db, _hours_later(3)) == 0
+    assert len(StubMeta.sent) == before + 1
+
+
 def _age(db, hours):
     """Move the whole conversation this many hours into the past."""
     for m in db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == PHONE).all():
@@ -1310,6 +1331,35 @@ def test_a_question_the_faq_answers_is_answered_and_the_question_asked_again(db)
     assert c.bot_step == onboarding_bot.AWAIT_INVEST
     assert not c.needs_attention, "an answered question needs nobody"
     assert c.bot_data["faq_answered"] == ["investment"]
+
+
+@pytest.mark.parametrize("said, expected_faq, needs_attention", [
+    ("Kitna invest karna hoga?", ["investment"], False),
+    ("Mere ghar ka pata badalna hai, kya karna hoga?", [], True),
+])
+def test_faq_parent_uses_one_resolution_worker_and_keeps_existing_fallback(
+        db, monkeypatch, said, expected_faq, needs_attention):
+    from src.services import template_workers
+    tap_campaign(db)
+    calls = []
+    original_execute = template_workers.execute
+
+    def capture(task, handler):
+        if task.worker_type is template_workers.WorkerType.FAQ_RESOLUTION:
+            calls.append((task.parent_agent, task.input.phone, task.input.message_id, task.input.bot_step))
+        return original_execute(task, handler)
+
+    monkeypatch.setattr(template_workers, "execute", capture)
+    before = len(StubMeta.sent)
+    say(db, said)
+    assert len(calls) == 1
+    assert calls[0][0] == "faq_answer_bot" and calls[0][1] == PHONE
+    assert calls[0][2] and calls[0][3] == conv(db).bot_step
+    assert conv(db).needs_attention is needs_attention
+    assert len(StubMeta.sent) == before + 1
+    if expected_faq:
+        assert conv(db).bot_data["faq_answered"] == expected_faq
+        assert "3–5 lakh" in StubMeta.sent[-1][2]
 
 
 def test_the_faq_answer_is_in_the_persons_language(db):
@@ -2886,6 +2936,30 @@ def test_a_reply_with_a_time_is_a_call_at_that_time(db, team_mail):
     assert team_mail == []
 
 
+def test_reply_disposition_uses_one_worker_without_changing_crm_or_send_behavior(db, monkeypatch):
+    from src.services import template_workers
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    qualify(db)
+    calls = []
+    original_execute = template_workers.execute
+
+    def capture(task, handler):
+        if task.worker_type is template_workers.WorkerType.REPLY_DISPOSITION:
+            calls.append((task.parent_agent, task.input.phone, task.input.message_id, task.input.text))
+        return original_execute(task, handler)
+
+    monkeypatch.setattr(template_workers, "execute", capture)
+    before = len(StubMeta.sent)
+    say(db, "Abhi busy hoon, shaam 5 baje call karna")
+    assert len(calls) == 1
+    assert calls[0][0:2] == ("reply_reader", PHONE)
+    assert calls[0][3] == "Abhi busy hoon, shaam 5 baje call karna"
+    assert conv(db).disposition == "busy_at_time"
+    assert len([f for f in _followups(db) if f.purpose == "callback_due"]) == 1
+    assert len(StubMeta.sent) == before + 1
+
+
 def test_an_answer_to_the_bots_question_is_not_read_as_a_disposition(db):
     tap_campaign(db)
     say(db, SERVED_PIN)
@@ -4337,6 +4411,35 @@ def test_the_coach_brief_carries_no_names_or_numbers(db):
     assert "[number]" in text and "eko_answers" in text
 
 
+def test_coach_parent_emits_redacted_typed_task_and_ingests_one_external_result(db):
+    from src.services import bot_coach, learning_loop, template_workers
+
+    task = bot_coach.content_task(db)
+    assert task.parent_agent == "bot_coach"
+    assert task.worker_type is template_workers.WorkerType.BOT_COACH_CONTENT
+    assert task.attempt == task.max_attempts == 1
+    assert "EVIDENCE (JSON)" in task.input.prompt
+    assert "9876543210" not in task.input.prompt
+
+    from src.services import onboarding_bot as bot
+    answer = _coach_answer(nudge_timing=[{"step": bot.AWAIT_PIN, "hours": 3, "why": "synthetic evidence"}])
+    result = bot_coach.ingest_worker_result(db, {"worker_task_id": task.task_id, "raw_response": answer})
+    assert result["kept"] == 1
+    assert len([p for p in learning_loop.proposals(db) if p["agent"] == "bot_coach"]) == 1
+
+
+def test_coach_worker_failure_and_invalid_output_do_not_create_proposals(db):
+    from src.services import bot_coach, learning_loop
+
+    with pytest.raises(RuntimeError, match="provider worker failed"):
+        bot_coach.ingest_worker_result(db, {"worker_task_id": "task-fail", "worker_error": "timeout"})
+    with pytest.raises(ValueError):
+        bot_coach.ingest_worker_result(db, {"worker_task_id": "task-invalid", "raw_response": "not-json"})
+    with pytest.raises(ValueError, match="proposal objects"):
+        bot_coach.ingest_worker_result(db, {"worker_task_id": "task-shape", "raw_response": '{"nudge_timing":[3]}'})
+    assert not [p for p in learning_loop.proposals(db) if p["agent"] == "bot_coach"]
+
+
 def test_the_coach_proposals_are_checked_before_the_admin_sees_them(db):
     from src.services import bot_coach, learning_loop
     from src.services import onboarding_bot as bot
@@ -4585,6 +4688,40 @@ def _chat_file(db, tmp_path, name="a.jpg"):
     return msg
 
 
+@pytest.mark.parametrize("esaf, expected", [(False, "aadhaar"), (True, "esaf_bank")])
+def test_chat_document_reader_uses_metadata_worker_without_raw_ocr_or_extra_send(
+        db, tmp_path, monkeypatch, esaf, expected):
+    from src.services import chat_documents, template_workers
+    tap_campaign(db)
+    c = conv(db)
+    c.bot_data = {**(c.bot_data or {}), "esaf": esaf}
+    db.commit()
+    msg = _chat_file(db, tmp_path, "bank.jpg" if esaf else "aadhaar.jpg")
+    ocr_calls, worker_calls = [], []
+    original_execute = template_workers.execute
+
+    def read(path, mime):
+        ocr_calls.append((path, mime))
+        return "IFSC passbook" if esaf else "Government of India Aadhaar"
+
+    def capture(task, handler):
+        if task.worker_type is template_workers.WorkerType.DOCUMENT_KEY_NORMALIZATION:
+            worker_calls.append((task.parent_agent, task.input.model_dump()))
+        return original_execute(task, handler)
+
+    monkeypatch.setattr(template_workers, "execute", capture)
+    before_sends = len(StubMeta.sent)
+    assert chat_documents.process(db, msg, read=read) == expected
+    assert len(ocr_calls) == len(worker_calls) == 1
+    parent, data = worker_calls[0]
+    assert parent == "chat_document_reader"
+    assert set(data) == {"phone", "message_id", "document_key", "esaf_program"}
+    assert data["phone"] == PHONE and data["message_id"] == msg.message_id
+    assert data["document_key"] == ("bank" if esaf else "aadhaar") and data["esaf_program"] is esaf
+    assert db.query(OnboardingDocument).filter_by(phone=PHONE, doc_type=expected).count() == 1
+    assert len(StubMeta.sent) == before_sends
+
+
 def test_documents_sent_in_the_chat_are_filed_by_name_and_once_all_are_in_they_are_thanked(db, tmp_path, monkeypatch):
     import os
     from src.services import chat_documents, documents_report
@@ -4777,6 +4914,12 @@ def test_claude_answers_a_new_question_and_the_bot_learns_it(db, client):
     assert c.needs_attention and c.bot_data["claude_ask"]["state"] == "waiting"
     waiting = claude_answers.pending(db)
     assert len(waiting) == 1 and "Sunday" in waiting[0]["prompt"] and "commission" in waiting[0]["prompt"]
+    worker_task = waiting[0]["worker_task"]
+    assert worker_task["parent_agent"] == "claude_answers"
+    assert worker_task["worker_type"] == "claude_answer_content"
+    assert worker_task["input"]["ask_id"] == waiting[0]["id"]
+    assert worker_task["input"]["prompt"] == waiting[0]["prompt"]
+    assert worker_task["input"]["timeout_seconds"] == 180
     count = len(StubMeta.sent)
     done = claude_answers.ingest(db, waiting[0]["id"], _claude_json(
         can_answer=True, answer="Haan ji, Sunday ko bhi aap humein WhatsApp par likh sakte hain.",
@@ -4788,6 +4931,13 @@ def test_claude_answers_a_new_question_and_the_bot_learns_it(db, client):
     assert _sent_kinds(count) == []
     c = conv(db)
     assert c.needs_attention and c.bot_data["claude_ask"]["state"] == "draft"
+    workers = c.bot_data["claude_ask"]["orchestration"]["workers"]
+    assert workers["claude_answer_content"]["status"] == "succeeded"
+    assert workers["claude_answer_validation"]["status"] == "succeeded"
+    # Repeated result delivery cannot replace an existing draft or send it.
+    repeated = claude_answers.ingest(db, waiting[0]["id"], _claude_json(can_answer=True, answer="Replacement"))
+    assert not repeated["done"] and "no longer waiting" in repeated["why"]
+    assert conv(db).bot_data["claude_ask"]["answer"] == "Haan ji, Sunday ko bhi aap humein WhatsApp par likh sakte hain."
     assert not any(p["kind"] == "claude_answer" for p in learning_loop._load(db).get("accepted", []))
     r = client.post(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/claude-draft/send", json={})
     assert r.status_code == 200 and r.json()["edited"] is False
@@ -4847,6 +4997,8 @@ def test_an_answer_that_breaks_ekos_word_rules_is_not_sent(db, client):
     done = claude_answers.ingest(db, ask_id, _claude_json(can_answer=True, answer="Zero investment, mini bank kholiye!"))
     assert not done["done"] and "word rules" in done["why"]
     assert _sent_kinds(count) == [] and conv(db).needs_attention
+    assert conv(db).bot_data["claude_ask"]["orchestration"]["status"] == "left"
+    assert conv(db).bot_data["claude_ask"]["orchestration"]["workers"]["claude_answer_validation"]["status"] == "succeeded"
     assert claude_answers.ingest(db, ask_id, _claude_json(can_answer=False, why="needs a person"))["done"] is False
 
 
@@ -5407,3 +5559,27 @@ def test_the_pages_fixed_demo_contact_reaches_the_demo_number(db, client, launch
     assert r.status_code == 200, r.text
     rec = db.query(WhatsAppCampaignRecipient).filter_by(campaign_id=r.json()["campaign_id"]).one()
     assert (rec.phone, rec.status) == (DEMO, "PENDING")
+
+
+def test_dc_visit_schedule_worker_preserves_caller_transaction_and_replacement(db, monkeypatch):
+    from src.models.inbox import FollowUp
+    from src.services import dispositions as dz, followups
+
+    tap_campaign(db)
+    now = inbox.now()
+    old = FollowUp(followup_id=uuid.uuid4().hex, phone=PHONE, disposition="rnr_no_answer",
+                   purpose="missed_you", owner=dz.BOT, wants=dz.NUDGE,
+                   due_at=now + timedelta(hours=2), status="scheduled", attempt=1,
+                   expects_reply=True, cancel_on_reply=True, created_by="bot", created_at=now)
+    db.add(old)
+    db.commit()
+
+    commits, original_commit = [], db.commit
+    monkeypatch.setattr(db, "commit", lambda: commits.append(True) or original_commit())
+    before_messages = len(StubMeta.sent)
+    offer = followups.schedule_dc_visit_offer(db, conv(db), now)
+
+    assert old.status == "cancelled"
+    assert offer.status == "scheduled" and offer.phone == PHONE and offer.due_at == now
+    assert not commits, "the caller retains commit/rollback ownership"
+    assert len(StubMeta.sent) == before_messages

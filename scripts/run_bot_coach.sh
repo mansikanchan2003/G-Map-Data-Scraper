@@ -15,6 +15,8 @@ set -e
 COACH_USER="${COACH_USER:-mansi}"
 CONTAINER="${COACH_CONTAINER:-autogmap-backend-1}"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec 9>"${TMPDIR:-/tmp}/autogmap_bot_coach.lock"
+flock -n 9 || exit 0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 brief="$work/brief.txt" answer="$work/answer.json"

@@ -81,6 +81,53 @@ def _cancel(db: Session, phone: str, why: str, tasks_too: bool) -> int:
     return n
 
 
+def schedule_dc_visit_offer(db: Session, conv: WhatsAppConversation, now: datetime) -> FollowUp:
+    """Typed CRM worker boundary; the caller keeps commit ownership."""
+    from src.services import template_workers
+
+    made = []
+    task = template_workers.WorkerTask(
+        parent_id=f"followup-schedule:{uuid.uuid4().hex}",
+        parent_agent="followups",
+        worker_type=template_workers.WorkerType.FOLLOWUP_SCHEDULE,
+        input=template_workers.FollowupScheduleInput(
+            phone=conv.phone,
+            disposition=conv.disposition or "int_in_bot_flow",
+            scheduled_at=now,
+        ),
+    )
+
+    def schedule_owned_offer(worker_input):
+        if worker_input.phone != conv.phone or worker_input.disposition != \
+                (conv.disposition or "int_in_bot_flow") or worker_input.scheduled_at != now:
+            raise ValueError("follow-up scheduling context changed before execution")
+        offer = _schedule_dc_visit_offer_owned(db, conv, now)
+        made.append(offer)
+        return {"phone": offer.phone, "followup_id": offer.followup_id,
+                "due_at": offer.due_at, "status": offer.status}
+
+    template_workers.execute(task, schedule_owned_offer)
+    return made[0]
+
+
+def _schedule_dc_visit_offer_owned(db: Session, conv: WhatsAppConversation, now: datetime) -> FollowUp:
+    """Replace the next pending nudge; caller commits and may roll back."""
+    nxt = (db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status.in_(PENDING),
+                                     FollowUp.wants == dz.NUDGE, FollowUp.purpose != "dc_visit")
+           .order_by(FollowUp.due_at).first())
+    if nxt is not None:
+        nxt.status, nxt.note, nxt.done_at = (
+            "cancelled", "Replaced by the District Coordinator visit offer", now)
+    offer = FollowUp(
+        followup_id=uuid.uuid4().hex, phone=conv.phone,
+        disposition=conv.disposition or "int_in_bot_flow", purpose="dc_visit", owner=dz.BOT,
+        wants=dz.NUDGE, due_at=now, status="scheduled", attempt=1, expects_reply=True,
+        cancel_on_reply=False, created_by="dc_visit", created_at=now,
+    )
+    db.add(offer)
+    return offer
+
+
 def plan(db: Session, conv: WhatsAppConversation, key: str, by: str, at: Optional[datetime] = None,
          attempt: int = 1, run_now: bool = True, note: Optional[str] = None, ticket: bool = True,
          tell: bool = True) -> List[FollowUp]:

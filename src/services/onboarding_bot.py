@@ -1244,6 +1244,31 @@ def flag(conv, reason: str) -> None:
     conv.attention_resolved_at = None
 
 
+def _resolve_faq_worker(conv, current, said: str):
+    """Resolve approved FAQ IDs with the existing deterministic knowledge service."""
+    from src.services import template_workers
+
+    message_id = getattr(current, "message_id", None) or "fallback-context"
+    task = template_workers.WorkerTask(
+        parent_id=f"faq:{message_id}",
+        parent_agent="faq_answer_bot",
+        worker_type=template_workers.WorkerType.FAQ_RESOLUTION,
+        input={"phone": conv.phone, "message_id": message_id,
+               "bot_step": conv.bot_step, "text": said},
+    )
+
+    def resolve(data):
+        if (data.phone != conv.phone or data.message_id != message_id
+                or data.bot_step != conv.bot_step):
+            raise ValueError("FAQ context changed before resolution")
+        from src.services import eko_knowledge
+        return {"phone": data.phone, "message_id": data.message_id,
+                "faq_ids": eko_knowledge.match(data.text),
+                "distrust": eko_knowledge.distrust(data.text)}
+
+    return template_workers.execute(task, resolve).output
+
+
 def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
     """
     Answer a message the bot did not understand, if it has not just done so.
@@ -1268,10 +1293,11 @@ def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
     # A question Eko's confirmed FAQ answers is answered here and now; the
     # question it was asked at, if any, follows. Anything else, and any voice
     # note (a transcript can be wrong), is left for a person.
-    faq = eko_knowledge.match(said) if said else []
+    faq_result = _resolve_faq_worker(conv, current, said) if said else None
+    faq = faq_result.faq_ids if faq_result else []
     invest_video, rest = False, None
     # Fearing Eko is a fraud: always the answer about who Eko is, with the website.
-    doubts = eko_knowledge.distrust(said)
+    doubts = faq_result.distrust if faq_result else False
     from src.services import agent_controls
     if not agent_controls.is_on(db, "bot_faq"):
         # Turned off by the admin: no answer from the bot; the question goes to a person.
@@ -1512,6 +1538,40 @@ def _answers_the_step(conv, msg) -> bool:
     return bool(prefix) and _answer(msg, prefix) is not None
 
 
+def _classify_reply_worker(db, conv, msg, said: str):
+    """Evaluate existing disposition rules without mutating state or sending."""
+    from src.services import template_workers
+
+    task = template_workers.WorkerTask(
+        parent_id=f"inbound:{msg.message_id}",
+        parent_agent="reply_reader",
+        worker_type=template_workers.WorkerType.REPLY_DISPOSITION,
+        input={"phone": conv.phone, "message_id": msg.message_id,
+               "bot_step": conv.bot_step, "text": said},
+    )
+
+    def classify(data):
+        if data.phone != conv.phone or data.message_id != msg.message_id or data.bot_step != conv.bot_step:
+            raise ValueError("reply classification context changed before execution")
+        from src.services import inbox, learning_loop, reply_dispositions
+        learned = learning_loop.learned_reading(db, data.text)
+        if learned:
+            when = (reply_dispositions.call_time(data.text, inbox.now())
+                    if learned in ("busy_at_time", "int_callback")
+                    else reply_dispositions.follow_up_date(data.text, inbox.now())
+                    if learned.startswith("hold_") else None)
+            hit = learned, when
+            readings = []
+        else:
+            hit = reply_dispositions.detect(data.text)
+            readings = reply_dispositions.ambiguous(data.text) if hit else []
+        return {"phone": data.phone, "message_id": data.message_id, "found": bool(hit),
+                "disposition": hit[0] if hit else None, "scheduled_at": hit[1] if hit else None,
+                "learned": bool(learned), "ambiguous": readings}
+
+    return template_workers.execute(task, classify).output
+
+
 def _reply_disposition(db, conv, msg) -> bool:
     """
     A reply that says where they stand ("abhi busy hoon, 5 baje call karna",
@@ -1532,18 +1592,14 @@ def _reply_disposition(db, conv, msg) -> bool:
     if (not said or "?" in said or eko_knowledge.distrust(said)
             or (eko_knowledge.asks(said) and eko_knowledge.match(said))):
         return False
-    from src.services import learning_loop, reply_dispositions
-    # A rule the admin accepted from the team's corrections comes first (learning_loop).
-    learned = learning_loop.learned_reading(db, said)
-    if learned:
-        when = (reply_dispositions.call_time(said, inbox.now()) if learned in ("busy_at_time", "int_callback")
-                else reply_dispositions.follow_up_date(said, inbox.now()) if learned.startswith("hold_") else None)
-        hit = (learned, when)
-    else:
-        hit = reply_dispositions.detect(said)
-    if not hit:
+    # One typed logical worker evaluates accepted and built-in deterministic rules
+    # (a rule the admin accepted from the team's corrections comes first: learning_loop).
+    classified = _classify_reply_worker(db, conv, msg, said)
+    if not classified.found:
         return False
-    key, when = hit
+    from src.services import reply_dispositions
+    learned = classified.learned
+    key, when = classified.disposition, classified.scheduled_at
     from src.services import agent_telemetry, dispositions as dz, handover, nudge_messages, reply_language
     _understood(conv)
     guards = [
@@ -1553,7 +1609,7 @@ def _reply_disposition(db, conv, msg) -> bool:
     ]
     # Read two ways ("busy hoon, not interested"): the bot does not guess. A person
     # clarifies, with a ticket; they hear their message reached the team (2026-10-26).
-    readings = [] if learned else reply_dispositions.ambiguous(said)
+    readings = classified.ambiguous
     if readings:
         labels = " or ".join(dz.label(k) for k in readings)
         flag(conv, f"Clarify: “{said[:200]}” could mean {labels}. Record the right disposition.")

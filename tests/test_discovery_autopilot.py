@@ -154,6 +154,42 @@ def test_a_round_is_five_batches_of_25_each_in_a_different_tehsil(db):
     assert len(cats) == len(set(cats)) == 125, "no category twice in a round"
 
 
+def test_autopilot_delegates_one_existing_batch_through_typed_worker(db, monkeypatch):
+    from src.services import template_workers
+
+    clock = Clock()
+    scraper = FakeScraper(db, clock)
+    switch_on(db, batches_per_round=1, batch_size=2)
+    ap.tick(db, clock=clock, runner=scraper)  # plans only
+    round_ = db.query(DiscoveryRound).filter_by(status="ACTIVE").one()
+    observed, existing_execute = [], template_workers.execute
+
+    def capture(task, handler):
+        observed.append(task)
+        return existing_execute(task, handler)
+
+    monkeypatch.setattr(template_workers, "execute", capture)
+    returned_sessions = []
+
+    def run_existing(request, session):
+        returned_sessions.append(session)
+        return scraper(request, session)
+
+    ap.tick(db, clock=clock, runner=run_existing)
+
+    assert len(observed) == 1
+    task = observed[0]
+    assert task.parent_agent == "discovery_autopilot"
+    assert task.worker_type is template_workers.WorkerType.DISCOVERY_BATCH
+    assert task.parent_id == round_.round_id
+    assert task.task_id == f"{round_.round_id}:1"
+    assert task.status is template_workers.TaskStatus.SUCCEEDED
+    assert task.input.job_ids == scraper.batches[0]["request"].job_ids
+    assert scraper.batches[0]["request"].trigger_source == "autopilot"
+    assert returned_sessions == [db]
+    assert round_.batches_done == 1
+
+
 def test_a_state_with_one_tehsil_still_gets_fresh_categories(db):
     plan = ap.plan_round(db, "Rajasthan", 5, 25)
     assert len(plan) == 5 and {b["tehsil"] for b in plan} == {"RT0"}

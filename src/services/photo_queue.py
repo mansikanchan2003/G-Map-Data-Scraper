@@ -79,14 +79,20 @@ def recover_after_restart(db) -> int:
     for t in db.query(WhatsAppTemplate).filter(WhatsAppTemplate.status == studio.GENERATING,
                                                WhatsAppTemplate.origin == "agent"):
         gen = dict(t.generation or {})
+        orchestration = dict(gen.get("orchestration") or {})
         if t.header_content:
             t.status = studio.AWAITING_APPROVAL
+            orchestration["status"] = "waiting_approval"
         elif studio.can_make_header(gen):
             gen.pop("photo_retry_at", None)
             t.status = studio.PHOTO_PENDING
+            orchestration["status"] = "waiting_photo"
         else:
             gen["error"] = "Interrupted by a server restart before the text was written. Generate again."
             t.status = studio.GENERATION_FAILED
+            orchestration["status"] = "failed"
+        if orchestration:
+            gen["orchestration"] = orchestration
         t.generation = gen
         n += 1
     db.commit()

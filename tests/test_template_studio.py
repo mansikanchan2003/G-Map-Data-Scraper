@@ -167,6 +167,39 @@ def generate(db, state="Punjab", count=1, brief=None):
     return db.query(WhatsAppTemplate).filter(WhatsAppTemplate.template_id.in_(ids)).all()
 
 
+def test_template_writer_records_parent_worker_flow_and_keeps_approval_gate(db):
+    [draft] = generate(db)
+
+    assert draft.status == template_studio.AWAITING_APPROVAL
+    orchestration = draft.generation["orchestration"]
+    assert orchestration["parent_agent"] == "template_writer"
+    assert orchestration["status"] == "waiting_approval"
+    assert {name: state["status"] for name, state in orchestration["workers"].items()} == {
+        "content_generation": "succeeded",
+        "deterministic_validation": "succeeded",
+        "quality_check": "succeeded",
+        "creative_generation": "succeeded",
+    }
+    # Generation produces a local draft only; submission still requires the
+    # existing explicit approval route.
+    assert draft.meta_template_name is None
+
+
+def test_generate_endpoint_keeps_placeholder_response_and_background_signature(db, monkeypatch):
+    from fastapi import BackgroundTasks
+
+    monkeypatch.setattr(studio_router, "GeminiClient", FakeGemini)
+    monkeypatch.setattr("src.services.agent_controls.refuse_if_off", lambda *_args: None)
+    background = BackgroundTasks()
+
+    drafts = studio_router.generate(studio_router.GenerateRequest(state="Punjab", count=1), background, db)
+
+    assert len(drafts) == 1
+    assert drafts[0].status == template_studio.GENERATING
+    assert len(background.tasks) == 1
+    assert background.tasks[0].func is template_studio.run_generation
+
+
 # --- the brief ---------------------------------------------------------------
 
 def test_every_targeted_state_has_a_language():
@@ -604,6 +637,20 @@ def test_the_queue_stops_at_the_first_draft_still_without_an_allowance(db, monke
     assert len(calls) == 1
 
 
+def test_photo_queue_completes_the_persisted_creative_worker(db):
+    FakeGemini.allowance = 0
+    [draft] = generate(db)
+    assert draft.generation["orchestration"]["workers"]["creative_generation"]["status"] == "waiting"
+
+    FakeGemini.allowance = None
+    assert photo_queue.tick(db, now=_dt.now(_tz.utc) + _td(hours=2)) == 1
+    db.expire_all()
+    draft = db.get(WhatsAppTemplate, draft.template_id)
+    assert draft.status == template_studio.AWAITING_APPROVAL
+    assert draft.generation["orchestration"]["workers"]["creative_generation"]["status"] == "succeeded"
+    assert draft.generation["orchestration"]["status"] == "waiting_approval"
+
+
 def test_asking_for_a_new_photo_without_allowance_keeps_the_poster_in_review(db):
     [draft] = generate(db)
     header = draft.header_content
@@ -637,6 +684,8 @@ def test_a_restart_settles_drafts_left_generating(db):
     assert photo_queue.recover_after_restart(db) == 2
     assert with_copy.status == template_studio.PHOTO_PENDING
     assert no_copy.status == template_studio.GENERATION_FAILED and "restart" in no_copy.generation["error"]
+    assert with_copy.generation["orchestration"]["status"] == "waiting_photo"
+    assert no_copy.generation["orchestration"]["status"] == "failed"
 
 
 def test_retry_after_is_read_from_hugging_faces_message():
@@ -766,8 +815,12 @@ def test_the_reviewers_verdict_is_recorded(db, monkeypatch):
     assert [r.outcome for r in records(db, template_id=kept.template_id)] == ["kept"]
 
     [redone] = generate(db)
+    [before_photo] = records(db, template_id=redone.template_id)
     template_studio.run_new_photo(redone.template_id)
-    assert [r.outcome for r in records(db, template_id=redone.template_id)] == ["replaced", "in_review"]
+    after_photo = records(db, template_id=redone.template_id)
+    assert len(after_photo) == 2
+    assert db.get(type(before_photo), before_photo.prompt_id).outcome == "replaced"
+    assert sum(r.outcome == "in_review" for r in after_photo) == 1
 
     [dropped] = generate(db)
     studio_router.reject_draft(dropped.template_id, studio_router.RejectRequest(reason="dull photo"),

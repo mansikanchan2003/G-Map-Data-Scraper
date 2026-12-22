@@ -155,6 +155,17 @@ def test_a_round_writes_drafts_that_wait_for_review(db):
     d = drafts[0]
     assert d.origin == "agent" and d.generation["kind"] == "business"
     assert d.meta_template_name is None, "nothing reaches Meta before Approve"
+    orchestration = d.generation["orchestration"]
+    assert orchestration["parent_agent"] == "business_agent"
+    assert orchestration["status"] == "waiting_approval"
+    assert {name: state["status"] for name, state in orchestration["workers"].items()} == {
+        "business_context_preparation": "succeeded",
+        "content_generation": "succeeded",
+        "deterministic_validation": "succeeded",
+        "quality_check": "succeeded",
+        "creative_generation": "skipped",
+    }
+    assert sum("checking marketing copy" not in p for p in FakeGemini.prompts) == 1
     assert d.generation["variables"] == ["name", "category"]
     assert "{{link}}" in d.body, "the tracked link is in the message itself"
     # No Apply button; the two fixed quick replies the bot listens for.
@@ -163,6 +174,47 @@ def test_a_round_writes_drafts_that_wait_for_review(db):
     assert {x.generation["angle_key"] for x in drafts} == {"extra_income", "community_respect"} \
         or len({x.generation["angle_key"] for x in drafts}) == 2
     assert "festive tone" in FakeGemini.prompts[0]
+
+
+def test_business_drafts_route_keeps_placeholder_and_background_contract(db, monkeypatch):
+    from fastapi import BackgroundTasks
+    from types import SimpleNamespace
+    from src.routers import template_studio as studio_router
+    from src.routers.template_studio import BusinessDraftRequest
+
+    monkeypatch.setattr(studio_router, "GeminiClient", FakeGemini)
+    monkeypatch.setattr("src.services.agent_controls.refuse_if_off", lambda *_args: None)
+    background = BackgroundTasks()
+    request = BusinessDraftRequest(rows=EXPORT, count=1, language="hi",
+                                   link_target="https://example.test/apply")
+
+    drafts = studio_router.write_business_drafts(
+        request, background, db, SimpleNamespace(email="synthetic-reviewer@example.test"))
+
+    assert len(drafts) == 1
+    assert drafts[0].status == studio.GENERATING
+    assert len(background.tasks) == 1
+    assert background.tasks[0].func is ba.run_generation
+
+
+def test_business_parent_failure_is_persisted_without_retry(db, monkeypatch):
+    rows = ba.create_placeholders(db, ba.summarise(EXPORT), 1, "synthetic", "hi",
+                                  "https://example.test/apply", None)
+    calls = []
+
+    def fail_copy(*_args, **_kwargs):
+        calls.append(True)
+        raise TimeoutError("synthetic timeout")
+
+    monkeypatch.setattr(ba, "_write", fail_copy)
+    ba.run_generation([rows[0].template_id])
+    db.expire_all()
+    draft = db.get(WhatsAppTemplate, rows[0].template_id)
+
+    assert calls == [True]
+    assert draft.status == studio.GENERATION_FAILED
+    assert draft.generation["orchestration"]["status"] == "failed"
+    assert draft.generation["orchestration"]["workers"]["content_generation"]["status"] == "failed"
 
 
 def test_the_agent_is_shown_how_earlier_templates_did(db):
@@ -362,6 +414,7 @@ def test_a_correct_sign_makes_the_photo_the_header(db, images):
     assert d.header_type == "IMAGE" and d.header_content
     assert d.generation["image_mode"] == "photo_text"
     assert ImageGemini.images == 1 and images == []
+    assert d.generation["orchestration"]["workers"]["creative_generation"]["status"] == "succeeded"
 
 
 def test_a_misspelt_sign_gets_the_full_poster(db, images):
@@ -382,6 +435,7 @@ def test_a_spent_allowance_waits_and_the_queue_finishes_it(db, images):
     d = image_round(db)
     assert d.status == studio.PHOTO_PENDING
     assert d.body == GOOD_BODY, "the text is kept while the photo waits"
+    assert d.generation["orchestration"]["workers"]["creative_generation"]["status"] == "waiting"
 
     ImageGemini.allowance, ImageGemini.reads = 5, [PHRASE]
     with patch("src.services.template_studio.GeminiClient", ImageGemini):
@@ -389,6 +443,7 @@ def test_a_spent_allowance_waits_and_the_queue_finishes_it(db, images):
     db.expire_all()
     d = db.query(WhatsAppTemplate).get(d.template_id)
     assert d.status == studio.AWAITING_APPROVAL and d.generation["image_mode"] == "photo_text"
+    assert d.generation["orchestration"]["workers"]["creative_generation"]["status"] == "succeeded"
 
 
 def test_another_photo_failure_leaves_a_sendable_draft(db, images):

@@ -141,6 +141,31 @@ def test_immediate_success(mock_session_local, mock_sleep, mock_db_session, mock
         assert mock_send.call_count == 1
         assert rec.status == "SENT"
 
+
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+@patch("src.database.SessionLocal")
+def test_campaign_runs_through_one_typed_campaign_worker(mock_session_local, mock_sleep, mock_db_session, mock_env):
+    from src.services import template_workers
+    mock_db, camp, rec = mock_db_session
+    mock_session_local.return_value = mock_db
+    observed_tasks, execute_worker = [], template_workers.execute
+
+    def capture(task, handler):
+        observed_tasks.append(task)
+        return execute_worker(task, handler)
+
+    service = WhatsAppCampaignService(mock_db)
+    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send, \
+            patch.object(template_workers, "execute", side_effect=capture):
+        service.execute_campaign("camp1")
+    assert len(observed_tasks) == 1
+    assert observed_tasks[0].parent_agent == "campaign_sender"
+    assert observed_tasks[0].worker_type is template_workers.WorkerType.CAMPAIGN_EXECUTION
+    assert observed_tasks[0].task_id == "campaign:camp1"
+    assert observed_tasks[0].status is template_workers.TaskStatus.SUCCEEDED
+    assert mock_send.call_count == 1, "the existing sender still sends exactly once"
+    assert rec.status == "SENT"
+
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
 @patch("src.database.SessionLocal")
 def test_transient_500_then_success(mock_session_local, mock_sleep, mock_db_session, mock_env):

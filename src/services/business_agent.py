@@ -449,12 +449,22 @@ def create_placeholders(db: Session, summary: dict, count: int, brief: Optional[
 
 
 def run_generation(template_ids: List[str]) -> None:
-    """Background entry point: writes the copy for the placeholder rows."""
+    """Business Agent parent using the shared typed worker contract."""
     from src.database import SessionLocal
+    from src.services import template_workers
+
+    parent_id = "business_agent:" + ":".join(sorted(template_ids))
+    if not template_workers.claim_parent(parent_id):
+        logger.info("business_agent event=DUPLICATE_PARENT_SKIPPED parent_id=%s", parent_id)
+        return
 
     db = SessionLocal()
     try:
-        rows = db.query(WhatsAppTemplate).filter(WhatsAppTemplate.template_id.in_(template_ids)).all()
+        rows = (db.query(WhatsAppTemplate)
+                .filter(WhatsAppTemplate.template_id.in_(template_ids),
+                        WhatsAppTemplate.status == studio.GENERATING)
+                .all())
+        rows = [t for t in rows if (t.generation or {}).get("kind") == KIND]
         if not rows:
             return
         first = rows[0]
@@ -469,43 +479,140 @@ def run_generation(template_ids: List[str]) -> None:
                     t.generation = {**(t.generation or {}), "error": reason}
             db.commit()
 
+        def record_worker(worker_type, task_id, status, error=None, template_id=None):
+            targets = rows if template_id is None else [r for r in rows if r.template_id == template_id]
+            for row in targets:
+                generation = dict(row.generation or {})
+                orchestration = dict(generation.get("orchestration") or {})
+                orchestration.update({"version": 1, "parent_id": parent_id,
+                                      "parent_agent": "business_agent", "status": "running"})
+                workers = dict(orchestration.get("workers") or {})
+                workers[worker_type.value] = {"task_id": task_id, "status": status}
+                if error:
+                    workers[worker_type.value]["error"] = str(error)[:500]
+                orchestration["workers"] = workers
+                generation["orchestration"] = orchestration
+                row.generation = generation
+            db.commit()
+
+        def finish_parent(status):
+            for row in rows:
+                generation = dict(row.generation or {})
+                orchestration = dict(generation.get("orchestration") or {})
+                orchestration["status"] = status
+                generation["orchestration"] = orchestration
+                row.generation = generation
+            db.commit()
+
         started, prompt, context = time.time(), None, []
+        context_task = content_task = validation_task = None
         try:
             client = GeminiClient()
-            learned = learning(db, first.target_state, language_code)
-            # The admin's context switches (agent_controls) apply here too.
-            _, perf, learned["history"] = studio.trimmed_context(db, [], learned.get("templates") or [],
-                                                                 learned.get("history") or {})
-            learned["templates"] = perf
-            # Accepted lessons lead the mistakes to avoid (learning_loop).
-            learned["mistakes"] = list(learned["history"].get("accepted_lessons") or []) + list(learned.get("mistakes") or [])
-            from src.services import agent_controls
-            if not agent_controls.context_on(db, "growth_goal"):
-                learned["growth"] = None
-            if not agent_controls.context_on(db, "past_mistake"):
-                learned["mistakes"] = []
-            angles = studio.assign_angles(len(rows), learned["history"]["tried_keys"])
-            summary = {**gen["audience"], "usable_fields": allowed}
-            plans = variety.plan(db, len(rows))
-            section = variety.prompt_section(plans, variety.already_used(db, language_code))
-            prompt = _prompt(summary, language_code, angles, gen.get("brief"), learned, section)
-            context = [agent_telemetry.chunk("audience", str(summary), "business data")] + studio.prompt_context(
-                [], [], learned.get("history") or {}, gen.get("brief"),
-                {k: v for k, v in learned.items() if k not in ("history", "counts")})
-            variants = _write(client, prompt, angles, language_code, allowed)
+            context_task = template_workers.WorkerTask(
+                parent_id, "business_agent", template_workers.WorkerType.BUSINESS_CONTEXT,
+                {"template_ids": list(template_ids), "state": first.target_state,
+                 "language_code": language_code, "brief": gen.get("brief"),
+                 "audience": gen["audience"], "allowed_fields": allowed},
+            )
+
+            def prepare_business_context(_input):
+                learned = learning(db, first.target_state, language_code)
+                # The admin's context switches (agent_controls) apply here too.
+                _, perf, learned["history"] = studio.trimmed_context(
+                    db, [], learned.get("templates") or [], learned.get("history") or {})
+                learned["templates"] = perf
+                # Accepted lessons lead the mistakes to avoid (learning_loop).
+                learned["mistakes"] = (list(learned["history"].get("accepted_lessons") or [])
+                                       + list(learned.get("mistakes") or []))
+                from src.services import agent_controls
+                if not agent_controls.context_on(db, "growth_goal"):
+                    learned["growth"] = None
+                if not agent_controls.context_on(db, "past_mistake"):
+                    learned["mistakes"] = []
+                angles = studio.assign_angles(len(rows), learned["history"]["tried_keys"])
+                summary = {**gen["audience"], "usable_fields": allowed}
+                plans = variety.plan(db, len(rows))
+                section = variety.prompt_section(plans, variety.already_used(db, language_code))
+                prompt = _prompt(summary, language_code, angles, gen.get("brief"), learned, section)
+                context = [agent_telemetry.chunk("audience", str(summary), "business data")] + studio.prompt_context(
+                    [], [], learned.get("history") or {}, gen.get("brief"),
+                    {k: v for k, v in learned.items() if k not in ("history", "counts")})
+                return {"summary": summary, "learned": learned, "angles": angles, "plans": plans,
+                        "prompt": prompt, "context": context}
+
+            record_worker(context_task.worker_type, context_task.task_id, "running")
+            prepared = template_workers.execute(context_task, prepare_business_context).output
+            record_worker(context_task.worker_type, context_task.task_id, "succeeded")
+            learned, angles, plans, prompt, context = (prepared.learned, prepared.angles, prepared.plans,
+                                                        prepared.prompt, prepared.context)
+            content_task = template_workers.WorkerTask(
+                parent_id, "business_agent", template_workers.WorkerType.CONTENT,
+                {"template_ids": list(template_ids), "state": first.target_state or "",
+                 "language_code": language_code, "brief": gen.get("brief"), "angles": angles,
+                 "allowed_fields": allowed},
+            )
+            record_worker(content_task.worker_type, content_task.task_id, "running")
+            variants = template_workers.execute(
+                content_task,
+                lambda _input: {"variants": _write(client, prompt, angles, language_code, allowed)},
+            ).output.variants
+            record_worker(content_task.worker_type, content_task.task_id, "succeeded")
+
+            validation_task = template_workers.WorkerTask(
+                parent_id, "business_agent", template_workers.WorkerType.VALIDATION,
+                {"count": len(variants), "language_code": language_code, "allowed_fields": allowed},
+            )
+
+            def validate_output(_input):
+                results = []
+                for variant in variants:
+                    errors = validate(variant, language_code, allowed)
+                    variant["_errors"] = list(dict.fromkeys([*(variant.get("_errors") or []), *errors]))
+                    results.append(errors)
+                return {"results": results}
+
+            record_worker(validation_task.worker_type, validation_task.task_id, "running")
+            template_workers.execute(validation_task, validate_output)
+            record_worker(validation_task.worker_type, validation_task.task_id, "succeeded")
             model = client.text_model()
         except Exception as e:
             logger.exception("business_agent event=WRITING_FAILED")
+            failed_task = validation_task or content_task or context_task
+            if failed_task is not None:
+                record_worker(failed_task.worker_type, failed_task.task_id, "failed", str(e))
             for t in rows:
                 agent_telemetry.log(db, "business_agent", "template", t.template_id, None, prompt=prompt,
                                     context=context, outcome="failed", error=str(e))
             fail_all(str(e) if isinstance(e, GeminiError) else f"Writing failed: {e}")
+            finish_parent("failed")
             return
         took = int((time.time() - started) * 1000)
 
         for tmpl, variant, look in zip(rows, variants, plans):
             errors = variant.pop("_errors", [])
             first_errors = variant.pop("_first_errors", [])
+            quality_task = template_workers.WorkerTask(
+                parent_id, "business_agent", template_workers.WorkerType.QUALITY,
+                {"template_id": tmpl.template_id},
+            )
+            try:
+                record_worker(quality_task.worker_type, quality_task.task_id, "running",
+                              template_id=tmpl.template_id)
+                quality = template_workers.execute(
+                    quality_task,
+                    lambda _input: {"evaluation": studio.evaluation(first_errors, errors)},
+                ).output.evaluation
+                record_worker(quality_task.worker_type, quality_task.task_id, "succeeded",
+                              template_id=tmpl.template_id)
+            except Exception as e:
+                db.rollback()
+                logger.exception("business_agent event=QUALITY_FAILED template_id=%s", tmpl.template_id)
+                record_worker(quality_task.worker_type, quality_task.task_id, "failed", str(e),
+                              template_id=tmpl.template_id)
+                tmpl.status = studio.GENERATION_FAILED
+                tmpl.generation = {**(tmpl.generation or {}), "error": f"Quality evaluation failed: {e}"}
+                db.commit()
+                continue
             body = (variant.get("body") or "").strip()
             used = blanks_in(body)
             tmpl.body = body
@@ -535,7 +642,7 @@ def run_generation(template_ids: List[str]) -> None:
             tmpl.category = "UTILITY"  # Default to UTILITY as requested
             agent_telemetry.log(db, "business_agent", "template", tmpl.template_id, body, prompt=prompt,
                                 context=context, model=model, latency_ms=took,
-                                evaluation=studio.evaluation(first_errors, errors))
+                                evaluation=quality)
             db.commit()  # The copy is kept whatever happens to the photo.
 
             # The image, made from the finished text the same way as the
@@ -543,11 +650,23 @@ def run_generation(template_ids: List[str]) -> None:
             # sign if it reads back right, else the poster typeset around a
             # photo with no text.
             if studio.can_make_header(tmpl.generation):
+                creative_task = template_workers.WorkerTask(
+                    parent_id, "business_agent", template_workers.WorkerType.CREATIVE,
+                    {"template_id": tmpl.template_id, "state": tmpl.target_state or ""},
+                )
+                record_worker(creative_task.worker_type, creative_task.task_id, "running",
+                              template_id=tmpl.template_id)
                 try:
-                    header = studio._make_header(client, tmpl, tmpl.generation, tmpl.target_state)
+                    header = template_workers.execute(
+                        creative_task,
+                        lambda _input: {"header": studio._make_header(client, tmpl, tmpl.generation,
+                                                                       tmpl.target_state)},
+                    ).output.header
                     tmpl.generation = {**tmpl.generation, **header,
                                        "models": {"text": model, "image": client.last_used_image_model}}
                 except ImageUnavailable as e:
+                    record_worker(creative_task.worker_type, creative_task.task_id, "waiting", str(e),
+                                  template_id=tmpl.template_id)
                     studio._park_for_photo(tmpl, dict(tmpl.generation), e)
                     db.commit()
                     continue
@@ -555,14 +674,27 @@ def run_generation(template_ids: List[str]) -> None:
                     # The message can be sent without a photo; the reviewer is told.
                     logger.exception(f"business_agent event=PHOTO_FAILED template_id={tmpl.template_id}")
                     tmpl.generation = {**tmpl.generation, "photo_error": str(e)}
+                    record_worker(creative_task.worker_type, creative_task.task_id, "failed", str(e),
+                                  template_id=tmpl.template_id)
+                else:
+                    record_worker(creative_task.worker_type, creative_task.task_id, "succeeded",
+                                  template_id=tmpl.template_id)
+            else:
+                record_worker(template_workers.WorkerType.CREATIVE, "not_required", "skipped",
+                              template_id=tmpl.template_id)
             tmpl.status = studio.AWAITING_APPROVAL
             db.commit()
             logger.info(f"business_agent event=DRAFT_READY template_id={tmpl.template_id} "
                         f"state={tmpl.target_state} angle={variant.get('angle_key')}")
         db.commit()
         fail_all("The agent returned fewer variants than requested")
+        finish_parent("failed" if any(t.status == studio.GENERATION_FAILED for t in rows)
+                       else "waiting_photo" if any(t.status == studio.PHOTO_PENDING for t in rows)
+                       else "waiting_approval" if any(t.status == studio.AWAITING_APPROVAL for t in rows)
+                       else "failed")
     finally:
         db.close()
+        template_workers.release_parent(parent_id)
 
 
 def update(db: Session, tmpl: WhatsAppTemplate, body: Optional[str], footer: Optional[str],

@@ -24,6 +24,8 @@ MODULES: Dict[str, List[str]] = {
         "utils/", "schemas/common", "evals/",
         "services/auth_service", "services/audit", "services/agent_controls", "services/agent_telemetry",
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
+        # Typed in-process worker contracts the parent agents run their workers through.
+        "services/template_workers",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",
         "models/work_queue",
