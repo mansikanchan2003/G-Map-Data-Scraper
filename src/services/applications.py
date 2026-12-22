@@ -696,3 +696,9 @@ def recorder_contacts(db: Session, with_place: bool = False, with_tests: bool = 
         out += [{"phone": "+91" + n, "local": n, "name": "Test number", "since": None, "test": True}
                 for n in test_locals() if n not in real]
     return out
+
+
+def document_for_viewing(db: Session, document_id: str, viewable: set) -> Optional[dict]:
+    """An applicant's document for a view-only link to an outside system (services/partner_leads)."""
+    from src.services import inbox
+    return inbox.document_for_viewing(db, document_id, viewable)

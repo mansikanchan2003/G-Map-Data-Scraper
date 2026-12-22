@@ -156,6 +156,9 @@ PUBLIC_API_PREFIXES = (
     "/api/v1/calls/voxomos/webhook",
     # Its own key (X-API-Key), checked in the route.
     "/api/v1/call-recorder/",
+    # Outside systems' leads (22 Dec 2026): each list its own key, each document link its own signature,
+    # checked in the routes (routers/partner_leads).
+    "/api/partner/v1/",
 )
 
 
@@ -272,10 +275,12 @@ app.include_router(insights.router)
 app.include_router(inbox.router)
 app.include_router(ai_calls.router)
 from src.routers import call_recorder  # noqa: E402
+from src.routers import partner_leads  # noqa: E402
 app.include_router(call_recorder.router)
 app.include_router(call_recorder.team)
 app.include_router(partners.router)
 app.include_router(applications.router)
+app.include_router(partner_leads.router)
 app.include_router(agents.router)
 app.include_router(system.router)
 from src.routers import demo as demo_router  # noqa: E402

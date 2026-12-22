@@ -74,8 +74,8 @@ MODULES: Dict[str, List[str]] = {
         "services/followups", "services/contact_channels", "services/lead_journey",
         "services/lead_journey_store", "services/journey_checks", "services/report_store",
         "services/call_plan", "services/call_script", "services/call_programme", "services/ai_calls",
-        "services/call_recordings", "services/acquisition_handover", "services/kiosk_form_leads", "services/kiosk_form_labels",
-        "routers/applications", "routers/ai_calls", "routers/call_recorder",
+        "services/call_recordings", "services/acquisition_handover", "services/kiosk_form_leads", "services/kiosk_form_labels", "services/partner_leads",
+        "routers/applications", "routers/ai_calls", "routers/call_recorder", "routers/partner_leads",
         "models/application", "models/reports",
     ],
     # Writing templates and posters with AI.

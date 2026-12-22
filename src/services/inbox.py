@@ -600,3 +600,26 @@ def backfill_from_leads(db: Session) -> int:
         db.commit()
         logger.info(f"inbox event=BACKFILLED messages={added}")
     return added
+
+
+def document_for_viewing(db: Session, document_id: str, viewable: set) -> Optional[dict]:
+    """
+    One onboarding document for a view-only link (services/partner_leads, 22 Dec 2026), or None
+    when there is no such document. The file is read only when it may be shown: not an Aadhaar
+    waiting for masking, and a type a browser shows by itself. "locked": the encryption key is missing.
+    """
+    from src.models.inbox import OnboardingDocument
+    from src.services import document_store
+
+    doc = db.get(OnboardingDocument, document_id)
+    if doc is None:
+        return None
+    out = {"type": doc.doc_type, "content_type": doc.content_type, "name": doc.original_name or doc.doc_type,
+           "needs_mask": document_store.needs_mask(doc), "data": None, "locked": False}
+    if out["needs_mask"] or doc.content_type not in viewable:
+        return out
+    try:
+        out["data"] = document_store.read(db, doc)
+    except document_store.KeyMissing:
+        out["locked"] = True
+    return out

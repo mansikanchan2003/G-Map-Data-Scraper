@@ -208,6 +208,8 @@ services:
       KIOSK_KAI_URL: ${KIOSK_KAI_URL:-https://indev.eko.in/kiosk-kai/mcp}
       KIOSK_FORM_API_KEY: ${KIOSK_FORM_API_KEY:-}
       KIOSK_FORM_LEADS_URL: ${KIOSK_FORM_LEADS_URL:-https://kiosk.eko.in/api/leads/v1}
+      PARTNER_ESAF_API_KEY: ${PARTNER_ESAF_API_KEY:-}
+      PARTNER_ACQUISITION_API_KEY: ${PARTNER_ACQUISITION_API_KEY:-}
 
       # Campaign link tracking. PUBLIC_BASE_URL must be an address a phone can
       # reach over the internet, otherwise the tracking links will not open.
