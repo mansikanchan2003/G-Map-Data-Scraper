@@ -3,6 +3,7 @@ import {
   fetchRecordings, fetchRecordingsSummary, fetchTestRecordings, recordingAudioUrl, recordingsExportUrl,
   type CallRecording, type RecordingsSummary, type TestRecording,
 } from '../api/inbox';
+import { LauncherButton } from './LauncherButton';
 
 /**
  * Recordings of phone calls with one applicant, from the call-recorder app on
@@ -129,27 +130,9 @@ export const TestRecordingsCard: React.FC = () => {
   // Behind a button, the list in a popup (22 Dec 2026, the user): the players are drawn only when asked for.
   return (
     <>
-      <button onClick={() => setOpen(true)}
-        className="group flex-1 w-full text-left rounded-2xl overflow-hidden shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-        style={{ background: TEST_HERO }}>
-        <div className="relative h-full px-5 py-3.5 flex items-center justify-between gap-3 text-white">
-          <span className="material-symbols-outlined absolute -right-3 -bottom-8 text-[110px] text-white/10 pointer-events-none select-none">graphic_eq</span>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="h-9 w-9 rounded-lg flex items-center justify-center bg-white/20 shrink-0 group-hover:scale-105 transition-transform">
-              <Icon name="science" className="text-[20px]" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[15px] font-semibold whitespace-nowrap">Test recordings
-                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-white/20 text-xs font-bold align-middle">{rows.length}</span></div>
-              <div className="text-xs text-white/75 truncate">
-                {seconds ? `${length(seconds)} · ` : ''}{phones} test {phones === 1 ? 'phone' : 'phones'} · click to listen
-              </div>
-            </div>
-          </div>
-          <span className="relative shrink-0 h-7 px-2.5 rounded-lg bg-white/15 group-hover:bg-white/25 hidden xl:flex items-center gap-1 text-[11.5px] font-semibold transition-colors">
-            Open<Icon name="open_in_new" className="text-[15px]" /></span>
-        </div>
-      </button>
+      <LauncherButton onClick={() => setOpen(true)} icon="science" iconClass="bg-white/20" background={TEST_HERO}
+        title="Test recordings" count={rows.length}
+        sub={`${seconds ? `${length(seconds)} · ` : ''}${phones} test ${phones === 1 ? 'phone' : 'phones'}`} />
       {open && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
           onClick={() => setOpen(false)}>

@@ -371,19 +371,23 @@ body, aside, header, .bg-slate-900, .bg-slate-950, .bg-slate-800 {
    Cards look 3D (12 Dec 2026, Mansi): looks only, nothing moves or changes.
    Every card on a page (a bordered, rounded box) gets a lit top edge, a shaded
    bottom edge and a soft layered shadow under it, so it sits up off the page.
-   Left out: dashed placeholders, and boxes that already carry their own
-   shadow (dialogs, pictures). Buttons and inputs are not cards.
+   Left out: dashed placeholders and dialogs (shadow-2xl). Since 22 Dec 2026
+   (Mansi: "none of the cards looks 3D") it also covers cards with a shadow-*
+   class or a gradient and no border, and card-sized buttons; a ring (a picked
+   card) is kept in front of the depth.
    =========================================================================== */
-main :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+main :is(div, section, article, li, a, button):is(.rounded-xl, .rounded-2xl):is(.border, [class*="shadow-"], [style*="gradient"]):not(.border-dashed):not([class*="shadow-2xl"]):not([class*="shadow-none"]) {
   box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
     inset 0 1px 0 rgb(255 255 255 / 0.07),
     inset 0 -2px 0 rgb(0 0 0 / 0.28),
     0 2px 3px -1px rgb(0 0 0 / 0.45),
     0 10px 20px -8px rgb(0 0 0 / 0.55),
     0 22px 36px -18px rgb(0 0 0 / 0.45);
 }
-:root[data-theme="light"] main :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+:root[data-theme="light"] main :is(div, section, article, li, a, button):is(.rounded-xl, .rounded-2xl):is(.border, [class*="shadow-"], [style*="gradient"]):not(.border-dashed):not([class*="shadow-2xl"]):not([class*="shadow-none"]) {
   box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
     inset 0 1px 0 rgb(255 255 255 / 0.9),
     inset 0 -2px 0 rgb(12 37 49 / 0.06),
     0 1px 2px rgb(12 37 49 / 0.08),
@@ -391,8 +395,9 @@ main :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(
     0 20px 32px -20px rgb(12 37 49 / 0.22);
 }
 /* The dark side panel in the light theme keeps the dark-theme depth. */
-:root[data-theme="light"] main .panel-dark :is(div, section, article, li, a).border:is(.rounded-xl, .rounded-2xl):not(.border-dashed):not([class*="shadow-"]) {
+:root[data-theme="light"] main .panel-dark :is(div, section, article, li, a, button):is(.rounded-xl, .rounded-2xl):is(.border, [class*="shadow-"], [style*="gradient"]):not(.border-dashed):not([class*="shadow-2xl"]):not([class*="shadow-none"]) {
   box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
     inset 0 1px 0 rgb(255 255 255 / 0.07),
     inset 0 -2px 0 rgb(0 0 0 / 0.28),
     0 2px 3px -1px rgb(0 0 0 / 0.45),

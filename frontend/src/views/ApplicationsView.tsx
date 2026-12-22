@@ -10,6 +10,7 @@ import {
 import { formatDateTime } from '../utils/datetime';
 import { recorderNumbersExcelUrl } from '../api/inbox';
 import { TestRecordingsCard } from '../components/CallRecordings';
+import { LauncherButton } from '../components/LauncherButton';
 import { QualifiedLeadsView } from './QualifiedLeadsView';
 import { LeadJourneyView } from './LeadJourneyView';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
@@ -56,9 +57,6 @@ const PLAIN: Record<Filter, { label: string; hint: string }> = {
   submitted: { label: 'Documents received', hint: 'Sent all their documents' },
   esaf: { label: 'Interested in ESAF', hint: 'Want ESAF (₹2,100), not SBI' },
   kiosk: { label: 'Kiosk form', hint: 'Applied on the kiosk.eko.in form' },
-};
-const PLAIN_FUNNEL: Record<string, string> = {
-  Applied: 'Started applying', 'PIN qualified': 'In our SBI area', 'Strongly qualified': 'Fully qualified', Submitted: 'Sent documents',
 };
 
 /** What to do next with this person, in plain words, and how urgent (a colour). */
@@ -177,7 +175,37 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const [col, setCol] = useState({ who: '', next: '', place: '', programme: '', verdict: '', comment: '', interest: '' });
   const setColumn = (k: keyof typeof col, v: string) => setCol(c => ({ ...c, [k]: v }));
   const [briefFor, setBriefFor] = useState<string | null>(null);
-  // The documents viewer (11 Dec 2026), also opened by a link: #applications/docs/<number>.
+  /** Leads behind a small button, the cards in a popup (22 Dec 2026, the user). */
+const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) => void }> = ({ leads, onOpen }) => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <>
+      <LauncherButton onClick={() => setOpen(true)} icon="star" iconClass="bg-[#f9ab10] text-[#0a3543]"
+        background="linear-gradient(120deg, #0a3543 0%, #16435a 60%, #1d5a6e 100%)"
+        title="Leads" count={leads.length}
+        sub={leads.length ? 'Sent all their documents' : 'No one has submitted documents yet'} />
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
+          onClick={() => setOpen(false)}>
+          <div className="relative w-full max-w-6xl my-auto" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setOpen(false)} title="Close (Esc)"
+              className="absolute top-3 right-3 z-10 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center">
+              <Icon name="close" className="text-[18px]" /></button>
+            <LeadsBlock leads={leads} onOpen={phone => { setOpen(false); onOpen(phone); }} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+// The documents viewer (11 Dec 2026), also opened by a link: #applications/docs/<number>.
   const [docsFor, setDocsFor] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -304,12 +332,6 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
     : key === 'strong' ? stats?.strongly_qualified : key === 'not' ? stats?.not_qualified
     : key === 'esaf' ? stats?.esaf : key === 'kiosk' ? (stats?.kiosk?.configured ? items.filter(a => a.kiosk).length : undefined)
     : stats?.submitted;
-  const funnel = [
-    { label: 'Applied', value: total, icon: 'how_to_reg' },
-    { label: 'PIN qualified', value: stats?.pin_qualified || 0, icon: 'location_on' },
-    { label: 'Strongly qualified', value: stats?.strongly_qualified || 0, icon: 'verified' },
-    { label: 'Submitted', value: stats?.submitted || 0, icon: 'task_alt' },
-  ];
 
   if (journeyOpen) {
     return <LeadJourneyView onBack={() => { window.location.hash = 'applications'; }} />;
@@ -353,88 +375,51 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
 
       <div className="px-6 py-4 max-w-[1500px] mx-auto space-y-5">
         {error && <div className="p-3 rounded-lg border border-rose-800/60 bg-rose-950 text-rose-300 text-sm">{error}</div>}
+        {/* A simpler page (22 Dec 2026, the user): one line of help, three small buttons that open
+            popups, one strip of totals that filter the list, the Kiosk form in its own section, the list. */}
         {simple && !showRemoved && (
-          <div className="rounded-xl border border-sky-800/50 bg-sky-950 p-4 grid gap-3 sm:grid-cols-3 text-[13px] text-slate-200">
-            {[
-              ['touch_app', 'Tap a box below', 'to see only those people (for example, Documents received).'],
-              ['assignment', 'Read "Next step"', 'on each row: it tells you what to do with that person.'],
-              ['summarize', 'Press "Summary & script"', 'to see what was said, their PIN and education, and what to say on the call. Use the boxes under each heading to filter.'],
-            ].map(([icon, b, rest]) => (
-              <div key={b} className="flex items-start gap-2.5">
-                <span className="h-8 w-8 shrink-0 rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center"><Icon name={icon} className="text-[18px]" /></span>
-                <span><b className="text-slate-100">{b}</b> {rest}</span>
-              </div>
-            ))}
-          </div>
+          <p className="text-[12.5px] text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <Icon name="lightbulb" className="text-[16px] text-sky-300" />
+            Tap a box to see only those people · read <b className="text-slate-200">Next step</b> on each row ·
+            <b className="text-slate-200">Summary &amp; script</b> tells you what to say on the call.
+          </p>
         )}
 
         {!showRemoved && demo && <EstimatedLeadsCard />}
 
-        {/* Not on the demo account (12 Dec 2026): its card above stands in for this section. */}
-        {!showRemoved && !demo && <LeadsBlock leads={leads} onOpen={openRow} />}
-
-        {/* Who to call today, most likely to apply first (12 Dec 2026): behind a button,
-            in a popup, since 14 Dec 2026 (the user). */}
-        {/* Test recordings sit beside it, also behind a button and in a popup (22 Dec 2026, the user). */}
+        {/* Leads (not on the demo account: its card above stands in), Who to call today (12 Dec 2026)
+            and Test recordings: each a small button, its list in a popup. */}
         {!showRemoved && (!demo || !readOnly) && (
-          <div className="flex flex-col lg:flex-row gap-3 [&>*]:min-w-0">
-            {!demo && <div className="flex-[2]"><CallTodayLauncher onOpen={openRow} /></div>}
+          <div className="flex flex-wrap gap-3">
+            {!demo && <LeadsLauncher leads={leads} onOpen={openRow} />}
+            {!demo && <CallTodayLauncher onOpen={openRow} />}
             {!readOnly && <TestRecordingsCard />}
           </div>
         )}
 
         {!showRemoved && (
           <>
-            {/* The five totals; each one filters the list. */}
-            <div className={`grid grid-cols-2 md:grid-cols-3 gap-3 ${stats?.kiosk?.configured ? 'xl:grid-cols-7' : 'xl:grid-cols-6'}`}>
-              {FILTERS.filter(f => f.key !== 'kiosk' || stats?.kiosk?.configured).map(f => (
-                <button key={f.key} onClick={() => setFilter(f.key)}
-                  className={`text-left p-4 rounded-xl border bg-slate-900 shadow-sm transition-all ${filter === f.key
-                    ? `border-transparent ring-2 ${f.ring}` : 'border-slate-800 hover:border-slate-700 hover:-translate-y-0.5'}`}>
-                  <div className="flex items-center justify-between">
-                    <span className={`h-9 w-9 rounded-lg flex items-center justify-center ${f.tint}`}><Icon name={f.icon} className="text-[20px]" /></span>
-                    <span className="text-2xl font-bold text-slate-100 tabular-nums">{count(f.key) ?? '—'}</span>
-                  </div>
-                  <div className="text-sm font-semibold text-slate-100 mt-3">{simple ? PLAIN[f.key].label : f.label}</div>
-                  <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">{simple ? PLAIN[f.key].hint : f.hint}</div>
-                </button>
-              ))}
+            {/* The totals in one strip; each one filters the list and says its share of everyone. */}
+            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-2 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5">
+              {FILTERS.filter(f => f.key !== 'kiosk').map(f => {
+                const n = count(f.key);
+                const share = f.key !== 'all' && total && n != null ? Math.round((n / total) * 100) : null;
+                return (
+                  <button key={f.key} onClick={() => setFilter(f.key)} title={simple ? PLAIN[f.key].hint : f.hint}
+                    className={`min-w-0 px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left transition-colors ${filter === f.key
+                      ? `bg-slate-950 ring-2 ${f.ring}` : 'hover:bg-slate-950/60'}`}>
+                    <span className={`h-8 w-8 shrink-0 rounded-lg flex items-center justify-center ${f.tint}`}><Icon name={f.icon} className="text-[18px]" /></span>
+                    <span className="min-w-0">
+                      <span className="flex items-baseline gap-1.5">
+                        <span className="text-lg font-bold leading-none text-slate-100 tabular-nums">{n ?? '—'}</span>
+                        {share != null && <span className="text-[10.5px] text-slate-500 tabular-nums">{share}%</span>}
+                      </span>
+                      <span className="block mt-0.5 text-[11.5px] text-slate-400 truncate">{simple ? PLAIN[f.key].label : f.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-
-            {/* How far people get. */}
-            <section className="rounded-xl border border-slate-800 bg-slate-900 shadow-sm p-5">
-              <div className="flex items-center gap-2 mb-4">
-                <Icon name="filter_alt" className="text-[20px] text-sky-300" />
-                <h2 className="text-[15px] font-semibold text-slate-100">{simple ? 'How many reach each step' : 'How far applicants get'}</h2>
-              </div>
-              <ol className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {funnel.map((step, i) => {
-                  const share = total ? Math.round((step.value / total) * 100) : 0;
-                  const last = i === funnel.length - 1;
-                  return (
-                    <li key={step.label} className="relative">
-                      <div className={`rounded-lg border p-4 h-full ${last ? 'border-amber-800/60 bg-amber-950' : 'border-slate-800 bg-slate-950/60'}`}>
-                        <div className={`flex items-center gap-1.5 text-xs font-semibold ${last ? 'text-amber-300' : 'text-slate-400'}`}>
-                          <Icon name={step.icon} className="text-[16px]" />{simple ? PLAIN_FUNNEL[step.label] || step.label : step.label}
-                        </div>
-                        <div className="flex items-baseline gap-2 mt-1.5">
-                          <span className="text-2xl font-bold text-slate-100 tabular-nums">{step.value}</span>
-                          <span className="text-xs text-slate-500">{simple ? `${share} in every 100` : `${share}% of applied`}</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-slate-800 mt-2.5 overflow-hidden">
-                          <div className={`h-full rounded-full ${last ? 'bg-amber-400' : 'bg-sky-500'}`} style={{ width: `${share}%` }} />
-                        </div>
-                      </div>
-                      {!last && (
-                        <span className="hidden lg:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 h-6 w-6 rounded-full bg-slate-900 border border-slate-800 items-center justify-center text-slate-500">
-                          <Icon name="chevron_right" className="text-[16px]" />
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
 
             {/* The Kiosk Application Form's leads (11 Dec 2026). */}
             <KioskSummary stats={stats?.kiosk} rows={items} active={filter === 'kiosk'}
@@ -450,11 +435,6 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder={simple ? 'Search by name, phone or PIN code' : 'Search name, phone, PIN, area, category or campaign'}
                 className="w-full h-10 pl-10 pr-3 rounded-lg border border-slate-800 bg-slate-950 text-sm text-slate-200 outline-none focus:border-sky-500" />
             </div>
-            <select value={stage} onChange={e => setStage(e.target.value)}
-              className="h-10 px-3 rounded-lg border border-slate-800 bg-slate-950 text-sm text-slate-200">
-              <option value="">{simple ? 'Any step' : 'All stages'}</option>
-              {stages.map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
             <button onClick={exportCsv} disabled={!shown.length || readOnly} title={readOnly ? 'View-only accounts cannot export' : undefined}
               className="h-10 px-4 rounded-lg bg-emerald-500 hover:opacity-90 text-white text-sm font-semibold disabled:opacity-40 flex items-center gap-1.5">
               <Icon name="download" className="text-[18px]" /> Export CSV
@@ -759,31 +739,14 @@ const CallTodayLauncher: React.FC<{ onOpen: (phone: string) => void }> = ({ onOp
   const n = data?.calls.length ?? 0;
   return (
     <>
-      <button onClick={() => setOpen(true)}
-        className="group w-full text-left rounded-2xl overflow-hidden shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-        style={{ background: 'linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #3730a3 100%)' }}>
-        <div className="relative px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-white">
-          <span className="material-symbols-outlined absolute -right-3 -bottom-8 text-[110px] text-white/10 pointer-events-none select-none">call</span>
-          <div className="flex items-center gap-2.5">
-            <span className="h-9 w-9 rounded-lg flex items-center justify-center bg-emerald-400 text-indigo-950 group-hover:scale-105 transition-transform">
-              <Icon name="phone_in_talk" className="text-[20px]" />
-            </span>
-            <div>
-              <div className="text-[15px] font-semibold">Who to call today?
-                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-white/15 text-xs font-bold align-middle">{data ? n : '…'}</span></div>
-              <div className="text-xs text-white/65">{data && n === 0 ? 'No calls due today' : 'Click to see the list, most likely to apply first'}</div>
-            </div>
-          </div>
-          <div className="relative flex items-center gap-2 text-[11.5px]">
-            {/* Solid colours here, so the three read at a glance on the dark strip; shown at 0 too. */}
-            {data && (['high', 'medium', 'low'] as const).map(k => (
-              <span key={k} className={`px-2.5 py-0.5 rounded-full font-bold shadow-sm ${PILL[k]}`}>{CHANCE[k].label} {data.counts[k]}</span>
-            ))}
-            <span className="h-7 px-2.5 rounded-lg bg-white/15 group-hover:bg-white/25 flex items-center gap-1 font-semibold transition-colors">
-              Open<Icon name="open_in_new" className="text-[15px]" /></span>
-          </div>
-        </div>
-      </button>
+      {/* A small button in the row above the list (22 Dec 2026, the user: a simpler page). */}
+      <LauncherButton onClick={() => setOpen(true)} icon="phone_in_talk" iconClass="bg-emerald-400 text-indigo-950"
+        background="linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #3730a3 100%)"
+        title="Who to call today?" count={data ? n : '…'}
+        sub={data && n === 0 ? 'No calls due today' : data
+          ? <span className="flex items-center gap-1">{(['high', 'medium', 'low'] as const).map(k => (
+              <span key={k} className={`px-1.5 rounded-full text-[10.5px] font-bold ${PILL[k]}`}>{CHANCE[k].label} {data.counts[k]}</span>))}</span>
+          : 'Most likely to apply first'} />
       {open && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
           onClick={() => setOpen(false)}>
