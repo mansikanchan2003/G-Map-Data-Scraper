@@ -84,6 +84,20 @@ AGENTS: Dict[str, dict] = {
     "disha_chat_claude": {"label": "Chat with DISHA (Claude)", "does": "Answers the team's open questions about the project in Chat with DISHA, when the instant answers cannot. It only answers or proposes a switch; a person confirms every change.", "model": "Claude Haiku (Anthropic), through Claude CLI on the server, within DISHA's own usage limit", "open_models": [],
                           "on": "Questions the instant answers cannot settle go to Claude CLI, with only the relevant part of the project index",
                           "off": "Chat with DISHA gives instant answers only"},
+    # DISHA's daily agents (24 Dec 2026): fixed rules, no AI model. Each only shows or proposes;
+    # nothing reaches a lead until a person approves it.
+    "lead_priority": {"label": "Lead Priority Agent", "does": "Every morning ranks which leads to call first, with a short reason for each: reply, intent, disposition, documents, stage and SBI branch distance.", "model": "No AI model: fixed rules", "open_models": [],
+                      "on": "A ranked call list is made every morning; the team marks each lead called or not useful",
+                      "off": "No new ranking; the last list stays as it was"},
+    "dropoff_rescuer": {"label": "Drop-off Rescuer", "does": "Finds leads stuck at a step (PIN, education, investment, documents) for days and proposes a nudge in their language or a call. Nothing is sent until a person approves it.", "model": "No AI model: fixed rules", "open_models": [],
+                        "on": "Proposes rescues every morning; each approved one goes through the Follow-up Planner's checks",
+                        "off": "No new proposals; ones already approved go on as planned"},
+    "campaign_planner": {"label": "Campaign Planner", "does": "Proposes the next campaigns: which district and category, when and how many messages, from the number's capacity, past replies and leads, businesses not yet messaged and SBI coverage. A person creates every campaign.", "model": "No AI model: fixed rules", "open_models": [],
+                         "on": "Proposes campaigns every morning, with the evidence behind each",
+                         "off": "No new proposals"},
+    "daily_brief": {"label": "Daily Brief Agent", "does": "Every morning sums up yesterday (messages, replies, documents, applications, agent actions) against the day before, and lists what to do today.", "model": "No AI model: fixed rules", "open_models": [],
+                    "on": "A brief is on the Dashboard every morning",
+                    "off": "No new brief; the last one stays"},
 }
 # Which switch decides each document DigiLocker can give (eko_digilocker.DOCUMENT_TYPES).
 DIGILOCKER_SWITCH = {"AADHAAR": "digilocker_aadhaar", "PAN": "digilocker_pan", "DRIVING_LICENSE": "digilocker_dl"}

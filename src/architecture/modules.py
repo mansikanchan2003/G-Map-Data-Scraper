@@ -26,6 +26,8 @@ MODULES: Dict[str, List[str]] = {
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         # Typed in-process worker contracts the parent agents run their workers through.
         "services/template_workers",
+        # The desk DISHA's four daily agents share: their runs, snapshots and verdicts (24 Dec 2026).
+        "services/agent_desk",
         # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
         # and DISHA's share of the Claude CLI plan, which every Claude user in the app keeps to.
         "services/disha_chat_index", "services/disha_chat", "services/claude_budget", "routers/chat", "models/chat",
@@ -82,6 +84,8 @@ MODULES: Dict[str, List[str]] = {
         "services/lead_journey_store", "services/journey_checks", "services/report_store",
         "services/call_plan", "services/call_script", "services/call_programme", "services/ai_calls",
         "services/call_recordings", "services/acquisition_handover", "services/kiosk_form_leads", "services/kiosk_form_labels", "services/partner_leads",
+        # DISHA's daily agents on leads (24 Dec 2026): who to call first, and rescues of stuck leads.
+        "services/lead_priority", "services/dropoff_rescuer", "routers/agent_desk",
         "routers/applications", "routers/ai_calls", "routers/call_recorder", "routers/partner_leads",
         "models/application", "models/reports",
     ],
@@ -97,6 +101,8 @@ MODULES: Dict[str, List[str]] = {
     "insights": [
         "services/campaign_insights", "services/growth_plan", "services/business_context",
         "services/insights_cache",
+        # DISHA's daily agents on what to do next: the Campaign Planner and the Daily Brief (24 Dec 2026).
+        "services/campaign_planner", "services/daily_brief",
         "routers/insights",
         "models/insights",
     ],

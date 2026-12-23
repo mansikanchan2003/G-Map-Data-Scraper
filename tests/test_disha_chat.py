@@ -94,7 +94,7 @@ def test_workers_parents_are_read_from_the_allowlist_in_execute():
     assert workers["business_context_preparation"] == ["business_agent"]
     assert workers["inbound_message_execution"] == ["reply_reader"]
     parents = {p["key"]: p for p in idx["agents"]["parents"]}
-    assert len(parents) == 11 and all(workers[w] for w in workers)
+    assert len(parents) == 15 and all(workers[w] for w in workers)   # 11 + the four daily agents (24 Dec 2026)
     # Each parent maps to its on/off switch where there is one.
     assert parents["reply_reader"]["switch"] == "bot_reply_disposition"
     assert parents["nudges"]["switch"] == "bot_nudges"
