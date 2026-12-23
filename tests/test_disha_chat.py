@@ -196,6 +196,18 @@ def test_common_questions_stay_instant(db, question, intent, check):
     assert c is not None and c["intent"] == intent and check(c), (question, c and c["intent"])
 
 
+def test_the_four_daily_agents_are_counted_with_their_workers(db):
+    # Release 24 Dec 2026: the chat index must know the Agent Desk's agents and their workers.
+    c = dc.instant(db, "Kitne agents hain?", ADMIN)
+    keys = {a["key"]: a for a in c["agents"]}
+    for k in ("lead_priority", "dropoff_rescuer", "campaign_planner", "daily_brief"):
+        assert k in keys and keys[k]["workers"], k
+    assert c["stat"]["value"] == len(agent_controls.AGENTS)
+    workers = {w["key"]: w["parents"] for w in dci.get()["agents"]["workers"]}
+    assert workers["lead_priority_ranking"] == ["lead_priority"] and workers["daily_brief_compilation"] == ["daily_brief"]
+    assert workers["dropoff_stuck_detection"] == ["dropoff_rescuer"] and workers["campaign_planning"] == ["campaign_planner"]
+
+
 def test_cards_carry_the_shapes_the_chat_draws(db):
     c = dc.instant(db, "Kitne agents hain?", ADMIN)
     a = c["agents"][0]

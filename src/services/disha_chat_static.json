@@ -35,6 +35,13 @@
    ]
   },
   {
+   "doc": "What DISHA's four daily agents' cards share (24 Dec 2026): the gradient banner",
+   "file": "frontend/src/components/AgentDeskBits.tsx",
+   "name": "AgentDeskBits",
+   "tabs": [],
+   "views": []
+  },
+  {
    "doc": "The search bar at the top of the Plan tab: anyone signed in asks Kiosk KAI",
    "file": "frontend/src/components/AskKai.tsx",
    "name": "AskKai",
@@ -134,6 +141,17 @@
    ]
   },
   {
+   "doc": "Campaign Planner on the Campaigns tab (24 Dec 2026): which district and category to",
+   "file": "frontend/src/components/CampaignPlannerCard.tsx",
+   "name": "CampaignPlannerCard",
+   "tabs": [
+    "whatsapp-campaign"
+   ],
+   "views": [
+    "WhatsAppCampaignView"
+   ]
+  },
+  {
    "doc": "Fixed when the person is signed in; typed on the sign-in page.",
    "file": "frontend/src/components/ChangePasswordForm.tsx",
    "name": "ChangePasswordForm",
@@ -157,6 +175,17 @@
    "name": "CollapsiblePanel",
    "tabs": [],
    "views": []
+  },
+  {
+   "doc": "Daily Brief Agent on the Dashboard (24 Dec 2026): yesterday in six numbers with their",
+   "file": "frontend/src/components/DailyBriefCard.tsx",
+   "name": "DailyBriefCard",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
   },
   {
    "doc": "Who the search hires for. CSP is what the autopilot runs; the other two only ever run from here.",
@@ -225,6 +254,17 @@
    ],
    "views": [
     "BusinessesView"
+   ]
+  },
+  {
+   "doc": "Drop-off Rescuer (24 Dec 2026): leads stuck at one step for days, each with the nudge",
+   "file": "frontend/src/components/DropoffRescuerCard.tsx",
+   "name": "DropoffRescuerCard",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
    ]
   },
   {
@@ -387,6 +427,19 @@
    ],
    "views": [
     "InboxView"
+   ]
+  },
+  {
+   "doc": "Lead Priority Agent (24 Dec 2026): who to call first this morning, with a short reason",
+   "file": "frontend/src/components/LeadPriorityCard.tsx",
+   "name": "LeadPriorityCard",
+   "tabs": [
+    "applications",
+    "dashboard"
+   ],
+   "views": [
+    "ApplicationsView",
+    "DashboardView"
    ]
   },
   {

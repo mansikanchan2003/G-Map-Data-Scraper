@@ -360,3 +360,22 @@ def test_an_inbox_scoped_account_sees_only_its_leads(client, db, monkeypatch):
     got = client.get("/api/v1/agent-desk/lead_priority").json()
     assert [i["phone"] for i in got["result"]["items"]] == ["+919800000081"]
     assert got["can_act"] is False
+
+
+def test_reading_the_agent_desk_writes_nothing_so_prefetch_may_replay_it(client, db, monkeypatch):
+    # The sidebar prefetch (frontend/src/lib/prefetch.ts) replays a page's GETs on hover: reading the
+    # desk must not run an agent, save a snapshot or settle an item (release 24 Dec 2026).
+    lead(db, "+919800000091")
+    agent_desk.run(db, "lead_priority", "manual", "x", NOW)
+    _as(monkeypatch, "operator")
+    db.expire_all()
+    before = (db.query(AgentRun).count(), db.query(AppSetting).count(), db.query(FollowUp).count(),
+              [(r.run_id, r.outcome) for r in db.query(AgentRun).order_by(AgentRun.run_id)])
+    for path in ["/api/v1/agent-desk"] + [f"/api/v1/agent-desk/{a}" for a in agent_desk.AGENTS]:
+        assert client.get(path).status_code == 200, path
+    db.expire_all()
+    after = (db.query(AgentRun).count(), db.query(AppSetting).count(), db.query(FollowUp).count(),
+             [(r.run_id, r.outcome) for r in db.query(AgentRun).order_by(AgentRun.run_id)])
+    assert after == before
+    for a in ("campaign_planner", "daily_brief", "dropoff_rescuer"):
+        assert agent_desk.load(db, a) is None          # never run by being read
