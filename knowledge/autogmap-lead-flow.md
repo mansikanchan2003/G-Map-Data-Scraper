@@ -31,17 +31,17 @@ is gone. Each deploy tells Kiosk KAI what changed (`scripts/notify_kai.py`, the 
 campaign, interested, language, pin, education, investment, docs_ready, uploaded, handed_over
 (src/services/lead_journey.py:80, LEAD_JOURNEY.md).
 
-- **pin, education, investment**: the bot's questions (src/services/onboarding_bot.py:1169 `_on_pin`).
+- **pin, education, investment**: the bot's questions (src/services/onboarding_bot.py:1196 `_on_pin`).
 - **Qualified / Strongly qualified**: kept in `qualified_leads` (src/models/application.py:46
   `QualifiedLead`). Qualified means the PIN is in our area and nothing rules the person out. Strongly
   qualified also needs 12th pass or more and the ability to invest. A branch is matched only if one is
   within 50 km.
-- **docs_ready**: the bot sends DISHA's own upload link (src/services/onboarding_bot.py:1140
+- **docs_ready**: the bot sends DISHA's own upload link (src/services/onboarding_bot.py:1167
   `_send_upload_link`).
-- **uploaded**: `whatsapp_conversations.documents_submitted_at` is set (src/services/onboarding_bot.py:1915
+- **uploaded**: `whatsapp_conversations.documents_submitted_at` is set (src/services/onboarding_bot.py:1942
   `documents_submitted`). Since 11 Dec 2026 the files are kept encrypted in DISHA's `document_files`
-  table (src/models/inbox.py:153 `DocumentFile`), never in Google Drive.
-- **handed_over**: a `follow_ups` row with `wants = 'eko_acquisition_api'` (src/services/followups.py:258
+  table (src/models/inbox.py:285 `DocumentFile`), never in Google Drive.
+- **handed_over**: a `follow_ups` row with `wants = 'eko_acquisition_api'` (src/services/followups.py:274
   `hand_over`). It is sent by `acquisition_handover.send` (src/services/acquisition_handover.py:64), one
   JSON per lead: place, qualification, nearest SBI branch, the document types (not the files) and the
   journey.

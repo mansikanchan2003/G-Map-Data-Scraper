@@ -77,6 +77,9 @@ def _cancel(db: Session, phone: str, why: str, tasks_too: bool) -> int:
     n = 0
     for f in q.all():
         f.status, f.note, f.done_at = "cancelled", why, inbox.now()
+        inbox.record_inbound_database_effect(
+            db, phone=f.phone, effect_type="FOLLOWUP_CANCELLED", affected_record_id=f.followup_id,
+        )
         n += 1
     return n
 
@@ -118,6 +121,9 @@ def _schedule_dc_visit_offer_owned(db: Session, conv: WhatsAppConversation, now:
     if nxt is not None:
         nxt.status, nxt.note, nxt.done_at = (
             "cancelled", "Replaced by the District Coordinator visit offer", now)
+        inbox.record_inbound_database_effect(
+            db, phone=nxt.phone, effect_type="FOLLOWUP_CANCELLED", affected_record_id=nxt.followup_id,
+        )
     offer = FollowUp(
         followup_id=uuid.uuid4().hex, phone=conv.phone,
         disposition=conv.disposition or "int_in_bot_flow", purpose="dc_visit", owner=dz.BOT,
@@ -125,6 +131,9 @@ def _schedule_dc_visit_offer_owned(db: Session, conv: WhatsAppConversation, now:
         cancel_on_reply=False, created_by="dc_visit", created_at=now,
     )
     db.add(offer)
+    inbox.record_inbound_database_effect(
+        db, phone=offer.phone, effect_type="FOLLOWUP_SCHEDULED", affected_record_id=offer.followup_id,
+    )
     return offer
 
 
@@ -147,8 +156,12 @@ def plan(db: Session, conv: WhatsAppConversation, key: str, by: str, at: Optiona
         if data.get("stage") != s.stage:
             data["stage"] = s.stage
             conv.bot_data = data
-            db.add(ChatActivity(activity_id=uuid.uuid4().hex, phone=conv.phone, kind="stage", value=s.stage,
-                                by=by, at=now))
+            activity = ChatActivity(activity_id=uuid.uuid4().hex, phone=conv.phone, kind="stage", value=s.stage,
+                                    by=by, at=now)
+            db.add(activity)
+            inbox.record_inbound_database_effect(
+                db, phone=conv.phone, effect_type="CRM_ACTIVITY", affected_record_id=activity.activity_id,
+            )
     made = []
     for st in s.steps:
         f = FollowUp(followup_id=uuid.uuid4().hex, phone=conv.phone, disposition=s.key, purpose=st.purpose,
@@ -156,6 +169,9 @@ def plan(db: Session, conv: WhatsAppConversation, key: str, by: str, at: Optiona
                      attempt=attempt, expects_reply=st.expects_reply, cancel_on_reply=st.cancel_on_reply,
                      task=st.task, created_by=by, created_at=now)
         db.add(f)
+        inbox.record_inbound_database_effect(
+            db, phone=f.phone, effect_type="FOLLOWUP_SCHEDULED", affected_record_id=f.followup_id,
+        )
         made.append(f)
     db.flush()
     if run_now:

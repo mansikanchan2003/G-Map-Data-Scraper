@@ -79,3 +79,52 @@ def no_gemini_api(monkeypatch):
 def no_insights_cache(monkeypatch):
     """Every Campaign Insights request works its parts out afresh in tests (insights_cache)."""
     monkeypatch.setenv("INSIGHTS_CACHE_SECONDS", "0")
+
+
+# Shared SQLite fixtures for tests that exercise real SQLAlchemy behavior (worker/outbox work, 22 Dec 2026).
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from src.database import Base
+from src.models.app_setting import AppSetting
+from src.models.whatsapp import (
+    WhatsAppAccount,
+    WhatsAppCampaign,
+    WhatsAppCampaignRecipient,
+    WhatsAppTemplate,
+)
+
+
+@pytest.fixture
+def whatsapp_campaign_db():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection, _record):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    seed = sessions()
+    seed.add_all([
+        WhatsAppAccount(account_id="acct-test", phone_number="+919999999999",
+                         phone_number_id="phone-id-test", status="Connected"),
+        WhatsAppTemplate(template_id="temp-test", name="hello_world", body="hello {{name}}",
+                         meta_template_name="hello_world", language_code="en_US", status="Active"),
+        AppSetting(key="whatsapp_account_id", value="acct-test"),
+        WhatsAppCampaign(campaign_id="camp-test", name="SQLite fixture", template_id="temp-test",
+                         account_id="acct-test", data_source_type="upload", status="PENDING",
+                         total_contacts=1, pending_count=1),
+        WhatsAppCampaignRecipient(recipient_id="rec-test", campaign_id="camp-test",
+                                  phone="+919888888888", name="Synthetic", status="PENDING"),
+    ])
+    seed.commit()
+    try:
+        yield engine, sessions
+    finally:
+        seed.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()

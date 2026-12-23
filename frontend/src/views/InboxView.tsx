@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ATTENTION_CHANGED, fetchBotSettings, fetchFaqAnswers, teachTheBot, type FaqAnswer, fetchChatSummary, fetchTickets, fetchConversation, fetchConversations, markConversationRead, setAttention, sendInboxMedia,
   saveBotSettings, sendInboxMessage, sendClaudeDraft, discardClaudeDraft, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, blockNumber, erasePerson,
+  fetchUncertainInboundTasks, fetchUncertainOutboundIntents, reviewUncertainInboundTask,
+  type UncertainInboundTask, type UncertainOutboundIntent, type InboundReviewAction,
   type BotSettings, type ChatSummary, type ConversationDetail, type Ticket, type ConversationSummary, type ThreadMessage,
 } from '../api/inbox';
 import { DispositionChip, DispositionDialog, HandoverBar, useDispositionOptions } from '../components/Handover';
@@ -833,7 +835,153 @@ const Details: React.FC<{
 
 // --- The view ----------------------------------------------------------------
 
-export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not_autogmap' | null; isAdmin?: boolean }> = ({ readOnly = false, scope = null, isAdmin = false }) => {
+const UncertainInboundReview: React.FC<{ phone: string }> = ({ phone }) => {
+  const [tasks, setTasks] = useState<UncertainInboundTask[]>([]);
+  const [outboundIntents, setOutboundIntents] = useState<UncertainOutboundIntent[]>([]);
+  const [reason, setReason] = useState<Record<number, string>>({});
+  const [evidenceRefs, setEvidenceRefs] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState<number | null>(null);
+  const [confirmRelease, setConfirmRelease] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const [nextTasks, nextIntents] = await Promise.all([
+        fetchUncertainInboundTasks(phone), fetchUncertainOutboundIntents(phone),
+      ]);
+      setTasks(nextTasks);
+      setOutboundIntents(nextIntents);
+      setError(null);
+    }
+    catch (e) { setError(errMsg(e)); }
+  }, [phone]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, THREAD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+  if (!tasks.length && !outboundIntents.length && !error && !notice) return null;
+  const submit = async (task: UncertainInboundTask, action: InboundReviewAction) => {
+    setBusy(task.task_id);
+    try {
+      const refs = (evidenceRefs[task.task_id] || '').split(',').map(x => x.trim()).filter(Boolean);
+      await reviewUncertainInboundTask(phone, task.task_id, task.reconciliation_version, reason[task.task_id] || '', refs, action);
+      setReason(current => ({ ...current, [task.task_id]: '' }));
+      setConfirmRelease(null);
+      setNotice(action === 'RELEASE'
+        ? 'Bot phir chalu: that message was skipped and the bot will answer the next ones.'
+        : null);
+      await load();
+    } catch (e) { setError(errMsg(e)); }
+    finally { setBusy(null); }
+  };
+  return (
+    <section className="border-b border-amber-800 bg-gradient-to-r from-amber-950/70 via-amber-950/40 to-transparent px-3 py-3 text-xs text-amber-100" aria-label="Uncertain inbound message review">
+      <div className="flex items-center gap-2 font-semibold text-sm text-amber-300">
+        <span aria-hidden className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/20 ring-1 ring-amber-500/40">⚠</span>
+        Bot paused for this chat: outcome unknown
+        <span className="ml-auto rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+          {tasks.length + outboundIntents.length} to check
+        </span>
+      </div>
+      <p className="mt-1 text-amber-200">A reply or CRM action may already have happened. Nothing is ever replayed. Keep it quarantined while you check, or release it so the bot skips that message and answers the person's next ones. Uncertain outbound intents have no retry or unblock action.</p>
+      {error && <p className="mt-2 text-rose-300">{error}</p>}
+      {notice && <p role="status" className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-700/60 bg-emerald-950/50 px-2 py-1.5 text-emerald-200">
+        <span aria-hidden>✓</span>{notice}
+        <button type="button" onClick={() => setNotice(null)} className="ml-auto text-emerald-300/80 hover:text-emerald-200" aria-label="Dismiss">×</button>
+      </p>}
+      {outboundIntents.length > 0 && <div className="mt-3 rounded border border-amber-800/70 p-2">
+        <div className="font-semibold">Uncertain outbound intents · read-only</div>
+        {outboundIntents.map(intent => <div key={intent.intent_id} className="mt-2 rounded bg-slate-900/70 p-2">
+          <div className="font-mono">Intent {intent.intent_id} · inbound task {intent.task_id} · {intent.state}</div>
+          <div>Created {new Date(intent.created_at).toLocaleString()}
+            {intent.sending_at ? ` · dispatch started ${new Date(intent.sending_at).toLocaleString()}` : ''}
+            {intent.provider_status ? ` · provider status ${intent.provider_status}` : ''}
+            {intent.error_code ? ` · ${intent.error_code}` : ''}</div>
+          {intent.provider_account_id && <div>Provider routing ID: <span className="font-mono">{intent.provider_account_id}</span></div>}
+          {intent.provider_ack_id && <div>Provider acknowledgement: <span className="font-mono">{intent.provider_ack_id}</span></div>}
+          <div>{intent.resolution}</div>
+        </div>)}
+      </div>}
+      {tasks.map(task => (
+        <div key={task.task_id} className="mt-3 rounded border border-amber-800/70 p-2">
+          <div className="font-mono">Task {task.task_id} · attempt {task.attempt_count} · fence {task.fencing_token}</div>
+          <div className="mt-1">Enqueued {new Date(task.enqueued_at).toLocaleString()} · uncertain {task.uncertain_at ? new Date(task.uncertain_at).toLocaleString() : 'time unavailable'} · {task.error_code || 'no error code'}</div>
+          <div className="mt-1">Uncorrelated context since processing began: {task.side_effect_context.outbound_messages} outbound messages, {task.side_effect_context.chat_activities} CRM activities, {task.side_effect_context.followups} follow-ups. These counts do not establish causation.</div>
+          {task.correlated_effects.map(effect => <div key={effect.effect_id} className="mt-2 rounded bg-slate-900/70 p-2">
+            <div className="font-semibold">Correlated {effect.effect_type}: {effect.state}</div>
+            <div>{new Date(effect.created_at).toLocaleString()} · attempt {effect.attempt_count} · fence {effect.fencing_token}
+              {effect.provider_status ? ` · provider status ${effect.provider_status}` : ''}</div>
+            {effect.provider_ack_id && <div>Provider acknowledgement: <span className="font-mono">{effect.provider_ack_id}</span></div>}
+            <div className="text-amber-200">{effect.limit}</div>
+          </div>)}
+          {task.correlated_outbox_intents.map(intent => <div key={intent.intent_id} className="mt-2 rounded bg-slate-900/70 p-2">
+            <div className="font-semibold">Outbox intent {intent.intent_id}: {intent.state}
+              {intent.terminal ? ' · terminal' : intent.uncertain ? ' · uncertain' : ' · non-terminal'}</div>
+            <div>Created {new Date(intent.created_at).toLocaleString()}
+              {intent.sending_at ? ` · dispatch started ${new Date(intent.sending_at).toLocaleString()}` : ''}
+              {intent.completed_at ? ` · completed ${new Date(intent.completed_at).toLocaleString()}` : ''}
+              {intent.provider_status ? ` · provider status ${intent.provider_status}` : ''}</div>
+            {intent.provider_account_id && <div>Provider routing ID: <span className="font-mono">{intent.provider_account_id}</span></div>}
+            {intent.provider_ack_id && <div>Provider acknowledgement: <span className="font-mono">{intent.provider_ack_id}</span></div>}
+            {intent.error_code && <div>Outcome code: {intent.error_code}</div>}
+            <div>Attempt {intent.attempt_count} · fence {intent.fencing_token}; provider acknowledgement does not establish delivery.</div>
+          </div>)}
+          {task.reviews.map(review => <p key={review.version} className="mt-2 border-t border-amber-900 pt-1">Review v{review.version} by {review.operator_email}: {review.reason}</p>)}
+          <label className="mt-2 block">Reason (who checked what; at least 10 characters)
+            <textarea className="mt-1 w-full rounded bg-slate-900 p-2 text-slate-100" minLength={10} maxLength={500}
+              value={reason[task.task_id] || ''} onChange={e => setReason(v => ({ ...v, [task.task_id]: e.target.value }))} />
+          </label>
+          <label className="mt-2 block">Evidence reference IDs (comma separated; no secrets or raw message text)
+            <input className="mt-1 w-full rounded bg-slate-900 p-2 text-slate-100" maxLength={1000}
+              value={evidenceRefs[task.task_id] || ''} onChange={e => setEvidenceRefs(v => ({ ...v, [task.task_id]: e.target.value }))} />
+          </label>
+          {(() => {
+            const blocked = busy === task.task_id || (reason[task.task_id] || '').trim().length < 10;
+            if (confirmRelease === task.task_id) return (
+              <div role="alertdialog" aria-label="Confirm release" className="mt-3 rounded-lg border border-emerald-600/60 bg-gradient-to-br from-emerald-950/80 via-slate-900/80 to-slate-900/60 p-3 shadow-lg shadow-emerald-950/40">
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
+                  <span aria-hidden className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 ring-1 ring-emerald-500/40">▶</span>
+                  Bot ko phir chalu karein?
+                </div>
+                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-emerald-100/90">
+                  <li>This uncertain message is <b>skipped for good</b>: the bot will not answer it, and nothing is resent on WhatsApp.</li>
+                  <li>The bot answers the person's <b>next messages</b> normally; any already waiting are handled in order.</li>
+                  <li>If the person still needs an answer to this message, reply by hand.</li>
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" disabled={blocked} onClick={() => submit(task, 'RELEASE')}
+                    className="rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1.5 font-semibold text-white shadow-md shadow-emerald-900/40 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50">
+                    {busy === task.task_id ? 'Releasing…' : 'Haan, release karo'}
+                  </button>
+                  <button type="button" onClick={() => setConfirmRelease(null)}
+                    className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200 hover:bg-slate-800">Cancel</button>
+                </div>
+              </div>
+            );
+            return (
+              <div className="mt-3 flex flex-wrap items-stretch gap-2">
+                <button type="button" disabled={blocked} onClick={() => setConfirmRelease(task.task_id)}
+                  title={blocked ? 'Write a reason first (at least 10 characters)' : undefined}
+                  className="flex flex-col items-start rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1.5 text-left text-white shadow-md shadow-emerald-900/40 transition hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50">
+                  <span className="font-semibold">Bot ko phir chalu karo</span>
+                  <span className="text-[11px] text-emerald-50/90">Release · bot continues</span>
+                </button>
+                <button type="button" disabled={blocked} onClick={() => submit(task, 'KEEP_UNCERTAIN')}
+                  className="flex flex-col items-start rounded-lg border border-amber-700 bg-amber-950/40 px-3 py-1.5 text-left hover:bg-amber-900/40 disabled:opacity-50">
+                  <span className="font-semibold">{busy === task.task_id ? 'Saving…' : 'Keep quarantined'}</span>
+                  <span className="text-[11px] text-amber-300/90">Record review · bot stays paused</span>
+                </button>
+              </div>
+            );
+          })()}
+        </div>
+      ))}
+    </section>
+  );
+};
+
+export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not_autogmap' | null; isAdmin?: boolean; canReviewUncertain?: boolean }> = ({ readOnly = false, scope = null, isAdmin = false, canReviewUncertain = false }) => {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(true);
@@ -1213,6 +1361,9 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
             {detail && (
               <HandoverBar conv={detail} botActive={botActive} readOnly={readOnly}
                 onChanged={() => { loadThread(selected); loadList(); window.dispatchEvent(new Event(ATTENTION_CHANGED)); }} />
+            )}
+            {canReviewUncertain && !readOnly && selected && (
+              <UncertainInboundReview phone={selected} />
             )}
             {resolving && (
               <DispositionDialog title="Question resolved" confirm="Resolve"

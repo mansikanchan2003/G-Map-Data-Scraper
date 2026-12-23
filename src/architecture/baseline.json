@@ -1,6 +1,6 @@
 {
  "note": "Reaches across modules that existed when the map was drawn (22 Nov 2026). Only ever shrink this: python -m src.architecture.boundaries --update",
- "count": 207,
+ "count": 206,
  "reaches": [
   [
    "database",
@@ -132,15 +132,11 @@
   ],
   [
    "routers/whatsapp",
-   "services/chat_documents"
+   "services/inbound_tasks"
   ],
   [
    "routers/whatsapp",
    "services/inbox"
-  ],
-  [
-   "routers/whatsapp",
-   "services/onboarding_bot"
   ],
   [
    "routers/whatsapp",

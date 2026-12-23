@@ -12,20 +12,22 @@ path is easy to lose to URL encoding.
 import logging
 import os
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from urllib.parse import quote
 
 from contextvars import ContextVar
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.database import get_db
 from src.models import Business
-from src.models.inbox import OnboardingDocument, WhatsAppConversation, WhatsAppMessage
+from src.models.inbox import (ChatActivity, FollowUp, OnboardingDocument, WhatsAppConversation,
+                              WhatsAppInboundEffect, WhatsAppInboundTask, WhatsAppInboundTaskReview,
+                              WhatsAppMessage, WhatsAppOutboundIntent)
 from src.models.user import User
 from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate
 from src.routers.auth import current_admin, current_user
@@ -192,6 +194,22 @@ class TaskDoneRequest(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
 
 
+class InboundTaskReviewRequest(BaseModel):
+    expected_version: int = Field(..., ge=0)
+    # RELEASE skips the uncertain message for good and lets the bot answer
+    # the person's next messages; KEEP_UNCERTAIN only records the review.
+    action: Literal["KEEP_UNCERTAIN", "RELEASE"] = "KEEP_UNCERTAIN"
+    reason: str = Field(..., min_length=10, max_length=500)
+    evidence_refs: List[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value):
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 100 for item in value):
+            raise ValueError("Evidence references must be short non-empty identifiers")
+        return value
+
+
 class BotSettings(BaseModel):
     enabled: bool
     triggers: List[str] = Field(default_factory=list)
@@ -216,6 +234,14 @@ def _get_conversation(db: Session, digits: str) -> WhatsAppConversation:
     if conv is None or not _may_see(db, conv.phone):
         raise HTTPException(status_code=404, detail="No conversation with this number")
     return conv
+
+
+def _require_inbound_task_operator(user: User) -> None:
+    if getattr(user, "role", None) not in {"admin", "manager", "operator"}:
+        raise HTTPException(status_code=403, detail="Operator permission required")
+    allowed = getattr(user, "allowed_tabs", None)
+    if user.role != "admin" and allowed and "whatsapp-inbox" not in allowed:
+        raise HTTPException(status_code=403, detail="Inbox access required")
 
 
 def _names(db: Session, phones: list) -> dict:
@@ -407,6 +433,159 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
             masked_by_auto=f.masked_by == "auto",
         ) for f in files],
     )
+
+
+@router.get("/conversations/{digits}/inbound-tasks/uncertain")
+def list_uncertain_inbound_tasks(
+    digits: str, db: Session = Depends(get_db), user: User = Depends(current_user),
+):
+    """Show quarantined work and uncorrelated side-effect context to Inbox operators."""
+    _require_inbound_task_operator(user)
+    conv = _get_conversation(db, digits)
+    tasks = (db.query(WhatsAppInboundTask)
+             .filter(WhatsAppInboundTask.phone == conv.phone,
+                     WhatsAppInboundTask.status == "UNCERTAIN")
+             .order_by(WhatsAppInboundTask.sequence_id.asc()).all())
+    results = []
+    for task in tasks:
+        since = task.started_at or task.uncertain_at or task.created_at
+        side_effect_context = {
+            "correlated": False,
+            "warning": "Counts are temporal context only; they do not prove which task caused an effect.",
+            "outbound_messages": db.query(func.count(WhatsAppMessage.message_id)).filter(
+                WhatsAppMessage.phone == conv.phone, WhatsAppMessage.direction == "OUT",
+                WhatsAppMessage.created_at >= since).scalar() or 0,
+            "chat_activities": db.query(func.count(ChatActivity.activity_id)).filter(
+                ChatActivity.phone == conv.phone, ChatActivity.at >= since).scalar() or 0,
+            "followups": db.query(func.count(FollowUp.followup_id)).filter(
+                FollowUp.phone == conv.phone, FollowUp.created_at >= since).scalar() or 0,
+        }
+        reviews = (db.query(WhatsAppInboundTaskReview)
+                   .filter(WhatsAppInboundTaskReview.task_sequence_id == task.sequence_id)
+                   .order_by(WhatsAppInboundTaskReview.version.asc()).all())
+        effects = (db.query(WhatsAppInboundEffect)
+                   .filter(WhatsAppInboundEffect.task_sequence_id == task.sequence_id,
+                           WhatsAppInboundEffect.task_message_id == task.message_id,
+                           WhatsAppInboundEffect.phone == conv.phone)
+                   .order_by(WhatsAppInboundEffect.created_at.asc()).all())
+        outbox_intents = (db.query(WhatsAppOutboundIntent)
+                          .filter(WhatsAppOutboundIntent.task_sequence_id == task.sequence_id,
+                                  WhatsAppOutboundIntent.task_message_id == task.message_id,
+                                  WhatsAppOutboundIntent.phone == conv.phone)
+                          .order_by(WhatsAppOutboundIntent.sequence_id.asc()).all())
+        results.append({
+            "task_id": task.sequence_id,
+            "message_id": task.message_id,
+            "phone": task.phone,
+            "status": task.status,
+            "enqueued_at": task.created_at,
+            "started_at": task.started_at,
+            "uncertain_at": task.uncertain_at,
+            "attempt_count": task.attempt_count,
+            "lease_expires_at": task.lease_expires_at,
+            "fencing_token": task.fencing_token,
+            "error_code": task.error_code,
+            "reconciliation_version": task.reconciliation_version,
+            "side_effect_context": side_effect_context,
+            "correlated_effects": [{
+                "effect_id": effect.effect_id,
+                "effect_type": effect.effect_type,
+                "affected_record_id": effect.affected_record_id,
+                "state": effect.state,
+                "created_at": effect.created_at,
+                "attempt_count": effect.attempt_count,
+                "fencing_token": effect.fencing_token,
+                "provider_ack_id": effect.provider_ack_id,
+                "provider_status": effect.provider_status,
+                "confidence": ("transactional_database_record" if effect.state == "DATABASE_COMMITTED"
+                               else "provider_api_acknowledgement" if effect.state == "PROVIDER_ACKNOWLEDGED"
+                               else "explicit_provider_rejection" if effect.state == "PROVIDER_REJECTED"
+                               else "unknown_provider_outcome"),
+                "limit": ("This CRM activity and its evidence share a database transaction."
+                          if effect.state == "DATABASE_COMMITTED" else
+                          "Provider acknowledgement is not delivery confirmation; missing evidence does not prove no send."),
+            } for effect in effects],
+            "correlated_outbox_intents": [{
+                "intent_id": intent.intent_id,
+                "state": intent.state,
+                "provider_account_id": intent.provider_account_id,
+                "created_at": intent.created_at,
+                "sending_at": intent.sending_at,
+                "completed_at": intent.completed_at,
+                "provider_ack_id": intent.provider_ack_id,
+                "provider_status": intent.provider_status,
+                "error_code": intent.error_code,
+                "attempt_count": intent.attempt_count,
+                "fencing_token": intent.fencing_token,
+                "terminal": intent.state in {"ACKNOWLEDGED", "REJECTED", "CANCELLED"},
+                "uncertain": intent.state == "UNCERTAIN",
+            } for intent in outbox_intents],
+            "reviews": [{
+                "version": review.version, "operator_email": review.operator_email,
+                "operator_role": review.operator_role, "action": review.action,
+                "reason": review.reason, "evidence_refs": review.evidence_refs,
+                "reviewed_at": review.reviewed_at,
+            } for review in reviews],
+        })
+    return results
+
+
+@router.get("/conversations/{digits}/outbound-intents/uncertain")
+def list_uncertain_outbound_intents(
+    digits: str, db: Session = Depends(get_db), user: User = Depends(current_user),
+):
+    """Expose non-content evidence for quarantined outbox sends to Inbox operators."""
+    _require_inbound_task_operator(user)
+    conv = _get_conversation(db, digits)
+    intents = (db.query(WhatsAppOutboundIntent)
+               .filter(WhatsAppOutboundIntent.phone == conv.phone,
+                       WhatsAppOutboundIntent.state == "UNCERTAIN")
+               .order_by(WhatsAppOutboundIntent.sequence_id.asc()).all())
+    return [{
+        "intent_id": intent.intent_id,
+        "task_id": intent.task_sequence_id,
+        "inbound_message_id": intent.task_message_id,
+        "phone": intent.phone,
+        "state": intent.state,
+        "provider_account_id": intent.provider_account_id,
+        "created_at": intent.created_at,
+        "sending_at": intent.sending_at,
+        "completed_at": intent.completed_at,
+        "provider_ack_id": intent.provider_ack_id,
+        "provider_status": intent.provider_status,
+        "error_code": intent.error_code,
+        "attempt_count": intent.attempt_count,
+        "fencing_token": intent.fencing_token,
+        "resolution": "Read-only evidence. Provider acceptance/delivery may be unknown; no replay action is available.",
+    } for intent in intents]
+
+
+@router.post("/conversations/{digits}/inbound-tasks/{task_id}/review")
+def review_uncertain_inbound_task(
+    digits: str, task_id: int, payload: InboundTaskReviewRequest,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+    background: BackgroundTasks = None,
+):
+    """Record a review; RELEASE also skips the message and unblocks the phone. Nothing is replayed."""
+    from src.services import inbound_tasks
+
+    _require_inbound_task_operator(user)
+    conv = _get_conversation(db, digits)
+    try:
+        result = inbound_tasks.review_uncertain(
+            db, phone=conv.phone, task_id=task_id, expected_version=payload.expected_version,
+            action=payload.action, reason=payload.reason, evidence_refs=payload.evidence_refs,
+            operator_id=getattr(user, "user_id", None), operator_email=user.email,
+            operator_role=user.role,
+        )
+    except inbound_tasks.ReviewNotFound:
+        raise HTTPException(status_code=404, detail="Uncertain inbound task not found")
+    except inbound_tasks.ReviewStale:
+        raise HTTPException(status_code=409, detail="Task review is stale; refresh before reviewing")
+    if result["phone_unblocked"] and background is not None:
+        # Later messages that waited behind this one run now, in order.
+        background.add_task(inbound_tasks.drain_phone, conv.phone)
+    return result
 
 
 @router.get("/attention-alerts")

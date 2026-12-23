@@ -53,6 +53,7 @@ MODULES: Dict[str, List[str]] = {
         "services/whatsapp_service", "services/campaign_buttons", "services/campaign_approval",
         "services/whatsapp_normalizer", "services/click_filter", "services/opt_out", "services/pricing",
         "services/number_usage", "services/number_health", "services/sheet_templates",
+        "services/whatsapp_dispatch_ownership", "services/whatsapp_usage",
         "routers/whatsapp", "routers/tracking", "routers/audience",
         # The demo account: one-number campaigns and its dashboard figure (12 Dec 2026).
         "services/demo_account", "routers/demo",
@@ -61,6 +62,7 @@ MODULES: Dict[str, List[str]] = {
     # The conversation: the Inbox, the onboarding bot, its knowledge, tickets and reminders.
     "conversation": [
         "services/inbox", "services/onboarding_bot", "services/bot_messages", "services/eko_knowledge",
+        "services/inbound_tasks", "services/outbound_outbox",
         "services/faq_learning", "services/chat_documents", "services/chat_summary", "services/tickets",
         "services/nudges", "services/nudge_messages", "services/nudge_templates", "services/auto_replies",
         "services/reply_dispositions", "services/reply_language", "services/claude_answers", "services/claude_budget",

@@ -34,7 +34,8 @@ from sqlalchemy.orm import Session
 
 from src.models.app_setting import AppSetting
 from src.models.inbox import (AttentionTicket, ChatActivity, DocumentFile, LeadJourney, LeadJourneyStep, OnboardingDocument,
-                              WhatsAppConversation, WhatsAppMessage)
+                              WhatsAppConversation, WhatsAppInboundTaskReview, WhatsAppMessage,
+                              WhatsAppOutboundIntent)
 from src.services import inbox
 
 logger = logging.getLogger("gmap_scraper.retention")
@@ -233,6 +234,27 @@ def erase(db: Session, phone: str, by: str, reason: str, scope: str = ALL, note:
             data.pop(k, None)
 
     if scope in (CHAT, ALL):
+        # Keep the audit event/version, but erase operator-entered notes and
+        # references that may contain personal details from the conversation.
+        db.query(WhatsAppInboundTaskReview).filter(
+            WhatsAppInboundTaskReview.phone == phone
+        ).update({"reason": note, "evidence_refs": []}, synchronize_session=False)
+        queued_message_ids = [message_id for (message_id,) in (
+            db.query(WhatsAppOutboundIntent.message_id)
+            .filter(WhatsAppOutboundIntent.phone == phone,
+                    WhatsAppOutboundIntent.state.in_(["READY", "CLAIMED"]))
+            .all()
+        )]
+        if queued_message_ids:
+            db.query(WhatsAppOutboundIntent).filter(
+                WhatsAppOutboundIntent.message_id.in_(queued_message_ids),
+                WhatsAppOutboundIntent.state.in_(["READY", "CLAIMED"]),
+            ).update({"state": "CANCELLED", "owner_id": None, "lease_expires_at": None,
+                      "fencing_token": WhatsAppOutboundIntent.fencing_token + 1,
+                      "error_code": "CANCELLED_BY_CHAT_ERASURE"}, synchronize_session=False)
+            db.query(WhatsAppMessage).filter(
+                WhatsAppMessage.message_id.in_(queued_message_ids)
+            ).update({"status": "CANCELLED"}, synchronize_session=False)
         for m in db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == phone).all():
             _remove_file((m.payload or {}).get("stored") if isinstance(m.payload, dict) else None)
             m.body, m.payload = note, {"erased": True}

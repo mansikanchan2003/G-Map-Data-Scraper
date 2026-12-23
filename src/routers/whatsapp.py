@@ -27,7 +27,7 @@ from src.schemas.whatsapp import (
 from src.models.inbox import WhatsAppMessage
 from src.models.user import User
 from src.routers.auth import current_admin, current_user
-from src.services import auth_service, inbox, notifier, number_health, number_usage, onboarding_bot, pricing
+from src.services import auth_service, inbox, notifier, number_health, number_usage, pricing
 from src.services.whatsapp_normalizer import WhatsAppNormalizer
 from src.services.meta_whatsapp_service import MetaWhatsAppService
 # We will import whatsapp_service here later for campaign execution.
@@ -1066,10 +1066,54 @@ def resume_campaign(campaign_id: str, background_tasks: BackgroundTasks, request
     _refuse_if_sending_off(db)
 
     # A crash can leave recipients claimed but unsent; return them to the queue.
+    # Only those never handed to Meta: a send that was in flight (SENDING) may
+    # have reached them, so it is marked delivery-uncertain and never resent.
+    from src.models.whatsapp import WhatsAppDispatchAttempt
+    from src.services.whatsapp_dispatch_ownership import recover_expired_prepared_attempts
+    now = datetime.now(timezone.utc)
+    recovered_prepared = recover_expired_prepared_attempts(db, campaign_id, now=now)
+    interrupted = db.query(WhatsAppDispatchAttempt).filter(
+        WhatsAppDispatchAttempt.campaign_id == campaign_id,
+        WhatsAppDispatchAttempt.state == "SENDING").all()
+    from sqlalchemy import case, func, update
+    from src.services.whatsapp_usage import record_dispatch_event
+    for dispatch in interrupted:
+        # Only the request that moves SENDING on owns the quarantine and the
+        # counters: two Resume clicks never count it twice.
+        claimed = db.execute(update(WhatsAppDispatchAttempt).where(
+            WhatsAppDispatchAttempt.dispatch_id == dispatch.dispatch_id,
+            WhatsAppDispatchAttempt.state == "SENDING",
+        ).values(state="DELIVERY_UNCERTAIN", provider_code="DELIVERY_UNCERTAIN", completed_at=now))
+        if claimed.rowcount != 1:
+            continue
+        recipient = db.execute(update(WhatsAppCampaignRecipient).where(
+            WhatsAppCampaignRecipient.recipient_id == dispatch.recipient_id,
+            WhatsAppCampaignRecipient.status.in_(("PROCESSING", "PENDING")),
+        ).values(status="FAILED", failure_code="DELIVERY_UNCERTAIN",
+                 reason="Delivery outcome unknown after worker interruption; reconciliation required",
+                 failed_at=now))
+        if recipient.rowcount == 1:
+            db.execute(update(WhatsAppCampaign).where(
+                WhatsAppCampaign.campaign_id == campaign_id,
+            ).values(
+                failed_count=func.coalesce(WhatsAppCampaign.failed_count, 0) + 1,
+                pending_count=case(
+                    (WhatsAppCampaign.pending_count > 0, WhatsAppCampaign.pending_count - 1),
+                    else_=0,
+                ),
+            ))
+        record_dispatch_event(db, dispatch.dispatch_id, "UNCERTAIN", occurred_at=now,
+                              provider_metadata={"provider_code": "DELIVERY_UNCERTAIN",
+                                                 "resolution": "worker_interrupted"})
+        db.commit()
     requeued = db.query(WhatsAppCampaignRecipient).filter(
         WhatsAppCampaignRecipient.campaign_id == campaign_id,
         WhatsAppCampaignRecipient.status == "PROCESSING",
+        ~db.query(WhatsAppDispatchAttempt.dispatch_id).filter(
+            WhatsAppDispatchAttempt.recipient_id == WhatsAppCampaignRecipient.recipient_id,
+            WhatsAppDispatchAttempt.state.in_(("PREPARED", "SENDING", "DELIVERY_UNCERTAIN", "ACCEPTED"))).exists(),
     ).update({"status": "PENDING"}, synchronize_session=False)
+    requeued += recovered_prepared
 
     remaining = db.query(WhatsAppCampaignRecipient).filter(
         WhatsAppCampaignRecipient.campaign_id == campaign_id,
@@ -1344,7 +1388,14 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
                     # Meta moved the number's rating or limit: read it again now.
                     number_health.on_webhook(db, value)
                     continue
+                # The number this event is for (Meta's phone_number_id), from the
+                # signed payload: routing context, not an authorisation.
+                phone_number_id = (value.get("metadata") or {}).get("phone_number_id")
                 for status in value.get("statuses", []):
+                    # A campaign send whose outcome was unknown is settled by
+                    # Meta's own status for it (services/whatsapp_usage).
+                    from src.services.whatsapp_usage import reconcile_provider_status
+                    reconcile_provider_status(db, status, phone_number_id)
                     # A message sent from the inbox, or else a campaign send.
                     if not inbox.apply_status(db, status) and not _apply_status_event(db, status):
                         # Another app on the number sent it: counted, not acted on.
@@ -1358,7 +1409,8 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
                     lead = _apply_inbound_message(db, message)
                     if lead:
                         leads.append(lead)
-                    stored = inbox.record_inbound(db, message, names.get(message.get("from")))
+                    stored = inbox.record_inbound(db, message, names.get(message.get("from")),
+                                                  provider_account_id=phone_number_id)
                     if stored:
                         received.append(stored.message_id)
         db.commit()
@@ -1369,21 +1421,22 @@ async def receive_webhook(request: Request, background: BackgroundTasks,
             background.add_task(
                 notifier.notify_button_click, auth_service.BOOTSTRAP_ADMIN, lead
             )
-        if received:
-            # Photos, videos and documents are fetched while Meta still has
-            # them; the id in the webhook is all it sends.
-            background.add_task(inbox.fetch_media_in_background, received)
-            background.add_task(onboarding_bot.run, received)
-            # Documents sent in the chat: read on our server, filed under their own name (15 Nov 2026).
-            from src.services import chat_documents
-            background.add_task(chat_documents.process_in_background, received)
-
     except Exception as e:
-        logger.error(f"Error processing webhook payload: {str(e)}")
         db.rollback()
+        # Nothing of it was saved: a 503 makes Meta deliver it again (an inbound
+        # message already stored is skipped then, by its WhatsApp id), where a
+        # 200 would have lost it. The error type only: it can carry message text.
+        logger.error(f"Webhook transaction failed; retry required ({e.__class__.__name__})")
+        raise HTTPException(status_code=503, detail="Webhook processing unavailable") from None
 
-    # Meta redelivers anything it does not get a 200 for, so this acknowledges
-    # even a payload that could not be applied; the error is in the logs.
+    if received:
+        # Each stored message is a durable task (services/inbound_tasks): the
+        # media fetch, the onboarding bot and chat documents run in that order,
+        # one message at a time per person. The worker picks up anything left
+        # after a restart.
+        from src.services import inbound_tasks
+        background.add_task(inbound_tasks.run, received)
+
     return {"status": "ok"}
 
 

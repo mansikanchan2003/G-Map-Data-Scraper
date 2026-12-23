@@ -1,4 +1,5 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, LargeBinary, String, Text, func
+from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, JSON,
+                        LargeBinary, String, Text, UniqueConstraint, func)
 
 from src.database import Base
 
@@ -119,6 +120,137 @@ class WhatsAppMessage(Base):
     sent_by = Column(String(200), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+class WhatsAppInboundTask(Base):
+    """Durable onboarding work linked to one persisted inbound message."""
+    __tablename__ = "whatsapp_inbound_tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'UNCERTAIN', 'RELEASED')",
+            name="ck_whatsapp_inbound_task_status",
+        ),
+        Index("ix_whatsapp_inbound_task_phone_status_sequence", "phone", "status", "sequence_id"),
+        Index("ix_whatsapp_inbound_task_status_lease", "status", "lease_expires_at"),
+    )
+
+    # This sequence establishes database insertion order for each phone.
+    sequence_id = Column(Integer, primary_key=True, autoincrement=True)
+    message_id = Column(String(32), ForeignKey("whatsapp_messages.message_id", ondelete="CASCADE"),
+                        nullable=False, unique=True)
+    provider_message_id = Column(String(100), nullable=True, unique=True)
+    phone = Column(String(20), ForeignKey("whatsapp_conversations.phone", ondelete="CASCADE"),
+                   nullable=False)
+    # Meta phone_number_id, when supplied by the validated webhook. This is
+    # provider routing context, not a workspace or tenant authorization claim.
+    provider_account_id = Column(String(100), nullable=True)
+
+    status = Column(String(20), nullable=False, default="PENDING", server_default="PENDING")
+    owner_id = Column(String(64), nullable=True)
+    fencing_token = Column(Integer, nullable=False, default=0, server_default="0")
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
+    reconciliation_version = Column(Integer, nullable=False, default=0, server_default="0")
+    error_code = Column(String(64), nullable=True)
+    result = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    uncertain_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class WhatsAppInboundTaskReview(Base):
+    """Append-only operator decisions for quarantined inbound work."""
+    __tablename__ = "whatsapp_inbound_task_reviews"
+    __table_args__ = (
+        CheckConstraint("action IN ('KEEP_UNCERTAIN', 'RELEASE')", name="ck_inbound_review_action"),
+        Index("ix_inbound_task_review_task_version", "task_sequence_id", "version"),
+        UniqueConstraint("task_sequence_id", "version", name="uq_inbound_task_review_version"),
+    )
+
+    review_id = Column(String(32), primary_key=True)
+    task_sequence_id = Column(Integer, nullable=False, index=True)
+    task_message_id = Column(String(32), nullable=False, index=True)
+    phone = Column(String(20), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    operator_id = Column(String(32), nullable=True)
+    operator_email = Column(String(200), nullable=False)
+    operator_role = Column(String(20), nullable=False)
+    action = Column(String(32), nullable=False)
+    reason = Column(String(500), nullable=False)
+    evidence_refs = Column(JSON, nullable=False, default=list)
+    reviewed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class WhatsAppInboundEffect(Base):
+    """Non-content evidence for an effect attempted while processing an inbound task."""
+    __tablename__ = "whatsapp_inbound_effects"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('DATABASE_COMMITTED', 'PROVIDER_ACKNOWLEDGED', 'PROVIDER_REJECTED', 'OUTCOME_UNKNOWN')",
+            name="ck_whatsapp_inbound_effect_state",
+        ),
+        Index("ix_whatsapp_inbound_effect_task_created", "task_sequence_id", "created_at"),
+    )
+
+    effect_id = Column(String(32), primary_key=True)
+    task_sequence_id = Column(Integer, ForeignKey("whatsapp_inbound_tasks.sequence_id", ondelete="CASCADE"),
+                              nullable=False, index=True)
+    task_message_id = Column(String(32), ForeignKey("whatsapp_messages.message_id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    phone = Column(String(20), ForeignKey("whatsapp_conversations.phone", ondelete="CASCADE"),
+                   nullable=False, index=True)
+    provider_account_id = Column(String(100), nullable=True)
+    effect_type = Column(String(40), nullable=False)
+    affected_record_id = Column(String(32), nullable=True)
+    attempt_count = Column(Integer, nullable=False)
+    fencing_token = Column(Integer, nullable=False)
+    state = Column(String(32), nullable=False)
+    provider_ack_id = Column(String(100), nullable=True)
+    provider_status = Column(String(12), nullable=True)
+    error_code = Column(String(40), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class WhatsAppOutboundIntent(Base):
+    """Transactional intent to send an Inbox message after its authoring transaction commits."""
+    __tablename__ = "whatsapp_outbound_intents"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('READY', 'CLAIMED', 'SENDING', 'ACKNOWLEDGED', 'REJECTED', 'UNCERTAIN', 'CANCELLED')",
+            name="ck_whatsapp_outbound_intent_state",
+        ),
+        UniqueConstraint("task_message_id", "effect_key", name="uq_outbound_intent_task_effect"),
+        UniqueConstraint("message_id", name="uq_outbound_intent_message"),
+        Index("ix_outbound_intent_phone_state_sequence", "phone", "state", "sequence_id"),
+        Index("ix_outbound_intent_state_lease", "state", "lease_expires_at"),
+    )
+
+    sequence_id = Column(Integer, primary_key=True, autoincrement=True)
+    intent_id = Column(String(32), nullable=False, unique=True)
+    task_sequence_id = Column(Integer, ForeignKey("whatsapp_inbound_tasks.sequence_id", ondelete="CASCADE"),
+                              nullable=False, index=True)
+    task_message_id = Column(String(32), ForeignKey("whatsapp_messages.message_id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    phone = Column(String(20), ForeignKey("whatsapp_conversations.phone", ondelete="CASCADE"),
+                   nullable=False, index=True)
+    provider_account_id = Column(String(100), nullable=True)
+    effect_key = Column(String(120), nullable=False)
+    message_id = Column(String(32), ForeignKey("whatsapp_messages.message_id", ondelete="CASCADE"),
+                        nullable=False)
+    dispatch_kind = Column(String(20), nullable=False)
+    dispatch_options = Column(JSON, nullable=True)
+    state = Column(String(24), nullable=False, default="READY", server_default="READY")
+    attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
+    owner_id = Column(String(64), nullable=True)
+    fencing_token = Column(Integer, nullable=False, default=0, server_default="0")
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    provider_ack_id = Column(String(100), nullable=True)
+    provider_status = Column(String(12), nullable=True)
+    error_code = Column(String(40), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    sending_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class OnboardingDocument(Base):

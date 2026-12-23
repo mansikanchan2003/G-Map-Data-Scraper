@@ -54,6 +54,11 @@ def start() -> None:
     if roles.runs("call_recordings") and _switch("CALL_RECORDINGS_THREAD"):
         from src.services import call_recordings
         call_recordings.start()
+    # Durable, ordered bot processing of stored WhatsApp messages (services/inbound_tasks):
+    # picks up whatever the API's fast path left, e.g. after a restart.
+    if roles.runs("inbound_processing") and _switch("WHATSAPP_INBOUND_TASK_THREAD"):
+        from src.services import inbound_tasks
+        inbound_tasks.start()
     # Campaign Insights' slow parts, worked out ahead (insights_cache, 19 Nov 2026).
     # In the API: the answers are kept in its memory.
     if roles.runs("insights_cache"):
@@ -64,9 +69,10 @@ def start() -> None:
 
 def stop() -> None:
     try:
-        from src.services import (call_recordings, discovery_autopilot, followups, nudges, photo_queue,
-                                  work_queue)
-        for part in (discovery_autopilot, work_queue, photo_queue, nudges, followups, call_recordings):
+        from src.services import (call_recordings, discovery_autopilot, followups, inbound_tasks, nudges,
+                                  photo_queue, work_queue)
+        for part in (discovery_autopilot, work_queue, photo_queue, nudges, followups,
+                     call_recordings, inbound_tasks):
             part.stop()
     except Exception:
         pass

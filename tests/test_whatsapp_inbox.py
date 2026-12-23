@@ -19,7 +19,9 @@ from sqlalchemy.pool import StaticPool
 from src.database import Base, get_db
 from src.main import app
 from src.models import (  # noqa: F401  (registers the tables on Base)
-    AppSetting, AttentionTicket, ChatActivity, DocumentFile, Location, OnboardingDocument, WhatsAppButtonClick, WhatsAppCampaign, WhatsAppTemplate,
+    AppSetting, AttentionTicket, ChatActivity, DocumentFile, Location, OnboardingDocument,
+    WhatsAppButtonClick, WhatsAppCampaign, WhatsAppInboundEffect, WhatsAppInboundTask,
+    WhatsAppInboundTaskReview, WhatsAppOutboundIntent, WhatsAppTemplate,
     WhatsAppCampaignRecipient, WhatsAppConversation, WhatsAppMessage, WhatsAppReply,
 )
 from src.routers.auth import current_user
@@ -125,7 +127,9 @@ def db():
         from src.models.inbox import FollowUp
         from src.models.agent_runs import AgentRun
         from src.models.opt_out import OptOut
-        for model in (OptOut, AgentRun, FollowUp, ChatActivity, AttentionTicket, DocumentFile, OnboardingDocument, WhatsAppMessage, WhatsAppConversation, WhatsAppReply,
+        for model in (OptOut, AgentRun, FollowUp, ChatActivity, AttentionTicket, DocumentFile,
+                      OnboardingDocument, WhatsAppInboundEffect, WhatsAppOutboundIntent, WhatsAppInboundTaskReview,
+                      WhatsAppInboundTask, WhatsAppMessage, WhatsAppConversation, WhatsAppReply,
                       WhatsAppButtonClick, WhatsAppCampaignRecipient, WhatsAppCampaign,
                       WhatsAppTemplate, Location, AppSetting):
             session.query(model).delete()
@@ -4015,6 +4019,40 @@ def test_an_old_chat_that_never_submitted_has_its_text_removed(db, client):
 
 def test_an_admin_erases_a_person_at_their_request_and_they_stay_off_campaigns(db, client, trashed):
     _submitted(db, client)
+    review_message = WhatsAppMessage(message_id="review-erasure-message", phone=PHONE,
+                                     direction="IN", kind="text", body="synthetic")
+    db.add(review_message)
+    db.flush()
+    review_task = WhatsAppInboundTask(message_id=review_message.message_id, phone=PHONE, status="UNCERTAIN")
+    db.add(review_task)
+    db.flush()
+    review = WhatsAppInboundTaskReview(
+        review_id="review-erasure-row", task_sequence_id=review_task.sequence_id,
+        task_message_id=review_message.message_id, phone=PHONE, version=1,
+        operator_email="admin@eko.co.in", operator_role="admin", action="KEEP_UNCERTAIN",
+        reason="Customer gave sensitive personal detail", evidence_refs=["customer-document-123"],
+    )
+    released_message = WhatsAppMessage(message_id="release-erasure-message", phone=PHONE,
+                                       direction="IN", kind="text", body="synthetic")
+    db.add(released_message)
+    db.flush()
+    released_task = WhatsAppInboundTask(message_id=released_message.message_id, phone=PHONE, status="RELEASED")
+    db.add(released_task)
+    db.flush()
+    released_review = WhatsAppInboundTaskReview(
+        review_id="release-erasure-row", task_sequence_id=released_task.sequence_id,
+        task_message_id=released_message.message_id, phone=PHONE, version=1,
+        operator_email="admin@eko.co.in", operator_role="admin", action="RELEASE",
+        reason="Released after reading her Aadhaar number", evidence_refs=["customer-document-456"],
+    )
+    db.add_all([review, released_review, WhatsAppInboundEffect(
+        effect_id="outbound-erasure-evidence", task_sequence_id=review_task.sequence_id,
+        task_message_id=review_message.message_id, phone=PHONE, effect_type="OUTBOUND_WHATSAPP",
+        affected_record_id="outbound-erasure-evidence", attempt_count=1, fencing_token=1,
+        state="PROVIDER_ACKNOWLEDGED", provider_ack_id="wamid.erasure-safe-metadata",
+        provider_status="200", error_code=None,
+    )])
+    db.commit()
     digits = PHONE.lstrip("+")
     r = client.post(f"/api/v1/inbox/conversations/{digits}/erase", json={"reason": "Asked by email on 3 Nov"})
     assert r.status_code == 200 and r.json()["files"] > 0 and r.json()["messages"] > 0
@@ -4023,6 +4061,13 @@ def test_an_admin_erases_a_person_at_their_request_and_they_stay_off_campaigns(d
     detail = client.get(f"/api/v1/inbox/conversations/{digits}").json()
     assert detail["bot_data"]["erased"]["scope"] == "all" and detail["document_files"] == []
     assert "erased" in [a.kind for a in db.query(ChatActivity).filter_by(phone=PHONE)]
+    db.refresh(review)
+    assert review.reason == retention.ERASED and review.evidence_refs == []
+    db.refresh(released_review)
+    assert released_review.reason == retention.ERASED and released_review.evidence_refs == []
+    assert released_review.action == "RELEASE" and released_review.version == 1
+    effect = db.query(WhatsAppInboundEffect).filter_by(effect_id="outbound-erasure-evidence").one()
+    assert effect.provider_ack_id == "wamid.erasure-safe-metadata" and effect.phone == PHONE
 
 
 def test_only_an_admin_may_erase(db, client):
@@ -5583,3 +5628,331 @@ def test_dc_visit_schedule_worker_preserves_caller_transaction_and_replacement(d
     assert offer.status == "scheduled" and offer.phone == PHONE and offer.due_at == now
     assert not commits, "the caller retains commit/rollback ownership"
     assert len(StubMeta.sent) == before_messages
+
+
+# --- Durable inbound processing and its Inbox review (services/inbound_tasks, 22 Dec 2026) ---
+
+@pytest.fixture
+def signed_webhook(client, monkeypatch):
+    import hashlib
+    import hmac
+    import json
+    from src.services import inbound_tasks
+    monkeypatch.setenv("META_APP_SECRET", "webhook-secret")
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "number-1")
+    handled = []
+    monkeypatch.setattr(inbound_tasks, "run", lambda ids: handled.extend(ids))
+
+    def deliver(value, secret="webhook-secret"):
+        value = {"metadata": {"phone_number_id": "number-1"}, **value}
+        raw = json.dumps({"entry": [{"changes": [{"field": "messages", "value": value}]}]}).encode()
+        signature = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        return client.post("/api/v1/whatsapp/webhook", content=raw,
+                           headers={"X-Hub-Signature-256": "sha256=" + signature})
+
+    return deliver, handled
+
+
+def test_signed_webhook_replay_is_recorded_and_dispatched_once(db, signed_webhook):
+    deliver, handled = signed_webhook
+    message = {"id": "wamid.replay", "from": PHONE.lstrip("+"), "type": "text",
+               "text": {"body": "Hello"}}
+    assert deliver({"messages": [message, message]}).status_code == 200
+    assert deliver({"messages": [message]}).status_code == 200
+    assert db.query(WhatsAppMessage).filter_by(provider_message_id="wamid.replay").count() == 1
+    assert len(handled) == 1
+
+
+def test_provider_id_unique_conflict_is_a_duplicate_without_poisoning_session(db, monkeypatch):
+    message = {"id": "wamid.concurrent-replay", "from": PHONE.lstrip("+"),
+               "type": "text", "text": {"body": "Hello"}}
+    stored = inbox.record_inbound(db, message)
+    db.commit()
+    assert stored is not None
+
+    real_exists = inbox._provider_message_exists
+    checks = 0
+
+    def emulate_concurrent_insert(session, provider_id):
+        nonlocal checks
+        checks += 1
+        # Model two webhook requests both passing the pre-insert read. The
+        # existing unique constraint then rejects this request's insert.
+        return False if checks == 1 else real_exists(session, provider_id)
+
+    monkeypatch.setattr(inbox, "_provider_message_exists", emulate_concurrent_insert)
+    assert inbox.record_inbound(db, message) is None
+    assert db.query(WhatsAppMessage).filter_by(
+        provider_message_id="wamid.concurrent-replay"
+    ).count() == 1
+
+    # The failed insert was contained by its savepoint; the outer request
+    # transaction remains usable for other webhook events.
+    later = inbox.record_inbound(db, {
+        "id": "wamid.after-race", "from": PHONE.lstrip("+"), "type": "text",
+        "text": {"body": "Next message"},
+    })
+    assert later is not None
+    db.commit()
+    assert db.query(WhatsAppMessage).filter_by(provider_message_id="wamid.after-race").count() == 1
+
+
+def test_signed_webhook_rollback_requests_retry_without_dispatch(db, signed_webhook, monkeypatch, caplog):
+    deliver, handled = signed_webhook
+    message = {"id": "wamid.retry", "from": PHONE.lstrip("+"), "type": "text",
+               "text": {"body": "Private inbound"}}
+    with monkeypatch.context() as patch:
+        def fail_commit():
+            raise RuntimeError("Private inbound and secret from database error")
+        patch.setattr(db, "commit", fail_commit)
+        response = deliver({"messages": [message]})
+    assert response.status_code == 503
+    assert handled == []
+    assert db.query(WhatsAppMessage).filter_by(provider_message_id="wamid.retry").count() == 0
+    assert "Private inbound" not in caplog.text and "secret from database" not in caplog.text
+    assert deliver({"messages": [message]}).status_code == 200
+    assert len(handled) == 1
+
+
+def test_signed_webhook_status_replays_do_not_move_ticks_backwards(db, signed_webhook):
+    deliver, handled = signed_webhook
+    msg = inbox.send(db, PHONE, "Test", sent_by="bot")
+    db.commit()
+    for status in ("read", "delivered", "read"):
+        assert deliver({"statuses": [{"id": msg.provider_message_id, "status": status}]}).status_code == 200
+    db.refresh(msg)
+    assert msg.status == "READ" and handled == []
+
+
+def test_signed_webhook_reloads_rotated_and_revoked_credentials(db, signed_webhook, monkeypatch):
+    deliver, handled = signed_webhook
+    monkeypatch.setenv("META_APP_SECRET", "rotated")
+    assert deliver({}).status_code == 403
+    assert deliver({}, secret="rotated").status_code == 200
+    monkeypatch.delenv("META_APP_SECRET")
+    assert deliver({}, secret="rotated").status_code == 403
+    assert handled == []
+
+
+
+def test_uncertain_inbound_task_review_is_audited_and_does_not_unblock(client, db):
+    db.add(WhatsAppConversation(phone=PHONE, profile_name="Synthetic"))
+    message = WhatsAppMessage(message_id="review-message-1", phone=PHONE, direction="IN", kind="text", body="synthetic")
+    db.add(message)
+    db.flush()
+    task = WhatsAppInboundTask(message_id=message.message_id, phone=PHONE, status="UNCERTAIN",
+                               attempt_count=1, fencing_token=2, error_code="LEASE_EXPIRED")
+    db.add(task)
+    db.flush()
+    db.add(WhatsAppInboundEffect(
+        effect_id="outbound-evidence-1", task_sequence_id=task.sequence_id,
+        task_message_id=message.message_id, phone=PHONE, effect_type="OUTBOUND_WHATSAPP",
+        affected_record_id="outbound-evidence-1", attempt_count=1, fencing_token=2,
+        state="PROVIDER_ACKNOWLEDGED", provider_ack_id="wamid.synthetic-ack", provider_status="200",
+        error_code=None,
+    ))
+    outbox_message = WhatsAppMessage(
+        message_id="outbox-review-message", phone=PHONE, direction="OUT", kind="text",
+        body="Must not be returned by the review endpoint", status="DELIVERY_UNCERTAIN", sent_by="bot")
+    db.add(outbox_message)
+    db.commit()
+    db.add(WhatsAppOutboundIntent(
+        intent_id="outbox-review-intent", task_sequence_id=task.sequence_id,
+        task_message_id=message.message_id, phone=PHONE, provider_account_id="synthetic-routing-id",
+        effect_key="onboarding-initial-pin", message_id=outbox_message.message_id,
+        dispatch_kind="text", state="UNCERTAIN", attempt_count=1, fencing_token=3,
+        error_code="OUTCOME_UNKNOWN"))
+    db.commit()
+
+    response = client.get("/api/v1/inbox/conversations/919000000001/inbound-tasks/uncertain")
+    assert response.status_code == 200
+    item = next(result for result in response.json() if result["task_id"] == task.sequence_id)
+    assert item["status"] == "UNCERTAIN"
+    assert item["attempt_count"] == 1
+    assert item["side_effect_context"]["correlated"] is False
+    assert item["correlated_effects"][0]["state"] == "PROVIDER_ACKNOWLEDGED"
+    assert item["correlated_effects"][0]["provider_ack_id"] == "wamid.synthetic-ack"
+    assert "not delivery confirmation" in item["correlated_effects"][0]["limit"]
+    assert item["correlated_outbox_intents"] == [{
+        "intent_id": "outbox-review-intent", "state": "UNCERTAIN",
+        "provider_account_id": "synthetic-routing-id", "created_at": item["correlated_outbox_intents"][0]["created_at"],
+        "sending_at": None, "completed_at": None, "provider_ack_id": None,
+        "provider_status": None, "error_code": "OUTCOME_UNKNOWN", "attempt_count": 1,
+        "fencing_token": 3, "terminal": False, "uncertain": True,
+    }]
+    assert "body" not in item["correlated_outbox_intents"][0]
+
+    request = {"expected_version": 0, "reason": "Provider result cannot be independently determined",
+               "evidence_refs": ["support-case-17"]}
+    path = f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review"
+    first = client.post(path, json=request)
+    assert first.status_code == 200, first.text
+    assert first.json()["phone_unblocked"] is False
+    assert client.post(path, json=request).status_code == 409
+    db.refresh(task)
+    assert task.status == "UNCERTAIN"
+    assert task.reconciliation_version == 1
+    reviews = db.query(WhatsAppInboundTaskReview).filter_by(task_sequence_id=task.sequence_id).all()
+    assert len(reviews) == 1
+    assert reviews[0].operator_email == "admin@eko.co.in"
+    assert reviews[0].reason == request["reason"]
+    assert reviews[0].evidence_refs == request["evidence_refs"]
+
+
+def test_uncertain_inbound_task_review_rejects_non_operator(client, db):
+    from types import SimpleNamespace
+
+    db.add(WhatsAppConversation(phone=PHONE, profile_name="Synthetic"))
+    message = WhatsAppMessage(message_id="review-message-2", phone=PHONE, direction="IN", kind="text", body="synthetic")
+    db.add(message)
+    db.flush()
+    task = WhatsAppInboundTask(message_id=message.message_id, phone=PHONE, status="UNCERTAIN")
+    db.add(task)
+    db.commit()
+    client.app.dependency_overrides[current_user] = lambda: SimpleNamespace(
+        email="member@example.test", role="member", allowed_tabs=["whatsapp-inbox"])
+    response = client.get("/api/v1/inbox/conversations/919000000001/inbound-tasks/uncertain")
+    assert response.status_code == 403
+    outbox_response = client.get("/api/v1/inbox/conversations/919000000001/outbound-intents/uncertain")
+    assert outbox_response.status_code == 403
+    review = client.post(
+        f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review",
+        json={"expected_version": 0, "reason": "Member should not be allowed to review"})
+    assert review.status_code == 403
+
+
+def test_uncertain_outbox_list_is_operator_scoped_and_excludes_message_content(client, db):
+    db.add(WhatsAppConversation(phone=PHONE, profile_name="Synthetic"))
+    inbound = WhatsAppMessage(message_id="outbox-list-inbound", phone=PHONE,
+                              direction="IN", kind="text", body="private inbound text")
+    outbound = WhatsAppMessage(message_id="outbox-list-outbound", phone=PHONE,
+                               direction="OUT", kind="text", body="private outbound text",
+                               status="DELIVERY_UNCERTAIN", sent_by="bot")
+    db.add_all([inbound, outbound])
+    db.flush()
+    task = WhatsAppInboundTask(message_id=inbound.message_id, phone=PHONE, status="COMPLETED")
+    db.add(task)
+    db.flush()
+    db.add(WhatsAppOutboundIntent(
+        intent_id="outbox-list-uncertain", task_sequence_id=task.sequence_id,
+        task_message_id=inbound.message_id, phone=PHONE, provider_account_id="synthetic-route",
+        effect_key="onboarding-initial-pin", message_id=outbound.message_id,
+        dispatch_kind="text", state="UNCERTAIN", attempt_count=1, fencing_token=2,
+        error_code="OUTCOME_UNKNOWN"))
+    db.commit()
+
+    response = client.get("/api/v1/inbox/conversations/919000000001/outbound-intents/uncertain")
+    assert response.status_code == 200
+    item = next(row for row in response.json() if row["intent_id"] == "outbox-list-uncertain")
+    assert item["task_id"] == task.sequence_id
+    assert item["inbound_message_id"] == inbound.message_id
+    assert item["phone"] == PHONE and item["state"] == "UNCERTAIN"
+    assert item["provider_account_id"] == "synthetic-route"
+    assert item["error_code"] == "OUTCOME_UNKNOWN" and item["fencing_token"] == 2
+    assert item["resolution"].startswith("Read-only evidence.")
+    assert "private inbound text" not in response.text and "private outbound text" not in response.text
+
+
+def test_uncertain_inbound_review_rolls_back_version_when_audit_insert_fails(client, db):
+    from sqlalchemy import text
+
+    db.add(WhatsAppConversation(phone=PHONE, profile_name="Synthetic"))
+    message = WhatsAppMessage(message_id="review-message-3", phone=PHONE, direction="IN", kind="text", body="synthetic")
+    db.add(message)
+    db.flush()
+    task = WhatsAppInboundTask(message_id=message.message_id, phone=PHONE, status="UNCERTAIN")
+    db.add(task)
+    db.commit()
+    db.execute(text("CREATE TRIGGER reject_inbound_review BEFORE INSERT ON whatsapp_inbound_task_reviews "
+                    "BEGIN SELECT RAISE(ABORT, 'test audit failure'); END"))
+    db.commit()
+
+    safe_client = TestClient(client.app, raise_server_exceptions=False)
+    try:
+        response = safe_client.post(
+            f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review",
+            json={"expected_version": 0, "reason": "Audit insert must share task version transaction"})
+    finally:
+        # The trigger lives in the shared test database: never leak it into later tests.
+        db.rollback()
+        db.execute(text("DROP TRIGGER IF EXISTS reject_inbound_review"))
+        db.commit()
+    assert response.status_code == 500
+    db.refresh(task)
+    assert task.status == "UNCERTAIN"
+    assert task.reconciliation_version == 0
+    assert db.query(WhatsAppInboundTaskReview).filter_by(task_sequence_id=task.sequence_id).count() == 0
+
+
+def _uncertain_task(db, message_id):
+    if db.query(WhatsAppConversation).filter_by(phone=PHONE).first() is None:
+        db.add(WhatsAppConversation(phone=PHONE, profile_name="Synthetic"))
+    message = WhatsAppMessage(message_id=message_id, phone=PHONE, direction="IN", kind="text", body="synthetic")
+    db.add(message)
+    db.flush()
+    task = WhatsAppInboundTask(message_id=message.message_id, phone=PHONE, status="UNCERTAIN",
+                               attempt_count=1, fencing_token=2, error_code="TIMEOUT")
+    db.add(task)
+    db.commit()
+    return task
+
+
+def test_release_review_unblocks_the_chat_and_drains_it_without_replaying(client, db, monkeypatch):
+    from src.services import inbound_tasks
+
+    task = _uncertain_task(db, "release-endpoint-1")
+    drained = []
+    monkeypatch.setattr(inbound_tasks, "drain_phone", lambda phone, **kw: drained.append(phone) or 0)
+    path = f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review"
+    request = {"expected_version": 0, "action": "RELEASE", "reason": "Answered her by hand already"}
+    response = client.post(path, json=request)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"task_id": task.sequence_id, "status": "RELEASED", "reconciliation_version": 1,
+                               "action": "RELEASE", "phone_unblocked": True}
+    assert drained == [PHONE]
+    db.refresh(task)
+    assert task.status == "RELEASED" and task.reconciliation_version == 1
+    review = db.query(WhatsAppInboundTaskReview).filter_by(task_sequence_id=task.sequence_id).one()
+    assert (review.action, review.operator_email, review.reason) == ("RELEASE", "admin@eko.co.in", request["reason"])
+    # Gone from the review list; a repeat (stale or not) cannot release it again.
+    assert client.get("/api/v1/inbox/conversations/919000000001/inbound-tasks/uncertain").json() == []
+    assert client.post(path, json=request).status_code == 404
+    assert client.post(path, json={**request, "expected_version": 1}).status_code == 404
+
+
+def test_release_review_with_a_stale_version_is_rejected(client, db, monkeypatch):
+    from src.services import inbound_tasks
+
+    task = _uncertain_task(db, "release-endpoint-2")
+    monkeypatch.setattr(inbound_tasks, "drain_phone", lambda phone, **kw: 0)
+    path = f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review"
+    keep = client.post(path, json={"expected_version": 0, "reason": "Still checking with the team"})
+    assert keep.status_code == 200 and keep.json()["action"] == "KEEP_UNCERTAIN"
+    stale = client.post(path, json={"expected_version": 0, "action": "RELEASE", "reason": "Release from an old screen"})
+    assert stale.status_code == 409
+    db.refresh(task)
+    assert task.status == "UNCERTAIN" and task.reconciliation_version == 1
+    assert client.post(path, json={"expected_version": 1, "action": "REPLAY",
+                                   "reason": "Unknown actions are refused"}).status_code == 422
+
+
+@pytest.mark.parametrize("who,status", [
+    ({"email": "op@example.test", "role": "operator", "allowed_tabs": ["whatsapp-inbox"]}, 200),
+    ({"email": "mgr@example.test", "role": "manager", "allowed_tabs": None}, 200),
+    ({"email": "op2@example.test", "role": "operator", "allowed_tabs": ["campaigns"]}, 403),
+    ({"email": "member@example.test", "role": "member", "allowed_tabs": ["whatsapp-inbox"]}, 403),
+    ({"email": "demo@example.test", "role": "demo", "allowed_tabs": None}, 403),
+])
+def test_release_review_role_rules(client, db, monkeypatch, who, status):
+    from types import SimpleNamespace
+    from src.services import inbound_tasks
+
+    task = _uncertain_task(db, "release-endpoint-role")
+    monkeypatch.setattr(inbound_tasks, "drain_phone", lambda phone, **kw: 0)
+    client.app.dependency_overrides[current_user] = lambda: SimpleNamespace(user_id=None, **who)
+    response = client.post(
+        f"/api/v1/inbox/conversations/919000000001/inbound-tasks/{task.sequence_id}/review",
+        json={"expected_version": 0, "action": "RELEASE", "reason": "Role rule check for release"})
+    assert response.status_code == status, response.text
+    db.refresh(task)
+    assert task.status == ("RELEASED" if status == 200 else "UNCERTAIN")

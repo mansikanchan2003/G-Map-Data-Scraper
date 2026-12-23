@@ -257,6 +257,59 @@ export const fetchInboxSummary = () => call<{ unread_conversations: number }>('/
 export const fetchConversation = (phone: string) =>
   call<ConversationDetail>(`/conversations/${digits(phone)}`);
 
+export interface UncertainInboundTask {
+  task_id: number;
+  message_id: string;
+  phone: string;
+  status: 'UNCERTAIN';
+  enqueued_at: string;
+  started_at: string | null;
+  uncertain_at: string | null;
+  attempt_count: number;
+  lease_expires_at: string | null;
+  fencing_token: number;
+  error_code: string | null;
+  reconciliation_version: number;
+  side_effect_context: { correlated: false; warning: string; outbound_messages: number; chat_activities: number; followups: number };
+  correlated_effects: {
+    effect_id: string; effect_type: string; affected_record_id: string | null; state: string;
+    created_at: string; attempt_count: number; fencing_token: number; provider_ack_id: string | null;
+    provider_status: string | null; confidence: string; limit: string;
+  }[];
+  correlated_outbox_intents: {
+    intent_id: string; state: string; provider_account_id: string | null;
+    created_at: string; sending_at: string | null; completed_at: string | null;
+    provider_ack_id: string | null; provider_status: string | null; error_code: string | null;
+    attempt_count: number; fencing_token: number; terminal: boolean; uncertain: boolean;
+  }[];
+  reviews: { version: number; operator_email: string; operator_role: string; action: InboundReviewAction; reason: string; evidence_refs: string[]; reviewed_at: string }[];
+}
+
+export const fetchUncertainInboundTasks = (phone: string) =>
+  call<UncertainInboundTask[]>(`/conversations/${digits(phone)}/inbound-tasks/uncertain`);
+
+export interface UncertainOutboundIntent {
+  intent_id: string; task_id: number; inbound_message_id: string; phone: string; state: 'UNCERTAIN';
+  provider_account_id: string | null; created_at: string; sending_at: string | null; completed_at: string | null;
+  provider_ack_id: string | null; provider_status: string | null; error_code: string | null;
+  attempt_count: number; fencing_token: number; resolution: string;
+}
+
+export const fetchUncertainOutboundIntents = (phone: string) =>
+  call<UncertainOutboundIntent[]>(`/conversations/${digits(phone)}/outbound-intents/uncertain`);
+
+/** KEEP_UNCERTAIN only records the review; RELEASE skips that message for good and lets the bot answer the next ones. */
+export type InboundReviewAction = 'KEEP_UNCERTAIN' | 'RELEASE';
+
+export const reviewUncertainInboundTask = (
+  phone: string, taskId: number, expectedVersion: number, reason: string, evidenceRefs: string[],
+  action: InboundReviewAction = 'KEEP_UNCERTAIN',
+) =>
+  call<{ task_id: number; status: 'UNCERTAIN' | 'RELEASED'; reconciliation_version: number; action: InboundReviewAction; phone_unblocked: boolean }>(
+    `/conversations/${digits(phone)}/inbound-tasks/${taskId}/review`, {
+      method: 'POST', body: JSON.stringify({ expected_version: expectedVersion, action, reason, evidence_refs: evidenceRefs }),
+    });
+
 /** Claude's drafted answer (SBI audit AGM-F07): a person sends it, as it is or edited, or discards it. */
 export const sendClaudeDraft = (phone: string, text: string) =>
   call<{ sent: boolean; edited: boolean }>(`/conversations/${digits(phone)}/claude-draft/send`, {

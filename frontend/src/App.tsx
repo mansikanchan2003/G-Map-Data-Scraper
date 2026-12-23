@@ -241,7 +241,8 @@ export default function App() {
 
           {shownTab === 'whatsapp-studio' && <TemplateStudioView can={can} />}
 
-          {shownTab === 'whatsapp-inbox' && <InboxView readOnly={readOnly} scope={user.inbox_scope} isAdmin={user.role === 'admin'} />}
+          {shownTab === 'whatsapp-inbox' && <InboxView readOnly={readOnly} scope={user.inbox_scope} isAdmin={user.role === 'admin'}
+            canReviewUncertain={['admin', 'manager', 'operator'].includes(user.role) && can('whatsapp-inbox')} />}
 
           {shownTab === 'applications' && <ApplicationsView readOnly={readOnly} can={can} simple={!!user.simple_view} demo={isDemo(user.role)}
             canMask={user.role === 'admin' || user.role === 'manager'} />}

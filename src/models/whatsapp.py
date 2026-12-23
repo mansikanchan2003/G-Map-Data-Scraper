@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Float, Boolean, DateTime, ForeignKey, Text, func, Integer, JSON
+from sqlalchemy import Column, String, Float, Boolean, DateTime, ForeignKey, Text, func, Integer, BigInteger, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from src.database import Base
 
@@ -153,6 +153,49 @@ class WhatsAppCampaignRecipient(Base):
 
     campaign = relationship("WhatsAppCampaign", back_populates="recipients")
     business = relationship("Business")
+
+
+class WhatsAppDispatchAttempt(Base):
+    """Durable outbound intent. SENDING after restart is quarantined as uncertain."""
+    __tablename__ = "whatsapp_dispatch_attempts"
+    __table_args__ = (
+        UniqueConstraint("recipient_id", "attempt_number", name="uq_dispatch_recipient_attempt"),
+        UniqueConstraint("idempotency_key", name="uq_dispatch_idempotency_key"),
+    )
+
+    dispatch_id = Column(String(32), primary_key=True)
+    idempotency_key = Column(String(64), nullable=False)
+    campaign_id = Column(String(32), ForeignKey("whatsapp_campaigns.campaign_id"), nullable=False, index=True)
+    recipient_id = Column(String(32), ForeignKey("whatsapp_campaign_recipients.recipient_id"), nullable=False, index=True)
+    # Nullable: campaigns made before an account was required still send (no backfill).
+    account_id = Column(String(32), ForeignKey("whatsapp_accounts.account_id"), nullable=True, index=True)
+    attempt_number = Column(Integer, nullable=False)
+    state = Column(String(24), nullable=False, index=True)  # PREPARED, SENDING, ACCEPTED, FAILED, DELIVERY_UNCERTAIN
+    provider_message_id = Column(String(100), nullable=True, unique=True)
+    provider_status = Column(String(20), nullable=True)
+    provider_code = Column(String(50), nullable=True)
+    worker_owner_id = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    fencing_token = Column(BigInteger, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    sending_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class WhatsAppUsageEvent(Base):
+    """Account-scoped operational usage facts; not a pricing or billing ledger."""
+    __tablename__ = "whatsapp_usage_events"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_whatsapp_usage_idempotency"),)
+
+    event_id = Column(String(32), primary_key=True)
+    idempotency_key = Column(String(160), nullable=False)
+    account_id = Column(String(32), ForeignKey("whatsapp_accounts.account_id"), nullable=False, index=True)
+    dispatch_id = Column(String(32), ForeignKey("whatsapp_dispatch_attempts.dispatch_id"), nullable=True, index=True)
+    provider_message_id = Column(String(100), nullable=True, index=True)
+    usage_type = Column(String(32), nullable=False)  # ATTEMPTED, ACCEPTED, REJECTED, UNCERTAIN, DELIVERED, READ
+    occurred_at = Column(DateTime(timezone=True), nullable=False)
+    quantity = Column(Integer, nullable=False, default=1)
+    provider_metadata = Column(JSON, nullable=True)
 
 
 class WhatsAppCampaignLog(Base):

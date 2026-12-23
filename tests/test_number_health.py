@@ -208,35 +208,61 @@ def test_a_red_number_pauses_the_campaign_before_it_sends(session_local, _sleep,
     assert any("Paused to protect the WhatsApp number" in l.error_reason for l in logged)
 
 
+def _sqlite_provider(**send):
+    from unittest.mock import Mock
+    from src.services.meta_whatsapp_service import MetaWhatsAppService
+    provider = Mock(spec=MetaWhatsAppService)
+    provider.find_approved_template.return_value = {"ok": True, "error": None, "available": []}
+    for key, value in send.items():
+        setattr(provider.send_template_message, key, value)
+    return provider
+
+
+# On a real (SQLite) database since the dispatch reservation (22 Dec 2026): the guard
+# runs before each batch, the reservation before each send, and both must hold.
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_a_spam_block_stops_the_rest_of_the_batch(session_local, sleep, approved):
+def test_a_spam_block_stops_the_rest_of_the_batch(sleep, whatsapp_campaign_db):
+    from src.models.whatsapp import WhatsAppDispatchAttempt
     from src.services.whatsapp_service import WhatsAppCampaignService
-    recipients = [_recipient(1), _recipient(2), _recipient(3)]
-    mock_db, camp, q_rec = _campaign_db(recipients)
-    session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
+    _, sessions = whatsapp_campaign_db
+    seed = sessions()
+    for i in (2, 3):
+        seed.add(WhatsAppCampaignRecipient(recipient_id=f"rec-{i}", campaign_id="camp-test",
+                                           phone=f"+91988888888{i}", name="Synthetic", status="PENDING"))
+    camp = seed.get(WhatsAppCampaign, "camp-test")
+    camp.total_contacts = camp.pending_count = 3
+    seed.commit(); seed.close()
+    provider = _sqlite_provider(return_value=(False, None, "400", "Spam rate limit hit", 131048))
     go = {"go": True, "level": "slow", "delay": 2.0, "stop_at": None}
-    with patch("src.services.number_health.check", return_value=go), \
-            patch.object(service.meta_service, "send_template_message",
-                         return_value=(False, None, "400", "Spam rate limit hit", 131048)) as send:
-        service.execute_campaign("camp1")
-    # The first refusal ends the batch: the other two are never sent.
-    assert send.call_count == 1
-    assert recipients[0].status == "FAILED"
-    # ...and go back in the queue.
-    q_rec.filter.return_value.update.assert_any_call({"status": "PENDING"}, synchronize_session=False)
+    # The guard then sees Meta's block (as number_health.check does from the logs).
+    stop = {"go": False, "level": "stop", "reason": "Meta blocked a send for spam.", "delay": 0}
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+            patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider), \
+            patch("src.services.number_health.check", side_effect=[go, stop, stop]):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    # The first refusal ends the batch: the other two are never sent...
+    assert provider.send_template_message.call_count == 1
+    check = sessions()
+    try:
+        statuses = sorted(r.status for r in check.query(WhatsAppCampaignRecipient).all())
+        # ...and go back in the queue.
+        assert statuses == ["FAILED", "PENDING", "PENDING"]
+        attempts = check.query(WhatsAppDispatchAttempt).all()
+        assert len(attempts) == 1 and attempts[0].state == "FAILED"
+        assert check.get(WhatsAppCampaign, "camp-test").status == "CANCELLED"
+    finally:
+        check.close()
 
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_a_yellow_number_waits_between_messages(session_local, sleep, approved):
+def test_a_yellow_number_waits_between_messages(sleep, whatsapp_campaign_db):
     from src.services.whatsapp_service import WhatsAppCampaignService
-    mock_db, camp, _ = _campaign_db([_recipient(1)])
-    session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
+    _, sessions = whatsapp_campaign_db
+    provider = _sqlite_provider(return_value=(True, "m1", "200", None, None))
     slow = {"go": True, "level": "slow", "delay": 2.0, "stop_at": None}
-    with patch("src.services.number_health.check", return_value=slow), \
-            patch.object(service.meta_service, "send_template_message", return_value=(True, "m1", "200", None, None)):
-        service.execute_campaign("camp1")
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+            patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider), \
+            patch("src.services.number_health.check", return_value=slow):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()
     sleep.assert_any_call(2.0)

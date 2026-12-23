@@ -14,9 +14,12 @@ from .insights import CampaignInsight, InsightSnapshot
 from .agent_runs import AgentRun
 from .reports import ActionItem, DispositionDaily, DispositionMix, GoalDaily, LeadAlert, NumberUsageDaily
 from .studio import StudioImagePrompt, StudioRealPhoto, StudioReferencePoster
-from .inbox import AICall, AttentionTicket, CallRecording, ChatActivity, FollowUp, LeadJourney, LeadJourneyStep, WhatsAppConversation, WhatsAppMessage, OnboardingDocument, DocumentFile
+from .inbox import (AICall, AttentionTicket, CallRecording, ChatActivity, FollowUp, LeadJourney,
+                    LeadJourneyStep, WhatsAppConversation, WhatsAppMessage, WhatsAppInboundTask,
+                    WhatsAppInboundTaskReview, WhatsAppInboundEffect, WhatsAppOutboundIntent,
+                    OnboardingDocument, DocumentFile)
 from .application import ApplicationComment, ApplicationRemoval, QualifiedLead
-from .whatsapp import WhatsAppAccount, WhatsAppTemplate, WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppCampaignLog, WhatsAppLinkClick, WhatsAppButtonClick, WhatsAppReply, NumberActivity
+from .whatsapp import WhatsAppAccount, WhatsAppTemplate, WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppDispatchAttempt, WhatsAppUsageEvent, WhatsAppCampaignLog, WhatsAppLinkClick, WhatsAppButtonClick, WhatsAppReply, NumberActivity
 
 __all__ = [
     "QueuedTask",
@@ -30,6 +33,8 @@ __all__ = [
     "WhatsAppTemplate",
     "WhatsAppCampaign",
     "WhatsAppCampaignRecipient",
+    "WhatsAppDispatchAttempt",
+    "WhatsAppUsageEvent",
     "WhatsAppCampaignLog",
     "WhatsAppLinkClick",
     "WhatsAppButtonClick",
@@ -37,6 +42,10 @@ __all__ = [
     "NumberActivity",
     "WhatsAppConversation",
     "WhatsAppMessage",
+    "WhatsAppInboundTask",
+    "WhatsAppInboundTaskReview",
+    "WhatsAppInboundEffect",
+    "WhatsAppOutboundIntent",
     "OnboardingDocument",
     "DocumentFile",
     "AttentionTicket",

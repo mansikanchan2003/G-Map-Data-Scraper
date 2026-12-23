@@ -14,15 +14,89 @@ import logging
 import os
 import re
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.models.inbox import WhatsAppConversation, WhatsAppMessage
+from src.models.inbox import WhatsAppConversation, WhatsAppInboundEffect, WhatsAppInboundTask, WhatsAppMessage
 from src.services.meta_whatsapp_service import MetaWhatsAppService
 
 logger = logging.getLogger("gmap_scraper.inbox")
+
+_INBOUND_EFFECT_CONTEXT: ContextVar[Optional[dict]] = ContextVar("inbound_effect_context", default=None)
+
+
+@contextmanager
+def correlate_inbound_effects(*, sequence_id: int, message_id: str, phone: str,
+                              provider_account_id: Optional[str], attempt_count: int,
+                              fencing_token: int):
+    """Bind non-sensitive task identity while the existing inbound pipeline runs."""
+    token = _INBOUND_EFFECT_CONTEXT.set({
+        "sequence_id": sequence_id, "message_id": message_id, "phone": phone,
+        "provider_account_id": provider_account_id, "attempt_count": attempt_count,
+        "fencing_token": fencing_token,
+    })
+    try:
+        yield
+    finally:
+        _INBOUND_EFFECT_CONTEXT.reset(token)
+
+
+def _record_inbound_send_effect(db: Session, message: WhatsAppMessage, *, ok: bool,
+                                provider_id: Optional[str], provider_status: Optional[str]) -> None:
+    context = _INBOUND_EFFECT_CONTEXT.get()
+    if context is None:
+        return
+    if message.phone != context["phone"]:
+        raise ValueError("outbound effect phone does not match inbound task")
+    status = str(provider_status)[:12] if provider_status is not None else None
+    state = ("PROVIDER_ACKNOWLEDGED" if ok else
+             "PROVIDER_REJECTED" if status is not None else "OUTCOME_UNKNOWN")
+    db.add(WhatsAppInboundEffect(
+        effect_id=message.message_id,
+        task_sequence_id=context["sequence_id"],
+        task_message_id=context["message_id"],
+        phone=context["phone"],
+        provider_account_id=context["provider_account_id"],
+        effect_type="OUTBOUND_WHATSAPP",
+        affected_record_id=message.message_id,
+        attempt_count=context["attempt_count"],
+        fencing_token=context["fencing_token"],
+        state=state,
+        provider_ack_id=(str(provider_id)[:100] if provider_id else None),
+        provider_status=status,
+        error_code=None if ok else ("PROVIDER_REJECTED" if status is not None else "OUTCOME_UNKNOWN"),
+        created_at=message.created_at,
+    ))
+
+
+def record_inbound_database_effect(db: Session, *, phone: str, effect_type: str,
+                                  affected_record_id: str) -> None:
+    """Add non-content evidence in the same transaction as an existing DB effect."""
+    context = _INBOUND_EFFECT_CONTEXT.get()
+    if context is None:
+        return
+    if phone != context["phone"]:
+        raise ValueError("database effect phone does not match inbound task")
+    if effect_type not in {"CRM_ACTIVITY", "FOLLOWUP_SCHEDULED", "FOLLOWUP_CANCELLED"}:
+        raise ValueError("unsupported inbound database effect type")
+    db.add(WhatsAppInboundEffect(
+        effect_id=uuid.uuid4().hex,
+        task_sequence_id=context["sequence_id"],
+        task_message_id=context["message_id"],
+        phone=phone,
+        provider_account_id=context["provider_account_id"],
+        effect_type=effect_type,
+        affected_record_id=affected_record_id,
+        attempt_count=context["attempt_count"],
+        fencing_token=context["fencing_token"],
+        state="DATABASE_COMMITTED",
+        error_code=None,
+    ))
 
 # Meta accepts a free-form message only within 24 hours of the person's last
 # message to us. Anything later needs an approved template.
@@ -198,12 +272,24 @@ def describe_inbound(message: dict):
     return kind, f"[A {kind} message this inbox cannot show yet]", {"raw": message}
 
 
+def _provider_message_exists(db: Session, provider_id: str) -> bool:
+    return db.query(WhatsAppMessage.message_id).filter(
+        WhatsAppMessage.provider_message_id == provider_id
+    ).first() is not None
+
+
 # What the inbox shows for a message WhatsApp does not pass on to the API.
 UNSUPPORTED_TEXT = ("[WhatsApp did not pass this message on: it can be a poll, a view-once photo or video, an edited "
                     "or deleted message, or something newer. Ask them to send it again as a normal message]")
 
 
-def record_inbound(db: Session, message: dict, profile_name: Optional[str] = None) -> Optional[WhatsAppMessage]:
+def record_inbound(
+    db: Session,
+    message: dict,
+    profile_name: Optional[str] = None,
+    *,
+    provider_account_id: Optional[str] = None,
+) -> Optional[WhatsAppMessage]:
     """
     Store one inbound message, or nothing if it was already stored.
 
@@ -215,9 +301,7 @@ def record_inbound(db: Session, message: dict, profile_name: Optional[str] = Non
         return None
 
     provider_id = message.get("id")
-    if provider_id and db.query(WhatsAppMessage.message_id).filter(
-        WhatsAppMessage.provider_message_id == provider_id
-    ).first():
+    if provider_id and _provider_message_exists(db, provider_id):
         return None
 
     kind, body, payload = describe_inbound(message)
@@ -238,7 +322,18 @@ def record_inbound(db: Session, message: dict, profile_name: Optional[str] = Non
         context_id=(message.get("context") or {}).get("id"),
         created_at=at,
     )
-    db.add(msg)
+    try:
+        # The read above is a fast path. The database uniqueness constraint is
+        # the concurrency guard when two webhook requests race after that read.
+        # Keep a duplicate conflict inside a savepoint so the caller can still
+        # commit other events from this webhook transaction.
+        with db.begin_nested():
+            db.add(msg)
+            db.flush()
+    except IntegrityError:
+        if provider_id and _provider_message_exists(db, provider_id):
+            return None
+        raise
 
     # A reaction does not reopen the reply window in Meta's rules, but every
     # other inbound message does.
@@ -246,7 +341,12 @@ def record_inbound(db: Session, message: dict, profile_name: Optional[str] = Non
         conv.last_inbound_at = at
     if conv.last_message_at is None or aware(conv.last_message_at) < at:
         conv.last_message_at = at
-    db.flush()
+    db.add(WhatsAppInboundTask(
+        message_id=msg.message_id,
+        provider_message_id=provider_id,
+        phone=phone,
+        provider_account_id=provider_account_id,
+    ))
     return msg
 
 
@@ -275,13 +375,16 @@ def send(
     meta = MetaWhatsAppService()
     if buttons:
         kind, payload = "buttons", buttons
-        ok, provider_id, _s, error, _c = meta.send_button_message(phone, body, buttons)
+        dispatch_kind, dispatch_options = "buttons", None
     elif link:
         kind, payload = "link", link
-        ok, provider_id, _s, error, _c = meta.send_link_message(phone, body, link["text"], link["url"])
+        dispatch_kind, dispatch_options = "link", None
     else:
         kind, payload = "text", None
-        ok, provider_id, _s, error, _c = meta.send_text_message(phone, body)
+        dispatch_kind, dispatch_options = "text", None
+
+    ok, provider_id, provider_status, error, _c = invoke_outbound_provider(
+        meta, dispatch_kind, phone, body, payload, dispatch_options)
 
     conv = conversation(db, phone)
     msg = WhatsAppMessage(
@@ -299,6 +402,8 @@ def send(
     )
     db.add(msg)
     conv.last_message_at = msg.created_at
+    db.flush()
+    _record_inbound_send_effect(db, msg, ok=ok, provider_id=provider_id, provider_status=provider_status)
     db.flush()
     if not ok:
         logger.warning(f"inbox event=SEND_FAILED phone=...{phone[-4:]} by={sent_by} reason={msg.error_reason}")
@@ -327,6 +432,20 @@ def _refused(db: Session, phone: str, body: str, sent_by: str) -> WhatsAppMessag
     return msg
 
 
+def invoke_outbound_provider(provider, dispatch_kind: str, phone: str, body: str,
+                             payload=None, dispatch_options: Optional[dict] = None):
+    """Inbox-owned provider dispatch mapping shared by direct and outbox sends."""
+    if dispatch_kind == "text":
+        return provider.send_text_message(phone, body)
+    if dispatch_kind == "buttons":
+        return provider.send_button_message(phone, body, payload or [])
+    if dispatch_kind == "link":
+        if not isinstance(payload, dict) or not payload.get("text") or not payload.get("url"):
+            raise ValueError("link dispatch payload is invalid")
+        return provider.send_link_message(phone, body, payload["text"], payload["url"])
+    raise ValueError("unsupported Inbox dispatch kind")
+
+
 def send_template(db: Session, phone: str, meta_name: str, language: str, body: str, *,
                   sent_by: str) -> WhatsAppMessage:
     """
@@ -336,7 +455,7 @@ def send_template(db: Session, phone: str, meta_name: str, language: str, body: 
     """
     if _blocked(db, phone):
         return _refused(db, phone, body, sent_by)
-    ok, provider_id, _s, error, _c = MetaWhatsAppService().send_template_message(phone, meta_name, language)
+    ok, provider_id, provider_status, error, _c = MetaWhatsAppService().send_template_message(phone, meta_name, language)
     conv = conversation(db, phone)
     msg = WhatsAppMessage(
         message_id=uuid.uuid4().hex, phone=phone, direction="OUT", kind="text", body=body,
@@ -346,6 +465,8 @@ def send_template(db: Session, phone: str, meta_name: str, language: str, body: 
     )
     db.add(msg)
     conv.last_message_at = msg.created_at
+    db.flush()
+    _record_inbound_send_effect(db, msg, ok=ok, provider_id=provider_id, provider_status=provider_status)
     db.flush()
     if not ok:
         logger.warning(f"inbox event=TEMPLATE_SEND_FAILED phone=...{phone[-4:]} template={meta_name} reason={msg.error_reason}")

@@ -502,7 +502,31 @@ def upload_url(conv: WhatsAppConversation) -> str:
     return f"{public_base_url()}/onboard/{conv.upload_token}"
 
 
-def _say(db, conv, body, **kw) -> WhatsAppMessage:
+def _say(db, conv, body, *, outbox_task_context=None, outbox_effect_key: Optional[str] = None, **kw) -> WhatsAppMessage:
+    # With INBOUND_WHATSAPP_OUTBOX_ENABLED on, a reply marked with an effect key
+    # is queued in the same transaction as the bot's state (services/outbound_outbox)
+    # and sent after it commits. Off (the default), it is sent at once as always.
+    if outbox_effect_key is not None:
+        from src.services import outbound_outbox
+        if outbound_outbox.enabled():
+            if outbox_task_context is None:
+                raise ValueError("gated onboarding outbox path requires an active inbound task")
+            if kw:
+                raise ValueError("gated onboarding outbox path supports text only")
+            message, _intent = outbound_outbox.prepare(
+                db,
+                task_sequence_id=outbox_task_context.sequence_id,
+                task_message_id=outbox_task_context.message_id,
+                task_owner_id=outbox_task_context.owner_id,
+                task_fencing_token=outbox_task_context.fencing_token,
+                phone=outbox_task_context.phone,
+                provider_account_id=outbox_task_context.provider_account_id,
+                effect_key=outbox_effect_key,
+                body=body,
+                sent_by="bot",
+                dispatch_kind="text",
+            )
+            return message
     return inbox.send(db, conv.phone, body, sent_by="bot", **kw)
 
 
@@ -645,7 +669,7 @@ def _ask_language_again(db, conv):
               buttons=[{"id": f"lang:{c}", "title": LANGUAGE_NAMES[c]} for c in options])
 
 
-def _begin(db, conv, flow: str):
+def _begin(db, conv, flow: str, *, outbox_task_context=None, outbox_effect_key: Optional[str] = None):
     """The first question of a flow, in the chosen language."""
     if flow == DC_MEET:
         from src.services import dc_meet
@@ -657,7 +681,8 @@ def _begin(db, conv, flow: str):
         _say(db, conv, _t(db, conv, "guidance_open"), buttons=_interested_button())
     else:
         _move(conv, AWAIT_PIN, pin_attempts=0)
-        _say(db, conv, _t(db, conv, "ask_pin"))
+        _say(db, conv, _t(db, conv, "ask_pin"),
+             outbox_task_context=outbox_task_context, outbox_effect_key=outbox_effect_key)
 
 
 def _interested_button() -> list:
@@ -1112,7 +1137,7 @@ def _ask_esaf_documents(db, conv, lang, record: bool = True):
         handover.record(db, conv, "int_esaf", "bot", note="Wants to register as an ESAF banking agent")
 
 
-def _start(db, conv, msg, flow: str):
+def _start(db, conv, msg, flow: str, *, outbox_task_context=None):
     """A campaign button was tapped: start that flow, asking the language if not known."""
     # Tapping Interested again is asking to hear from us: off the do-not-message list.
     from src.services import opt_out
@@ -1132,7 +1157,9 @@ def _start(db, conv, msg, flow: str):
         today = tapped_at.astimezone(IST).hour < GUIDANCE_TODAY_UNTIL
         conv.bot_data = {**conv.bot_data, "guidance_day": "today" if today else "tomorrow"}
     if _chosen_lang(db, conv):
-        _begin(db, conv, flow)
+        _begin(db, conv, flow, outbox_task_context=outbox_task_context,
+               outbox_effect_key=("onboarding-initial-pin"
+                                  if flow == ONBOARD and outbox_task_context is not None else None))
     else:
         _ask_language(db, conv, flow)
 
@@ -1418,7 +1445,7 @@ class _Spoken:
         self.kind, self.body, self.payload = "text", text, msg.payload
 
 
-def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage) -> None:
+def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, outbox_task_context=None) -> None:
     """Answer one inbound message. Every message gets a fitting reply, paced."""
     if msg.direction != "IN":
         return
@@ -1499,7 +1526,7 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage) -> Non
             if msg.kind == "text" and _last_out_was_dc_offer(db, conv) and dc_visit.answer(db, conv, said):
                 pass      # a yes to the District Coordinator's visit: Biswajit Sir arranges it
             else:
-                _handle(db, conv, msg, cfg)
+                _handle(db, conv, msg, cfg, outbox_task_context=outbox_task_context)
     finally:
         _CURRENT.reset(token)
     # Newly left for a person (or for a new reason): a ticket, and an email to the admin.
@@ -1644,7 +1671,7 @@ def _reply_disposition(db, conv, msg) -> bool:
     return True
 
 
-def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict) -> None:
+def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict, *, outbox_task_context=None) -> None:
     # A reaction is not a message to answer.
     if msg.kind == "reaction":
         return
@@ -1652,7 +1679,7 @@ def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict) -> None:
     tapped = (msg.payload or {}).get("id") if msg.kind == "interactive" else None
     if (msg.kind == "button" and is_trigger(msg.body, cfg["triggers"])) or tapped == START_INTERESTED:
         _understood(conv)
-        _start(db, conv, msg, ONBOARD)
+        _start(db, conv, msg, ONBOARD, outbox_task_context=outbox_task_context)
         return
     if (msg.kind == "button" and campaign_buttons.is_webinar(msg.body)) or tapped == START_WEBINAR:
         _understood(conv)
@@ -1996,9 +2023,32 @@ def email_attention(db: Session, conv: WhatsAppConversation) -> bool:
     return sent
 
 
+def process_inbound_message(
+    db: Session,
+    message_id: str,
+    *,
+    expected_phone: Optional[str] = None,
+    outbox_task_context=None,
+) -> bool:
+    """Answer one stored inbound message in the caller's session (services/inbound_tasks)."""
+    msg = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == message_id).first()
+    if msg is None:
+        raise ValueError("inbound message is missing")
+    if expected_phone is not None and msg.phone != expected_phone:
+        raise ValueError("inbound message phone association is invalid")
+    conv = db.query(WhatsAppConversation).filter(WhatsAppConversation.phone == msg.phone).first()
+    if conv is None:
+        raise ValueError("inbound conversation is missing")
+    transcribe_voice(db, conv, msg)
+    handle(db, conv, msg, outbox_task_context=outbox_task_context)
+    db.commit()
+    return True
+
+
 def run(message_ids: list) -> None:
     """
-    Answer newly recorded inbound messages. Runs after the webhook has replied.
+    Answer newly recorded inbound messages. The webhook now hands them to
+    services/inbound_tasks instead; this stays for callers that run it directly.
 
     In its own session, because the request's is closed by then, and outside
     the request because each answer is a call to Meta: a slow one must not
@@ -2012,11 +2062,8 @@ def run(message_ids: list) -> None:
             msg = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == message_id).first()
             if msg is None:
                 continue
-            conv = db.query(WhatsAppConversation).filter(WhatsAppConversation.phone == msg.phone).first()
             try:
-                transcribe_voice(db, conv, msg)
-                handle(db, conv, msg)
-                db.commit()
+                process_inbound_message(db, message_id, expected_phone=msg.phone)
             except Exception:
                 db.rollback()
                 logger.exception(f"onboarding_bot event=HANDLE_FAILED message_id={message_id}")

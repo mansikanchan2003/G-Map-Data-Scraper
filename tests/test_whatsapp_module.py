@@ -83,7 +83,8 @@ def test_webhook_valid_signature(mock_env):
 
 # --- Retry Tests ---
 from src.services.whatsapp_service import WhatsAppCampaignService
-from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate
+from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate, WhatsAppCampaignLog
+from src.models.app_setting import AppSetting
 
 
 @pytest.fixture
@@ -94,6 +95,9 @@ def mock_db_session():
     mock_campaign.status = "PENDING"
     mock_campaign.template_id = "temp1"
     mock_campaign.locked_to_phone = None
+    mock_campaign.failed_count = 0
+    mock_campaign.successful_count = 0
+    mock_campaign.pending_count = 1
 
     mock_template = MagicMock()
     mock_template.template_id = "temp1"
@@ -114,166 +118,362 @@ def mock_db_session():
     q_rec.filter.return_value.all.return_value = [mock_recipient]
 
     # Setup the query chain for db
+    dispatch_attempt_numbers = []
+    class ExpressionQuery:
+        def __init__(self, value=None):
+            self.value = value
+        @property
+        def filter(self):
+            return lambda *args, **kwargs: self
+        @property
+        def scalar(self):
+            return lambda: self.value
+        @property
+        def exists(self):
+            return lambda: False
+
     def query_side_effect(model):
+        # Do not let MagicMock record SQLAlchemy expression objects: their
+        # overloaded equality/hash hooks recurse while unittest.mock stores calls.
+        if getattr(model, "name", None) == "max":
+            return ExpressionQuery(lambda: max(dispatch_attempt_numbers, default=0))
+        if not isinstance(model, type):
+            return ExpressionQuery()
         q = MagicMock()
-        if model == WhatsAppCampaign:
+        if model is WhatsAppCampaign:
             q.filter.return_value.first.return_value = mock_campaign
             return q
-        elif model == WhatsAppTemplate:
+        elif model is WhatsAppTemplate:
             q.filter.return_value.first.return_value = mock_template
             return q
-        elif model == WhatsAppCampaignRecipient:
+        elif model is WhatsAppCampaignRecipient:
             return q_rec
+        elif model is AppSetting:
+            q.filter.return_value.first.return_value = None
+            return q
         return q
 
-    mock_db.query.side_effect = query_side_effect
+    # Plain callable avoids MagicMock's call-history machinery on SQL clauses.
+    mock_db.query = query_side_effect
+    original_add = mock_db.add
+    def track_dispatch(row):
+        if type(row).__name__ == "WhatsAppDispatchAttempt":
+            dispatch_attempt_numbers.append(row.attempt_number)
+        return original_add(row)
+    mock_db.add = track_dispatch
     return mock_db, mock_campaign, mock_recipient
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_immediate_success(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 1
-        assert rec.status == "SENT"
-
-
-@patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_campaign_runs_through_one_typed_campaign_worker(mock_session_local, mock_sleep, mock_db_session, mock_env):
+def test_immediate_success(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignRecipient, WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
     from src.services import template_workers
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
     observed_tasks, execute_worker = [], template_workers.execute
 
     def capture(task, handler):
         observed_tasks.append(task)
         return execute_worker(task, handler)
 
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send, \
-            patch.object(template_workers, "execute", side_effect=capture):
-        service.execute_campaign("camp1")
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider), \
+         patch.object(template_workers, "execute", side_effect=capture):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
     assert len(observed_tasks) == 1
     assert observed_tasks[0].parent_agent == "campaign_sender"
     assert observed_tasks[0].worker_type is template_workers.WorkerType.CAMPAIGN_EXECUTION
-    assert observed_tasks[0].task_id == "campaign:camp1"
     assert observed_tasks[0].status is template_workers.TaskStatus.SUCCEEDED
-    assert mock_send.call_count == 1, "the existing sender still sends exactly once"
-    assert rec.status == "SENT"
+    assert provider.send_template_message.call_count == 1
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaignRecipient, "rec-test").status == "SENT"
+        assert db.query(WhatsAppDispatchAttempt).count() == 1
+    finally:
+        db.close()
+
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_transient_500_then_success(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
+def test_campaign_runs_through_one_typed_campaign_worker(mock_sleep, mock_env, whatsapp_campaign_db):
+    from src.services import template_workers
+    from src.services.meta_whatsapp_service import MetaWhatsAppService
+    from unittest.mock import Mock
+    _, sessions = whatsapp_campaign_db
+    provider = Mock(spec=MetaWhatsAppService)
+    provider.find_approved_template.return_value = {"ok": True, "error": None, "available": []}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    observed_tasks, execute_worker = [], template_workers.execute
 
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', side_effect=[
+    def capture(task, handler):
+        observed_tasks.append(task)
+        return execute_worker(task, handler)
+
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+            patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider), \
+            patch.object(template_workers, "execute", side_effect=capture):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    assert len(observed_tasks) == 1
+    assert observed_tasks[0].parent_agent == "campaign_sender"
+    assert observed_tasks[0].worker_type is template_workers.WorkerType.CAMPAIGN_EXECUTION
+    assert observed_tasks[0].task_id == "campaign:camp-test"
+    assert observed_tasks[0].status is template_workers.TaskStatus.SUCCEEDED
+    assert provider.send_template_message.call_count == 1, "the existing sender still sends exactly once"
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaignRecipient, "rec-test").status == "SENT"
+    finally:
+        db.close()
+
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+def test_transient_500_then_success(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignRecipient, WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.side_effect = [
         (False, None, "500", "Server Error", None),
         (True, "msg2", "200", None, None)
-    ]) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 2
-        assert rec.status == "SENT"
+    ]
+
+    def isolated_session():
+        return sessions()
+
+    with patch("src.database.SessionLocal", side_effect=isolated_session) as session_factory, \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+
+    assert session_factory.call_count >= 1
+    assert provider.send_template_message.call_count == 2
+    check = sessions()
+    try:
+        assert check.get(WhatsAppCampaignRecipient, "rec-test").status == "SENT"
+        attempts = check.query(WhatsAppDispatchAttempt).order_by(
+            WhatsAppDispatchAttempt.attempt_number).all()
+        assert len(attempts) == 2
+        assert [attempt.attempt_number for attempt in attempts] == [1, 2]
+        assert [attempt.state for attempt in attempts] == ["FAILED", "ACCEPTED"]
+        assert attempts[1].provider_message_id == "msg2"
+        assert len({attempt.idempotency_key for attempt in attempts}) == 2
+    finally:
+        check.close()
+
+
+def test_campaign_commits_fenced_sending_state_before_provider_call(mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+
+    def observe_committed_state(**_kwargs):
+        observer = sessions()
+        try:
+            attempt = observer.query(WhatsAppDispatchAttempt).one()
+            assert attempt.state == "SENDING"
+            assert attempt.worker_owner_id
+            assert attempt.fencing_token == 1
+            assert attempt.sending_at is not None
+        finally:
+            observer.close()
+        return True, "synthetic-message", "200", None, None
+
+    provider.send_template_message.side_effect = observe_committed_state
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()
+
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_repeated_transient_until_limit(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
+def test_unknown_delivery_is_not_replayed_and_records_reconciliation_marker(
+        mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import (WhatsAppCampaignRecipient, WhatsAppDispatchAttempt,
+                                     WhatsAppCampaignLog)
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.side_effect = [
+        (False, None, None, "Network timeout with synthetic-private-detail", None),
+        (True, "duplicate-must-not-send", "200", None, None),
+    ]
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        service = WhatsAppCampaignService(None)
+        service.execute_campaign("camp-test")
+        service.execute_campaign("camp-test")  # Resume must not bypass the quarantine marker.
+    assert provider.send_template_message.call_count == 1
+    check = sessions()
+    try:
+        rec = check.get(WhatsAppCampaignRecipient, "rec-test")
+        assert rec.status == "FAILED"
+        assert rec.failure_code == "DELIVERY_UNCERTAIN"
+        assert rec.reason == "Delivery outcome unknown; reconciliation required before retry"
+        attempts = check.query(WhatsAppDispatchAttempt).all()
+        assert len(attempts) == 1
+        assert attempts[0].state == "DELIVERY_UNCERTAIN"
+        logs = check.query(WhatsAppCampaignLog).all()
+        assert any(log.provider_code == "DELIVERY_UNCERTAIN" for log in logs)
+        assert all("synthetic-private-detail" not in (log.error_reason or "") for log in logs)
+    finally:
+        check.close()
 
-    service = WhatsAppCampaignService(mock_db)
-    # limit is 3 retries (4 total attempts)
-    with patch.object(service.meta_service, 'send_template_message', side_effect=[
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+def test_repeated_transient_until_limit(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignRecipient, WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.side_effect = [
         (False, None, "503", "Service Unavailable", None),
         (False, None, "429", "Rate Limit", None),
-        (False, None, None, "Network Timeout", None),
+        (False, None, "503", "Service Unavailable", None),
         (False, None, "502", "Bad Gateway", None),
-    ]) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 4
-        assert rec.status == "FAILED"
-        assert mock_sleep.call_count >= 3 # sleep called for backoff
+        (True, "must-not-send", "200", None, None),
+    ]
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    assert provider.send_template_message.call_count == 4
+    assert mock_sleep.call_count >= 3
+    check = sessions()
+    try:
+        assert check.get(WhatsAppCampaignRecipient, "rec-test").status == "FAILED"
+        attempts = check.query(WhatsAppDispatchAttempt).order_by(
+            WhatsAppDispatchAttempt.attempt_number).all()
+        assert len(attempts) == 4
+        assert [item.attempt_number for item in attempts] == [1, 2, 3, 4]
+        assert all(item.state == "FAILED" for item in attempts)
+        assert len({item.idempotency_key for item in attempts}) == 4
+        assert all(item.campaign_id == "camp-test" and item.recipient_id == "rec-test"
+                   and item.account_id == "acct-test" for item in attempts)
+    finally:
+        check.close()
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_permanent_400_no_retry(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(False, None, "400", "Bad Request", None)) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 1
-        assert rec.status == "FAILED"
+def test_permanent_400_no_retry(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignRecipient, WhatsAppDispatchAttempt, WhatsAppUsageEvent
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.return_value = (False, None, "400", "Bad Request", None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaignRecipient, "rec-test").status == "FAILED"
+        attempts = db.query(WhatsAppDispatchAttempt).all()
+        assert len(attempts) == 1 and attempts[0].state == "FAILED"
+        events = db.query(WhatsAppUsageEvent).all()
+        assert {event.usage_type for event in events} == {"ATTEMPTED", "REJECTED"}
+    finally:
+        db.close()
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_permanent_401_no_retry(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(False, None, "401", "Unauthorized", None)) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 1
-        assert rec.status == "FAILED"
+def test_permanent_401_no_retry(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignRecipient, WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
+        "ok": True, "error": None, "available": ["hello_world (en_US)"]
+    }
+    provider.send_template_message.return_value = (False, None, "401", "Unauthorized", None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaignRecipient, "rec-test").status == "FAILED"
+        attempts = db.query(WhatsAppDispatchAttempt).all()
+        assert len(attempts) == 1 and attempts[0].state == "FAILED"
+    finally:
+        db.close()
 
 # --- Template Payload Tests ---
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_template_payload_image_header(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    # Change campaign update to return 1 (claimed)
-    mock_db.query.return_value.filter.return_value.update.return_value = 1
-
-    template = mock_db.query.side_effect(WhatsAppTemplate).filter().first()
-    template.header_type = "IMAGE"
-    template.header_content = "http://example.com/img.jpg"
-
-    mock_session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
-
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-
-        args, kwargs = mock_send.call_args
-        components = kwargs.get("components")
-
-        header_comp = [c for c in components if c["type"] == "header"][0]
-        assert header_comp["parameters"][0]["type"] == "image"
-        assert header_comp["parameters"][0]["image"]["link"] == "http://example.com/img.jpg"
-
-@patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_template_payload_missing_media(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_db.query.return_value.filter.return_value.update.return_value = 1
-
-    template = mock_db.query.side_effect(WhatsAppTemplate).filter().first()
-    template.header_type = "VIDEO"
-    template.header_content = None # Missing
-
-    mock_session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
-
-    with patch.object(service.meta_service, 'send_template_message') as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 0
-        assert camp.status == "FAILED"
+def test_template_payload_image_header(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppDispatchAttempt, WhatsAppTemplate
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions()
+    template = db.get(WhatsAppTemplate, "temp-test")
+    template.header_type, template.header_content = "IMAGE", "http://example.com/img.jpg"
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    components = provider.send_template_message.call_args.kwargs["components"]
+    header = next(c for c in components if c["type"] == "header")
+    assert header["parameters"][0]["type"] == "image"
+    assert header["parameters"][0]["image"]["link"] == "http://example.com/img.jpg"
+    db = sessions()
+    try:
+        assert db.query(WhatsAppDispatchAttempt).one().state == "ACCEPTED"
+    finally:
+        db.close()
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_template_payload_buttons(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_db.query.return_value.filter.return_value.update.return_value = 1
+def test_template_payload_missing_media(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaign, WhatsAppTemplate
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions(); db.get(WhatsAppTemplate, "temp-test").header_type = "VIDEO"
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_not_called()
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaign, "camp-test").status == "FAILED"
+    finally:
+        db.close()
 
-    template = mock_db.query.side_effect(WhatsAppTemplate).filter().first()
+@patch("src.services.whatsapp_service.time.sleep", return_value=None)
+def test_template_payload_buttons(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppTemplate, WhatsAppCampaignRecipient
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions(); template = db.get(WhatsAppTemplate, "temp-test")
     template.header_type = "NONE"
     # A URL carrying a placeholder is the dynamic case: Meta left a blank in
     # the approved template and expects it filled. A static URL is already in
@@ -283,61 +483,67 @@ def test_template_payload_buttons(mock_session_local, mock_sleep, mock_db_sessio
         {"type": "QUICK_REPLY", "text": "ReplyMe"}
     ]
 
-    mock_session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
-
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-
-        args, kwargs = mock_send.call_args
-        components = kwargs.get("components")
-
-        url_btn = components[1]
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    components = provider.send_template_message.call_args.kwargs["components"]
+    url_btn = next(c for c in components if c.get("sub_type") == "url")
+    qr_btn = next(c for c in components if c.get("sub_type") == "quick_reply")
+    db = sessions()
+    try:
+        rec = db.get(WhatsAppCampaignRecipient, "rec-test")
         assert url_btn["type"] == "button"
-        assert url_btn["sub_type"] == "url"
-        # The suffix alone: Meta appends it to the base URL the template was
-        # approved with, so the recipient's token is what belongs here.
-        assert url_btn["parameters"][0]["text"] == rec.tracking_token
-
-        qr_btn = components[2]
-        assert qr_btn["sub_type"] == "quick_reply"
+        assert url_btn["parameters"][0]["text"] == (rec.tracking_token or "")
         assert qr_btn["parameters"][0]["payload"] == "ReplyMe"
+    finally:
+        db.close()
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_template_payload_unsupported_button(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_db.query.return_value.filter.return_value.update.return_value = 1
-
-    template = mock_db.query.side_effect(WhatsAppTemplate).filter().first()
-    template.buttons = [{"type": "INVALID_TYPE"}]
-
-    mock_session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
-
-    with patch.object(service.meta_service, 'send_template_message') as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 0
-        assert camp.status == "FAILED"
+def test_template_payload_unsupported_button(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppTemplate, WhatsAppCampaign
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions(); db.get(WhatsAppTemplate, "temp-test").buttons = [{"type": "INVALID_TYPE"}]
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_not_called()
+    db = sessions()
+    try:
+        assert db.get(WhatsAppCampaign, "camp-test").status == "FAILED"
+    finally:
+        db.close()
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_campaign_concurrency_lock(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    # First worker claims it
-    mock_db.query.return_value.filter.return_value.update.return_value = 1
-
-    mock_session_local.return_value = mock_db
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-        assert mock_send.call_count == 1
-
-    # Second worker tries to claim
-    mock_db.query.return_value.filter.return_value.update.return_value = 0
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg2", "200", None, None)) as mock_send2:
-        service.execute_campaign("camp1")
-        assert mock_send2.call_count == 0 # Exits early
+def test_campaign_concurrency_lock(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppDispatchAttempt
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()
+    db = sessions()
+    try:
+        assert db.query(WhatsAppDispatchAttempt).count() == 1
+    finally:
+        db.close()
 
 
 # --- Meta template pre-flight -------------------------------------------------
@@ -365,44 +571,50 @@ def test_unapproved_template_sends_nothing(mock_session_local, mock_sleep, mock_
 
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_unapproved_template_persists_reason(mock_session_local, mock_sleep, mock_db_session, mock_env, mock_preflight):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-    mock_preflight.return_value = {
+def test_unapproved_template_persists_reason(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaignLog
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {
         "ok": False,
         "error": "Template 'TestRun' with language 'en_US' is not an approved template in this WhatsApp Business Account.",
         "available": ["hello_world (en_US)"],
     }
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message'):
-        service.execute_campaign("camp1")
-
-    logged = [c.args[0] for c in mock_db.add.call_args_list if c.args]
-    failures = [o for o in logged if getattr(o, "status", None) == "ERROR"]
-    assert failures, "the campaign-level failure must be persisted as a log row"
-    assert "not an approved template" in failures[0].error_reason
-    assert failures[0].provider_code == "132001"
-    assert failures[0].recipient_id is None
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_not_called()
+    db = sessions()
+    try:
+        failure = db.query(WhatsAppCampaignLog).filter(WhatsAppCampaignLog.status == "ERROR").one()
+        assert "not an approved template" in failure.error_reason
+        assert failure.provider_code == "132001"
+        assert failure.recipient_id is None
+    finally:
+        db.close()
 
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_send_uses_meta_template_name_and_language(mock_session_local, mock_sleep, mock_db_session, mock_env):
+def test_send_uses_meta_template_name_and_language(mock_sleep, mock_env, whatsapp_campaign_db):
     """The name registered with Meta wins over the local display name."""
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-    mock_db.query(WhatsAppTemplate).filter().first().meta_template_name = "hello_world"
-    mock_db.query(WhatsAppTemplate).filter().first().language_code = "en_GB"
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message',
-                      return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-
-    kwargs = mock_send.call_args.kwargs
-    assert kwargs["template_name"] == "hello_world"
+    _, sessions = whatsapp_campaign_db
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions()
+    template = db.get(WhatsAppTemplate, "temp-test")
+    template.meta_template_name, template.language_code = "provider_registered_name", "en_GB"
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["provider_registered_name (en_GB)"]}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    kwargs = provider.send_template_message.call_args.kwargs
+    assert kwargs["template_name"] == "provider_registered_name"
     assert kwargs["language_code"] == "en_GB"
 
 
@@ -908,28 +1120,43 @@ def test_an_audience_carries_where_each_business_is_and_what_it_does():
 # --- A demo campaign reaches its one number only (services/demo_account) ---
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_a_demo_campaign_never_messages_another_number(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-    camp.locked_to_phone = "+918700000000"
-    camp.skipped_count, camp.pending_count = 0, 1
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-    assert mock_send.call_count == 0
-    assert rec.status == "SKIPPED" and "demo number" in rec.reason
+def test_a_demo_campaign_never_messages_another_number(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions(); camp = db.get(WhatsAppCampaign, "camp-test")
+    camp.locked_to_phone = "+918700000000"; camp.skipped_count = 0; camp.pending_count = 1
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_not_called()
+    db = sessions()
+    try:
+        rec = db.get(WhatsAppCampaignRecipient, "rec-test")
+        assert rec.status == "SKIPPED" and "demo number" in rec.reason
+    finally:
+        db.close()
 
 
 @patch("src.services.whatsapp_service.time.sleep", return_value=None)
-@patch("src.database.SessionLocal")
-def test_a_demo_campaign_messages_its_own_number(mock_session_local, mock_sleep, mock_db_session, mock_env):
-    mock_db, camp, rec = mock_db_session
-    mock_session_local.return_value = mock_db
-    camp.locked_to_phone = rec.phone
-
-    service = WhatsAppCampaignService(mock_db)
-    with patch.object(service.meta_service, 'send_template_message', return_value=(True, "msg1", "200", None, None)) as mock_send:
-        service.execute_campaign("camp1")
-    assert mock_send.call_count == 1
+def test_a_demo_campaign_messages_its_own_number(mock_sleep, mock_env, whatsapp_campaign_db):
+    _, sessions = whatsapp_campaign_db
+    from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient
+    from src.services.meta_whatsapp_service import MetaWhatsAppService as WhatsAppProvider
+    from unittest.mock import Mock
+    db = sessions(); camp = db.get(WhatsAppCampaign, "camp-test")
+    camp.locked_to_phone = db.get(WhatsAppCampaignRecipient, "rec-test").phone
+    db.commit(); db.close()
+    provider = Mock(spec=WhatsAppProvider)
+    provider.find_approved_template.return_value = {"ok": True, "error": None,
+                                                    "available": ["hello_world (en_US)"]}
+    provider.send_template_message.return_value = (True, "msg1", "200", None, None)
+    with patch("src.database.SessionLocal", side_effect=sessions), \
+         patch("src.services.whatsapp_service.MetaWhatsAppService", return_value=provider):
+        WhatsAppCampaignService(None).execute_campaign("camp-test")
+    provider.send_template_message.assert_called_once()

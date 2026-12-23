@@ -176,6 +176,9 @@ def _log(db: Session, conv: WhatsAppConversation, kind: str, by: str, value: str
     row = ChatActivity(activity_id=uuid.uuid4().hex, phone=conv.phone, kind=kind, value=value,
                        note=(note or "").strip()[:500] or None, by=by, at=inbox.now())
     db.add(row)
+    inbox.record_inbound_database_effect(
+        db, phone=conv.phone, effect_type="CRM_ACTIVITY", affected_record_id=row.activity_id,
+    )
     return row
 
 

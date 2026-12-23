@@ -24,9 +24,9 @@ ROLES = ("all", "api", "worker", "scraper")
 # queue instead of running it here.
 _PARTS = {
     "all": {"startup", "insights_cache", "autopilot", "scrape_queue", "memory_guard", "photo_queue",
-            "nudges", "followups", "call_recordings"},
+            "nudges", "followups", "call_recordings", "inbound_processing"},
     "api": {"startup", "insights_cache", "queue_scraping"},
-    "worker": {"photo_queue", "nudges", "followups", "call_recordings"},
+    "worker": {"photo_queue", "nudges", "followups", "call_recordings", "inbound_processing"},
     "scraper": {"autopilot", "scrape_queue", "memory_guard"},
 }
 

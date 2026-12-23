@@ -11,6 +11,10 @@ from src.models.whatsapp import (
     WhatsAppCampaign, WhatsAppCampaignRecipient,
     WhatsAppCampaignLog, WhatsAppTemplate
 )
+from src.models.whatsapp import WhatsAppDispatchAttempt
+from src.services.whatsapp_dispatch_ownership import claim_attempt, transition_to_sending
+from src.services.whatsapp_usage import record_dispatch_event
+from sqlalchemy import func
 from src.services.whatsapp_normalizer import WhatsAppNormalizer
 from src.services.meta_whatsapp_service import MetaWhatsAppService
 from src.services.creative_brief import meta_language
@@ -801,6 +805,11 @@ class WhatsAppCampaignService:
                 # To prevent multiple workers processing the same recipient, update them to PROCESSING
                 pending_recipients = db.query(WhatsAppCampaignRecipient)\
                     .filter(WhatsAppCampaignRecipient.campaign_id == campaign_id, WhatsAppCampaignRecipient.status == "PENDING")\
+                    .filter(~db.query(WhatsAppDispatchAttempt.dispatch_id).filter(
+                        # Never claim someone with a send in flight, already
+                        # accepted, or whose last outcome is unknown.
+                        WhatsAppDispatchAttempt.recipient_id == WhatsAppCampaignRecipient.recipient_id,
+                        WhatsAppDispatchAttempt.state.in_(("PREPARED", "SENDING", "DELIVERY_UNCERTAIN", "ACCEPTED"))).exists())\
                     .with_for_update(skip_locked=True)\
                     .limit(claim)\
                     .all()
@@ -821,6 +830,7 @@ class WhatsAppCampaignService:
 
                 blocked_by_meta = False
                 for rec in recipients:
+                  dispatch = None
                   # One recipient must never take the campaign down with it:
                   # anything unexpected here fails that recipient and moves on.
                   try:
@@ -916,6 +926,37 @@ class WhatsAppCampaignService:
 
                     while attempt <= max_retries:
                         attempt += 1
+                        # Reserve the send before Meta is called (PREPARED), take
+                        # ownership of it, and only then send (SENDING).
+                        prior_number = db.query(func.max(WhatsAppDispatchAttempt.attempt_number)).filter(
+                            WhatsAppDispatchAttempt.recipient_id == rec.recipient_id).scalar() or 0
+                        dispatch = WhatsAppDispatchAttempt(
+                            dispatch_id=uuid.uuid4().hex,
+                            idempotency_key=f"{rec.recipient_id}:{prior_number + 1}",
+                            campaign_id=campaign_id, recipient_id=rec.recipient_id,
+                            account_id=campaign.account_id, attempt_number=prior_number + 1,
+                            state="PREPARED")
+                        db.add(dispatch)
+                        try:
+                            db.commit()
+                        except Exception:
+                            db.rollback()
+                            dispatch = None
+                            # Another worker reserved this send first: not sent from here.
+                            status_code, provider_code = None, "DELIVERY_UNCERTAIN"
+                            error_reason = "Dispatch reservation conflict; reconciliation required"
+                            break
+                        owner_id = uuid.uuid4().hex
+                        fencing_token = claim_attempt(db, dispatch.dispatch_id, owner_id)
+                        if fencing_token is None or not transition_to_sending(
+                                db, dispatch.dispatch_id, owner_id, fencing_token):
+                            # Ownership lost before the send: Meta is never called for it.
+                            status_code, provider_code = None, "DISPATCH_OWNERSHIP_LOST"
+                            error_reason = "Dispatch ownership expired before send; reconciliation required"
+                            break
+                        record_dispatch_event(db, dispatch.dispatch_id, "ATTEMPTED",
+                                              occurred_at=dispatch.sending_at)
+                        db.commit()
                         start_time = time.time()
 
                         success, msg_id, status_code, error_reason, provider_code = self.meta_service.send_template_message(
@@ -928,9 +969,55 @@ class WhatsAppCampaignService:
                         duration_ms += int((time.time() - start_time) * 1000)
 
                         if success:
+                            dispatch.state = "ACCEPTED"
+                            dispatch.provider_message_id = msg_id
+                            dispatch.provider_status = str(status_code) if status_code else None
+                            dispatch.completed_at = datetime.now(timezone.utc)
+                            record_dispatch_event(db, dispatch.dispatch_id, "ACCEPTED",
+                                                  occurred_at=dispatch.completed_at,
+                                                  provider_message_id=msg_id,
+                                                  provider_metadata={"provider_status": str(status_code)})
+                            db.commit()
                             break
 
-                        is_transient = status_code is None or status_code in ["429", "500", "502", "503", "504"]
+                        if status_code is None and str(error_reason or "").startswith("Configuration missing"):
+                            # Refused before any network call: certainly not sent.
+                            dispatch.state = "FAILED"
+                            dispatch.provider_code = provider_code = "NOT_CONFIGURED"
+                            dispatch.completed_at = datetime.now(timezone.utc)
+                            record_dispatch_event(db, dispatch.dispatch_id, "REJECTED",
+                                                  occurred_at=dispatch.completed_at,
+                                                  provider_metadata={"provider_code": provider_code})
+                            db.commit()
+                            break
+
+                        # No answer from Meta (timeout, dropped connection) is not
+                        # proof it was not sent. Marked uncertain and never resent
+                        # automatically: a later Meta status webhook settles it.
+                        if status_code is None:
+                            provider_code = "DELIVERY_UNCERTAIN"
+                            error_reason = "Delivery outcome unknown; reconciliation required before retry"
+                            dispatch.state = "DELIVERY_UNCERTAIN"
+                            dispatch.provider_code = provider_code
+                            dispatch.completed_at = datetime.now(timezone.utc)
+                            record_dispatch_event(db, dispatch.dispatch_id, "UNCERTAIN",
+                                                  occurred_at=dispatch.completed_at,
+                                                  provider_metadata={"provider_code": provider_code})
+                            db.commit()
+                            break
+
+                        dispatch.state = "FAILED"
+                        dispatch.provider_status = str(status_code)
+                        dispatch.provider_code = str(provider_code) if provider_code else None
+                        dispatch.completed_at = datetime.now(timezone.utc)
+                        record_dispatch_event(db, dispatch.dispatch_id, "REJECTED",
+                                              occurred_at=dispatch.completed_at,
+                                              provider_metadata={"provider_status": str(status_code),
+                                                                 "provider_code": provider_code})
+                        db.commit()
+
+                        # Retried only when Meta answered with a rate limit or a server error.
+                        is_transient = status_code in ["429", "500", "502", "503", "504"]
                         if not is_transient or attempt > max_retries:
                             break
 
@@ -999,6 +1086,11 @@ class WhatsAppCampaignService:
                     rec.status = "FAILED"
                     rec.reason = f"Unexpected error while sending: {rec_err}"
                     rec.failed_at = datetime.now(timezone.utc)
+                    if dispatch is not None and dispatch.state == "SENDING":
+                        # Meta may already have it: unknown, never resent automatically.
+                        dispatch.state = "DELIVERY_UNCERTAIN"
+                        dispatch.provider_code = rec.failure_code = "DELIVERY_UNCERTAIN"
+                        dispatch.completed_at = rec.failed_at
                     campaign.failed_count += 1
                     campaign.pending_count -= 1
                     db.add(WhatsAppCampaignLog(

@@ -32,6 +32,7 @@ class WorkerType(str, Enum):
     REPLY_DISPOSITION = "reply_disposition_classification"
     DOCUMENT_KEY_NORMALIZATION = "document_key_normalization"
     FAQ_RESOLUTION = "faq_resolution"
+    INBOUND_MESSAGE_EXECUTION = "inbound_message_execution"
 
 
 class TaskStatus(str, Enum):
@@ -164,6 +165,21 @@ class FAQResolutionInput(BaseModel):
     message_id: str = Field(min_length=1, max_length=64)
     bot_step: Optional[str] = Field(default=None, max_length=100)
     text: str
+
+
+class InboundMessageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: str = Field(min_length=1, max_length=64)
+    phone: str = Field(min_length=1, max_length=20)
+    provider_account_id: Optional[str] = Field(default=None, max_length=100)
+    fencing_token: int = Field(ge=1)
+
+
+class InboundMessageOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: str = Field(min_length=1, max_length=64)
+    phone: str = Field(min_length=1, max_length=20)
+    outcome: Literal["completed"]
 
 
 class BusinessContextOutput(BaseModel):
@@ -299,6 +315,7 @@ _INPUTS = {
     WorkerType.REPLY_DISPOSITION: ReplyDispositionInput,
     WorkerType.DOCUMENT_KEY_NORMALIZATION: DocumentKeyNormalizationInput,
     WorkerType.FAQ_RESOLUTION: FAQResolutionInput,
+    WorkerType.INBOUND_MESSAGE_EXECUTION: InboundMessageInput,
 }
 _OUTPUTS = {
     WorkerType.BUSINESS_CONTEXT: BusinessContextOutput,
@@ -317,6 +334,7 @@ _OUTPUTS = {
     WorkerType.REPLY_DISPOSITION: ReplyDispositionOutput,
     WorkerType.DOCUMENT_KEY_NORMALIZATION: DocumentKeyNormalizationOutput,
     WorkerType.FAQ_RESOLUTION: FAQResolutionOutput,
+    WorkerType.INBOUND_MESSAGE_EXECUTION: InboundMessageOutput,
 }
 
 
@@ -334,6 +352,7 @@ class WorkerTask:
                  ReplyDispositionInput,
                  DocumentKeyNormalizationInput,
                  FAQResolutionInput,
+                 InboundMessageInput,
                  BusinessContextInput, dict]
     task_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     status: TaskStatus = TaskStatus.PENDING
@@ -357,7 +376,7 @@ class WorkerResult:
                   ClaudeContentOutput, ClaudeValidationOutput, BotCoachContentOutput,
                   BotCoachValidationOutput, DiscoveryBatchOutput, CampaignExecutionOutput,
                   FollowupScheduleOutput, NudgeEligibilityOutput, ReplyDispositionOutput,
-                  DocumentKeyNormalizationOutput, FAQResolutionOutput,
+                  DocumentKeyNormalizationOutput, FAQResolutionOutput, InboundMessageOutput,
                   BusinessContextOutput]
 
 
@@ -379,6 +398,8 @@ def execute(task: WorkerTask, handler: Callable[[Any], Dict[str, Any]]) -> Worke
         raise ValueError("document key normalization requires chat_document_reader parent")
     if task.worker_type is WorkerType.FAQ_RESOLUTION and task.parent_agent != "faq_answer_bot":
         raise ValueError("FAQ resolution requires faq_answer_bot parent")
+    if task.worker_type is WorkerType.INBOUND_MESSAGE_EXECUTION and task.parent_agent != "reply_reader":
+        raise ValueError("inbound message execution requires reply_reader parent")
     if task.worker_type is WorkerType.BUSINESS_CONTEXT and task.parent_agent != "business_agent":
         raise ValueError("business context worker requires business_agent parent")
     if task.worker_type in {WorkerType.CLAUDE_CONTENT, WorkerType.CLAUDE_VALIDATION} \
@@ -419,12 +440,18 @@ def execute(task: WorkerTask, handler: Callable[[Any], Dict[str, Any]]) -> Worke
         if task.worker_type is WorkerType.FAQ_RESOLUTION and (
                 output.phone != task.input.phone or output.message_id != task.input.message_id):
             raise ValueError("FAQ worker result does not match its input message")
+        if task.worker_type is WorkerType.INBOUND_MESSAGE_EXECUTION and (
+                output.phone != task.input.phone or output.message_id != task.input.message_id):
+            raise ValueError("inbound worker result does not match its input message")
         task.output = output.model_dump()
         task.status = TaskStatus.SUCCEEDED
         return WorkerResult(task.task_id, task.worker_type, output)
     except Exception as exc:
         task.status = TaskStatus.FAILED
-        task.error = str(exc)[:500]
+        # Inbound errors may carry private message text from an underlying
+        # service exception; durable task telemetry keeps only the class.
+        task.error = (exc.__class__.__name__ if task.worker_type is WorkerType.INBOUND_MESSAGE_EXECUTION
+                      else str(exc)[:500])
         if isinstance(exc, TimeoutError) or "timeout" in exc.__class__.__name__.lower():
             task.error_kind = ErrorKind.TIMEOUT
         elif isinstance(exc, ValueError):
