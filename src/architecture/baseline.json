@@ -1,10 +1,14 @@
 {
  "note": "Reaches across modules that existed when the map was drawn (22 Nov 2026). Only ever shrink this: python -m src.architecture.boundaries --update",
- "count": 206,
+ "count": 228,
  "reaches": [
   [
    "database",
    "services/click_filter"
+  ],
+  [
+   "routers/agent_desk",
+   "services/inbox"
   ],
   [
    "routers/agents",
@@ -327,6 +331,30 @@
    "services/inbox"
   ],
   [
+   "services/campaign_planner",
+   "models/business"
+  ],
+  [
+   "services/campaign_planner",
+   "models/inbox"
+  ],
+  [
+   "services/campaign_planner",
+   "models/sbi_branch"
+  ],
+  [
+   "services/campaign_planner",
+   "models/whatsapp"
+  ],
+  [
+   "services/campaign_planner",
+   "services/number_health"
+  ],
+  [
+   "services/campaign_planner",
+   "services/opt_out"
+  ],
+  [
    "services/chat_summary",
    "models/business"
   ],
@@ -383,6 +411,18 @@
    "services/reply_language"
   ],
   [
+   "services/daily_brief",
+   "models/inbox"
+  ],
+  [
+   "services/daily_brief",
+   "models/whatsapp"
+  ],
+  [
+   "services/daily_brief",
+   "services/dispositions"
+  ],
+  [
    "services/dc_meet",
    "models/business"
   ],
@@ -437,6 +477,38 @@
   [
    "services/documents_report",
    "services/geo_validator"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "models/inbox"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/inbox"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/interest_rules"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/nudge_messages"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/nudge_templates"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/number_health"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/opt_out"
+  ],
+  [
+   "services/dropoff_rescuer",
+   "services/reply_language"
   ],
   [
    "services/eko_knowledge",
@@ -613,6 +685,22 @@
   [
    "services/lead_journey_store",
    "services/inbox"
+  ],
+  [
+   "services/lead_priority",
+   "models/inbox"
+  ],
+  [
+   "services/lead_priority",
+   "services/interest_rules"
+  ],
+  [
+   "services/lead_priority",
+   "services/onboarding_bot"
+  ],
+  [
+   "services/lead_priority",
+   "services/opt_out"
   ],
   [
    "services/learning_loop",

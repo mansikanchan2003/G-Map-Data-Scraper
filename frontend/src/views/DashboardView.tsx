@@ -2,6 +2,8 @@ import { SubPageButton } from '../components/SubPage';
 import { formatDateTime } from '../utils/datetime';
 import { MissingStepsCard } from '../components/MissingStepsCard';
 import { DispositionAlertCard } from '../components/DispositionAlertCard';
+import { DailyBriefCard } from '../components/DailyBriefCard';
+import { LeadPriorityCard } from '../components/LeadPriorityCard';
 import React, { useState } from 'react';
 import { DiscoveryRunner } from '../components/DiscoveryRunner';
 import { AutopilotPanel } from '../components/AutopilotPanel';
@@ -204,6 +206,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* The Daily Brief Agent (24 Dec 2026): yesterday against the day before, and today's to-do. */}
+      <DailyBriefCard />
+
       {/* Where the jobs stand beside the size of the search. */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
@@ -347,6 +352,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* The two alerts sit at the bottom (the user, 2026-11-05): leads whose recorded
           steps do not add up, and dispositions or action items missing or overdue. */}
+      <LeadPriorityCard limit={5} />
       <MissingStepsCard />
       <DispositionAlertCard />
 

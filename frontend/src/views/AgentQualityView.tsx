@@ -48,6 +48,11 @@ const AGENT: Record<string, { icon: string; color: string; short: string }> = {
   auto_replies: { icon: 'waving_hand', color: 'var(--ag-5)', short: 'Auto-reply greeting' },
   invest_video: { icon: 'smart_display', color: 'var(--ag-2)', short: 'Investment video' },
   digilocker: { icon: 'verified_user', color: 'var(--ag-3)', short: 'DigiLocker' },
+  // DISHA's daily agents (24 Dec 2026): fixed rules, no AI model.
+  lead_priority: { icon: 'local_fire_department', color: 'var(--ag-1)', short: 'Lead Priority' },
+  dropoff_rescuer: { icon: 'health_and_safety', color: 'var(--ag-2)', short: 'Drop-off Rescuer' },
+  campaign_planner: { icon: 'event_upcoming', color: 'var(--ag-3)', short: 'Campaign Planner' },
+  daily_brief: { icon: 'wb_sunny', color: 'var(--ag-4)', short: 'Daily Brief' },
 };
 const agentOf = (k: string) => AGENT[k] || { icon: 'smart_toy', color: 'var(--ag-1)', short: k };
 

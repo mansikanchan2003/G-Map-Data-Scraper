@@ -47,6 +47,11 @@ AGENTS = {
     "bot_faq": "FAQ Answer Bot",
     "bot_reply_disposition": "Reply Reader",
     "inbox_ready_reply": "Reply Suggester",
+    # DISHA's daily agents (24 Dec 2026): a person's verdict on each item is its outcome.
+    "lead_priority": "Lead Priority Agent",
+    "dropoff_rescuer": "Drop-off Rescuer",
+    "campaign_planner": "Campaign Planner",
+    "daily_brief": "Daily Brief Agent",
 }
 TEMPLATE_AGENTS = ("template_writer", "business_agent")
 # The context window of the model behind each agent, for the token health bar

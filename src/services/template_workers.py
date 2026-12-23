@@ -33,6 +33,11 @@ class WorkerType(str, Enum):
     DOCUMENT_KEY_NORMALIZATION = "document_key_normalization"
     FAQ_RESOLUTION = "faq_resolution"
     INBOUND_MESSAGE_EXECUTION = "inbound_message_execution"
+    # DISHA's daily agents (24 Dec 2026): deterministic, they only show or propose.
+    LEAD_PRIORITY_RANKING = "lead_priority_ranking"
+    DROPOFF_DETECTION = "dropoff_stuck_detection"
+    CAMPAIGN_PLANNING = "campaign_planning"
+    DAILY_BRIEF = "daily_brief_compilation"
 
 
 class TaskStatus(str, Enum):
@@ -182,6 +187,42 @@ class InboundMessageOutput(BaseModel):
     outcome: Literal["completed"]
 
 
+class DailyAgentInput(BaseModel):
+    """One run of a daily agent: when it looks from, why it runs, and how many items it may keep."""
+    model_config = ConfigDict(extra="forbid")
+    as_of: datetime
+    trigger: Literal["schedule", "manual"] = "schedule"
+    limit: int = Field(default=20, ge=1, le=200)
+
+
+class LeadPriorityOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: List[dict]
+    considered: int = Field(ge=0)
+    excluded: Dict[str, int] = Field(default_factory=dict)
+
+
+class DropoffOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposals: List[dict]
+    considered: int = Field(ge=0)
+    excluded: Dict[str, int] = Field(default_factory=dict)
+
+
+class CampaignPlanOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposals: List[dict]
+    capacity: dict
+    evidence: dict = Field(default_factory=dict)
+
+
+class DailyBriefOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: str = Field(min_length=10, max_length=10)
+    cards: List[dict]
+    today: List[dict]
+
+
 class BusinessContextOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     summary: dict
@@ -316,6 +357,10 @@ _INPUTS = {
     WorkerType.DOCUMENT_KEY_NORMALIZATION: DocumentKeyNormalizationInput,
     WorkerType.FAQ_RESOLUTION: FAQResolutionInput,
     WorkerType.INBOUND_MESSAGE_EXECUTION: InboundMessageInput,
+    WorkerType.LEAD_PRIORITY_RANKING: DailyAgentInput,
+    WorkerType.DROPOFF_DETECTION: DailyAgentInput,
+    WorkerType.CAMPAIGN_PLANNING: DailyAgentInput,
+    WorkerType.DAILY_BRIEF: DailyAgentInput,
 }
 _OUTPUTS = {
     WorkerType.BUSINESS_CONTEXT: BusinessContextOutput,
@@ -335,6 +380,18 @@ _OUTPUTS = {
     WorkerType.DOCUMENT_KEY_NORMALIZATION: DocumentKeyNormalizationOutput,
     WorkerType.FAQ_RESOLUTION: FAQResolutionOutput,
     WorkerType.INBOUND_MESSAGE_EXECUTION: InboundMessageOutput,
+    WorkerType.LEAD_PRIORITY_RANKING: LeadPriorityOutput,
+    WorkerType.DROPOFF_DETECTION: DropoffOutput,
+    WorkerType.CAMPAIGN_PLANNING: CampaignPlanOutput,
+    WorkerType.DAILY_BRIEF: DailyBriefOutput,
+}
+
+# Each daily agent runs its own worker only (24 Dec 2026).
+DAILY_AGENT_WORKERS = {
+    "lead_priority": WorkerType.LEAD_PRIORITY_RANKING,
+    "dropoff_rescuer": WorkerType.DROPOFF_DETECTION,
+    "campaign_planner": WorkerType.CAMPAIGN_PLANNING,
+    "daily_brief": WorkerType.DAILY_BRIEF,
 }
 
 
@@ -353,6 +410,7 @@ class WorkerTask:
                  DocumentKeyNormalizationInput,
                  FAQResolutionInput,
                  InboundMessageInput,
+                 DailyAgentInput,
                  BusinessContextInput, dict]
     task_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     status: TaskStatus = TaskStatus.PENDING
@@ -377,6 +435,7 @@ class WorkerResult:
                   BotCoachValidationOutput, DiscoveryBatchOutput, CampaignExecutionOutput,
                   FollowupScheduleOutput, NudgeEligibilityOutput, ReplyDispositionOutput,
                   DocumentKeyNormalizationOutput, FAQResolutionOutput, InboundMessageOutput,
+                  LeadPriorityOutput, DropoffOutput, CampaignPlanOutput, DailyBriefOutput,
                   BusinessContextOutput]
 
 
@@ -384,8 +443,20 @@ def execute(task: WorkerTask, handler: Callable[[Any], Dict[str, Any]]) -> Worke
     """Run one allowlisted logical worker and validate its result envelope."""
     if task.parent_agent not in {"template_writer", "business_agent", "claude_answers", "bot_coach",
                                  "discovery_autopilot", "campaign_sender", "followups", "nudges",
-                                 "reply_reader", "chat_document_reader", "faq_answer_bot"}:
+                                 "reply_reader", "chat_document_reader", "faq_answer_bot",
+                                 "lead_priority", "dropoff_rescuer", "campaign_planner", "daily_brief"}:
         raise ValueError("unsupported parent agent")
+    # DISHA's daily agents (24 Dec 2026): each runs its own worker, and only its own.
+    if task.worker_type is WorkerType.LEAD_PRIORITY_RANKING and task.parent_agent != "lead_priority":
+        raise ValueError("lead priority ranking requires lead_priority parent")
+    if task.worker_type is WorkerType.DROPOFF_DETECTION and task.parent_agent != "dropoff_rescuer":
+        raise ValueError("drop-off detection requires dropoff_rescuer parent")
+    if task.worker_type is WorkerType.CAMPAIGN_PLANNING and task.parent_agent != "campaign_planner":
+        raise ValueError("campaign planning requires campaign_planner parent")
+    if task.worker_type is WorkerType.DAILY_BRIEF and task.parent_agent != "daily_brief":
+        raise ValueError("daily brief compilation requires daily_brief parent")
+    if task.parent_agent in DAILY_AGENT_WORKERS and task.worker_type is not DAILY_AGENT_WORKERS[task.parent_agent]:
+        raise ValueError(f"{task.parent_agent} only supports its own worker")
     if task.parent_agent == "chat_document_reader" and task.worker_type is not WorkerType.DOCUMENT_KEY_NORMALIZATION:
         raise ValueError("chat document reader only supports document key normalization")
     if task.parent_agent == "faq_answer_bot" and task.worker_type is not WorkerType.FAQ_RESOLUTION:

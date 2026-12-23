@@ -288,6 +288,9 @@ app.include_router(partners.router)
 app.include_router(applications.router)
 app.include_router(partner_leads.router)
 app.include_router(agents.router)
+from src.routers import agent_desk as agent_desk_router  # noqa: E402
+from src.services import campaign_planner, daily_brief, dropoff_rescuer, lead_priority  # noqa: E402,F401  (registers the daily agents)
+app.include_router(agent_desk_router.router)
 app.include_router(system.router)
 from src.routers import demo as demo_router  # noqa: E402
 app.include_router(demo_router.router)

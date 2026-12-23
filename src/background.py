@@ -20,6 +20,8 @@ def _switch(name: str) -> bool:
 
 
 def start() -> None:
+    # DISHA's daily agents register with their desk (agent_desk), which the follow-ups thread runs.
+    from src.services import campaign_planner, daily_brief, dropoff_rescuer, lead_priority  # noqa: F401
     if "pytest" in sys.modules:
         return
     # Every process says it is alive, for the Dashboard's System health (system_health).

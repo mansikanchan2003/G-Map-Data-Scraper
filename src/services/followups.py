@@ -630,6 +630,13 @@ def _loop() -> None:
         except Exception:
             db.rollback()
             logger.exception("followups event=JOURNEY_SYNC_FAILED")
+        try:
+            # DISHA's daily agents (agent_desk): each once a morning, when switched on.
+            from src.services import agent_desk
+            agent_desk.run_due(db)
+        except Exception:
+            db.rollback()
+            logger.exception("followups event=AGENT_DESK_FAILED")
         finally:
             db.close()
         _stop.wait(CHECK_EVERY_SECONDS)

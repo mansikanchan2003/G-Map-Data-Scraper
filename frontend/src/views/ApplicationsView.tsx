@@ -15,6 +15,8 @@ import { QualifiedLeadsView } from './QualifiedLeadsView';
 import { LeadJourneyView } from './LeadJourneyView';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
+import { LeadPriorityCard } from '../components/LeadPriorityCard';
+import { DropoffRescuerCard } from '../components/DropoffRescuerCard';
 import { InterestChip, INTEREST } from '../components/InterestChip';
 import { DishaChip, KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
 
@@ -386,6 +388,10 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
         )}
 
         {!showRemoved && demo && <EstimatedLeadsCard />}
+
+        {/* DISHA's daily agents (24 Dec 2026): who to call first, and who is stuck at a step. */}
+        {!showRemoved && <LeadPriorityCard />}
+        {!showRemoved && <DropoffRescuerCard />}
 
         {/* Leads (not on the demo account: its card above stands in), Who to call today (12 Dec 2026)
             and Test recordings: each a small button, its list in a popup. */}
