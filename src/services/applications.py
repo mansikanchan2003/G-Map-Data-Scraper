@@ -170,6 +170,12 @@ def _near_centre(centres: List[Dict], coords: Optional[List[float]]) -> Optional
 # slow, and whatever is left is filled in on the next load.
 GEO_LOOKUPS_PER_LOAD = 15
 GEO_SECONDS_PER_LOAD = 20
+# A PIN the geocoders could not place is not asked about again on every load (24 Dec 2026, the
+# latency review): each try waits on OpenStreetMap's one-a-second pacing and India Post, and the
+# Qualified leads page spent over a second on one such PIN each time it opened. It is retried
+# after GEO_RETRY_SECONDS instead; a PIN that was placed is kept on the conversation as before.
+GEO_RETRY_SECONDS = 30 * 60
+_geo_misses: Dict[str, float] = {}
 
 
 def _typed_pins(db: Session, convs: List[WhatsAppConversation]) -> Dict[str, str]:
@@ -238,6 +244,9 @@ def _fill_geography(db: Session, convs: List[WhatsAppConversation], typed: Dict[
             held = {k: v for k, v in held.items() if k not in ("geo", "coords")}
         if not pin or (held.get("geo") and held.get("coords")):
             continue
+        missed_at = _geo_misses.get(pin)
+        if missed_at is not None and time.monotonic() - missed_at < GEO_RETRY_SECONDS:
+            continue
         if looked_up >= GEO_LOOKUPS_PER_LOAD or time.monotonic() - started > GEO_SECONDS_PER_LOAD:
             break
         looked_up += 1
@@ -248,6 +257,10 @@ def _fill_geography(db: Session, convs: List[WhatsAppConversation], typed: Dict[
         coords = held.get("coords") or _pin_coords(db, pin)
         if coords:
             found["coords"] = coords
+        if geo and coords:
+            _geo_misses.pop(pin, None)
+        else:
+            _geo_misses[pin] = time.monotonic()
         if found:
             conv.bot_data = {**data, key: {**held, "pincode": pin, **found}}
             flag_modified(conv, "bot_data")
@@ -256,9 +269,9 @@ def _fill_geography(db: Session, convs: List[WhatsAppConversation], typed: Dict[
         db.commit()
 
 
-def _interest(db, conv) -> Optional[Dict]:
+def _interest(db, conv, said: Optional[int] = None) -> Optional[Dict]:
     from src.services import interest_rules
-    return interest_rules.of(db, conv)
+    return interest_rules.of(db, conv, said)
 
 
 def _branches(db: Session) -> List[Dict]:
@@ -336,9 +349,13 @@ def list_applications(db: Session, removed: bool = False, with_kiosk: bool = Fal
     branches = _branches(db)
     centres = _csp_centres(db)
     # When the lead came in: their first message or button tap to us.
-    first_in = dict(db.query(WhatsAppMessage.phone, func.min(WhatsAppMessage.created_at))
-                    .filter(WhatsAppMessage.phone.in_(phones), WhatsAppMessage.direction == "IN")
-                    .group_by(WhatsAppMessage.phone).all()) if phones else {}
+    # And how many messages they sent us (for the interest rules), in the same query.
+    first_in, said = {}, {}
+    for phone, first, count in (db.query(WhatsAppMessage.phone, func.min(WhatsAppMessage.created_at),
+                                         func.count(WhatsAppMessage.message_id))
+                                .filter(WhatsAppMessage.phone.in_(phones), WhatsAppMessage.direction == "IN")
+                                .group_by(WhatsAppMessage.phone).all() if phones else []):
+        first_in[phone], said[phone] = first, count
 
     items = []
     area_changed = False
@@ -414,7 +431,7 @@ def list_applications(db: Session, removed: bool = False, with_kiosk: bool = Fal
             "programme": "esaf" if (q.get("esaf") or conv.disposition == "int_esaf") else "sbi",
             "disposition": conv.disposition,
             # How interested they are: by rules from what they did (interest_rules, 20 Nov 2026).
-            "interest": _interest(db, conv),
+            "interest": _interest(db, conv, said.get(conv.phone, 0)),
             "submitted": conv.documents_submitted_at is not None,
             "submitted_at": _iso(conv.documents_submitted_at),
             "started_at": _iso(conv.created_at),

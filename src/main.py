@@ -368,23 +368,21 @@ def get_stats(db: Session = Depends(get_db)):
                 "duration_seconds": last_run.duration_seconds,
             }
 
+        # One pass over jobs and one over businesses (24 Dec 2026, the latency review): every open
+        # browser asks for this every 15 s, and it was twelve separate counts. Same numbers.
+        from sqlalchemy import func
+        statuses = ("PENDING", "RUNNING", "COMPLETED", "PARTIAL", "FAILED", "BLOCKED")
+        jobs = db.query(func.count(Job.job_id),
+                        *[func.count(Job.job_id).filter(Job.status == s) for s in statuses]).one()
+        biz = (db.query(func.count(Business.business_id),
+                        func.count(Business.business_id).filter(Business.is_valid == True),  # noqa: E712
+                        func.count(Business.business_id).filter(Business.is_valid == False))  # noqa: E712
+               .filter(CONTACTABLE, NOT_PARTNER).one())
         return {
             "locations_count": db.query(Location).count(),
             "categories_count": db.query(Category).count(),
-            "jobs": {
-                "total": db.query(Job).count(),
-                "pending": db.query(Job).filter(Job.status == "PENDING").count(),
-                "running": db.query(Job).filter(Job.status == "RUNNING").count(),
-                "completed": db.query(Job).filter(Job.status == "COMPLETED").count(),
-                "partial": db.query(Job).filter(Job.status == "PARTIAL").count(),
-                "failed": db.query(Job).filter(Job.status == "FAILED").count(),
-                "blocked": db.query(Job).filter(Job.status == "BLOCKED").count(),
-            },
-            "businesses": {
-                "total": db.query(Business).filter(CONTACTABLE, NOT_PARTNER).count(),
-                "valid": db.query(Business).filter(CONTACTABLE, NOT_PARTNER, Business.is_valid == True).count(),
-                "invalid": db.query(Business).filter(CONTACTABLE, NOT_PARTNER, Business.is_valid == False).count(),
-            },
+            "jobs": {"total": jobs[0], **{s.lower(): n for s, n in zip(statuses, jobs[1:])}},
+            "businesses": {"total": biz[0], "valid": biz[1], "invalid": biz[2]},
             "last_run": last_run_dict,
         }
     except Exception as e:
@@ -404,13 +402,30 @@ def get_stats(db: Session = Depends(get_db)):
 # paths nothing else claimed.
 _FRONTEND_DIR = os.environ.get("FRONTEND_DIST_DIR", "/app/frontend_dist")
 
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+
+class _HashedAssets(StaticFiles):
+    """
+    Vite names every file here by its content's hash, so a file never changes under its name:
+    browsers may keep it for a year without asking again (24 Dec 2026, the latency review).
+    Before, they had no Cache-Control and re-checked each page's code on every tab opened.
+    index.html, which names the current files, stays uncached below.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 if os.path.isdir(_FRONTEND_DIR):
     from fastapi.responses import FileResponse
-    from fastapi.staticfiles import StaticFiles
 
     app.mount(
         "/assets",
-        StaticFiles(directory=os.path.join(_FRONTEND_DIR, "assets")),
+        _HashedAssets(directory=os.path.join(_FRONTEND_DIR, "assets")),
         name="assets",
     )
 

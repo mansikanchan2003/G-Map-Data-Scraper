@@ -170,8 +170,10 @@ _LANG = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish", "gu": "Gujarati
 
 def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[WhatsAppMessage]] = None,
           activities: Optional[List[ChatActivity]] = None, followups: Optional[List[FollowUp]] = None,
-          tickets: Optional[List[AttentionTicket]] = None, sent_at: Optional[datetime] = None) -> dict:
-    """The journey of one lead: its steps in order, how far it got, and how it stands."""
+          tickets: Optional[List[AttentionTicket]] = None, sent_at: Optional[datetime] = None,
+          reach: Optional[Dict[str, str]] = None) -> dict:
+    """The journey of one lead: its steps in order, how far it got, and how it stands.
+    `reach` is handover.reach_keys for many leads at once (the board), else it is looked up for this one."""
     phone = conv.phone
     if messages is None:
         messages = (db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == phone)
@@ -326,7 +328,7 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
     furthest = max((FUNNEL.index(k) for k in reached if k in FUNNEL), default=-1)
     last_stage = next((s for s in reversed(steps) if s["kind"] == "stage"), None)
     from src.services.handover import current
-    now = current(conv)
+    now = current(conv, reach)
     ended = {"not_served", "not_eligible", "not_investing"}
     outcome = ("handed_over" if handed_at else
                "closed" if dz.group(now["key"]) == "negative" or (last_stage and last_stage["key"] in ended) else
@@ -334,7 +336,7 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
     return {
         "phone": phone, "name": conv.profile_name, "steps": steps,
         "open": open_items(followups, tickets),
-        "dispositions": disposition_actions(conv, activities, followups, tickets, steps),
+        "dispositions": disposition_actions(conv, activities, followups, tickets, steps, reach=reach),
         "whats_next": whats_next(conv, followups, messages),
         "funnel": [{"key": k, "label": FUNNEL_LABELS[k], "at": reached.get(k)} for k in FUNNEL],
         "furthest": furthest, "outcome": outcome,
@@ -546,7 +548,8 @@ def _attach_tickets(blocks: List[dict], tickets: List[AttentionTicket], followup
 
 
 def disposition_actions(conv: WhatsAppConversation, activities: List[ChatActivity], followups: List[FollowUp],
-                        tickets: List[AttentionTicket], steps: Optional[List[dict]] = None) -> List[dict]:
+                        tickets: List[AttentionTicket], steps: Optional[List[dict]] = None,
+                        reach: Optional[Dict[str, str]] = None) -> List[dict]:
     """
     Each disposition this lead has had, newest first, with the sheet's action
     and owner, and every action item it called for: done, planned or missed,
@@ -617,7 +620,7 @@ def disposition_actions(conv: WhatsAppConversation, activities: List[ChatActivit
         b["items"].sort(key=lambda i: i["when"] or "", reverse=True)
     if not out:
         from src.services.handover import current
-        now_d = current(conv)
+        now_d = current(conv, reach)
         cat = dz.category_of(now_d["key"])
         out.append({"key": now_d["key"], "label": now_d["label"], "category": cat.label if cat else None,
                     "group": dz.group(now_d["key"]), "recorded_at": now_d["at"], "recorded_by": "Read from the bot's step",
@@ -781,10 +784,13 @@ def board(db: Session, limit: int = 200) -> List[dict]:
 
     messages = grouped(WhatsAppMessage, WhatsAppMessage.created_at)
     activities, followups, tickets = grouped(ChatActivity), grouped(FollowUp), grouped(AttentionTicket)
+    # Whose last message from us went unanswered, for everyone at once rather than three queries a lead.
+    from src.services.handover import reach_keys
+    reach = reach_keys(db, phones)
     rows = []
     for c in convs:
         j = build(db, c, messages=messages[c.phone], activities=activities[c.phone], followups=followups[c.phone],
-                  tickets=tickets[c.phone], sent_at=sent.get(c.phone))
+                  tickets=tickets[c.phone], sent_at=sent.get(c.phone), reach=reach)
         # Only those who did something: a campaign that went unanswered is not a lead's journey yet.
         if j["furthest"] < 1 and not any(s["kind"] == "stage" and s["key"] != "campaign" for s in j["steps"]):
             continue
@@ -813,33 +819,38 @@ def disposition_mix(db: Session) -> dict:
     from src.models import Business
     from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate
     from src.services import campaign_insights as ci
-    from src.services.handover import current
+    from src.services.handover import current, reach_keys
 
     tests = ci.test_campaign_ids(db)
     latest = {}
-    for r in (db.query(WhatsAppCampaignRecipient).filter(WhatsAppCampaignRecipient.sent_at.isnot(None)).all()):
+    R = WhatsAppCampaignRecipient
+    # Only the columns used (24 Dec 2026): loading every recipient as a whole object was most of this.
+    for r in (db.query(R.campaign_id, R.phone, R.sent_at, R.business_id).filter(R.sent_at.isnot(None)).all()):
         if r.campaign_id in tests:
             continue
         phone = inbox.normalize_phone(r.phone)
         if phone not in latest or inbox.aware(r.sent_at) > inbox.aware(latest[phone].sent_at):
             latest[phone] = r
     campaigns = {c.campaign_id: c for c in db.query(WhatsAppCampaign).all()}
-    templates = {t.template_id: t.name for t in db.query(WhatsAppTemplate).all()}
+    templates = dict(db.query(WhatsAppTemplate.template_id, WhatsAppTemplate.name).all())
     convs = {c.phone: c for c in db.query(WhatsAppConversation).filter(WhatsAppConversation.phone.in_(list(latest))).all()} \
         if latest else {}
-    by_id = {b.business_id: b for b in db.query(Business).filter(
+    B = (Business.business_id, Business.phone, Business.state)
+    by_id = {b.business_id: b for b in db.query(*B).filter(
         Business.business_id.in_([r.business_id for r in latest.values() if r.business_id])).all()}
     by_phone = {}
-    for b in db.query(Business).filter(Business.phone.in_([r.phone for r in latest.values() if not r.business_id])).all():
+    for b in db.query(*B).filter(Business.phone.in_([r.phone for r in latest.values() if not r.business_id])).all():
         by_phone.setdefault(b.phone, b)
 
+    # Whose last message from us went unanswered: one lookup for all, not three queries a person.
+    reach = reach_keys(db, [p for p, c in convs.items() if c.last_inbound_at or c.disposition])
     rows = {"campaign": {}, "template": {}, "state": {}}
     for phone, r in latest.items():
         c = campaigns.get(r.campaign_id)
         b = by_id.get(r.business_id) if r.business_id else by_phone.get(r.phone)
         conv = convs.get(phone)
         if conv and (conv.last_inbound_at or conv.disposition):
-            now = current(conv)
+            now = current(conv, reach)
             group, label = dz.group(now["key"]), now["label"] or now["key"]
         else:
             group, label = "no_reply", NO_REPLY

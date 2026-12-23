@@ -84,7 +84,8 @@ def report(db: Session, days: int = 7) -> Dict:
     rows = db.query(NumberActivity).filter(NumberActivity.first_seen_at >= since).all()
     if rows:
         # A campaign send whose id was saved only after its first update came in is AutoGMap's after all.
-        ids = [r.message_id for r in rows]
+        # The same ids as `rows`, as a subquery: sending ~6,000 of them as a list took most of the time.
+        ids = db.query(NumberActivity.message_id).filter(NumberActivity.first_seen_at >= since)
         ours_ids = {i for (i,) in db.query(WhatsAppCampaignRecipient.provider_message_id)
                     .filter(WhatsAppCampaignRecipient.provider_message_id.in_(ids))}
         ours_ids |= {i for (i,) in db.query(WhatsAppMessage.provider_message_id)

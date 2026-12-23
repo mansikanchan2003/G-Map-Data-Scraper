@@ -13,6 +13,7 @@ import { TestRecordingsCard } from '../components/CallRecordings';
 import { LauncherButton } from '../components/LauncherButton';
 import { QualifiedLeadsView } from './QualifiedLeadsView';
 import { LeadJourneyView } from './LeadJourneyView';
+import { apiGeneration } from '../lib/prefetch';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
 import { InterestChip, INTEREST } from '../components/InterestChip';
@@ -163,10 +164,19 @@ const Progress: React.FC<{ a: Application }> = ({ a }) => {
   );
 };
 
+// The last list this page showed, kept in memory (24 Dec 2026, the latency review): opening the
+// tab again shows it at once while the new one loads, rather than an empty page. Only while no change
+// was sent to the server since (lib/prefetch apiGeneration), and never across a sign-out or reload.
+const lastList: Record<string, { items: Application[]; stats: ApplicationStats | null; gen: number }> = {};
+const keptList = (removed: boolean) => {
+  const k = lastList[String(removed)];
+  return k && k.gen === apiGeneration() ? k : null;
+};
+
 /** With `demo` (the demo account) the page shows the WhatsApp outreach card (components/EstimatedLeadsCard) in place of the Leads section. */
 export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean; canMask?: boolean }> = ({ readOnly, can, simple, demo = false, canMask = false }) => {
-  const [items, setItems] = useState<Application[]>([]);
-  const [stats, setStats] = useState<ApplicationStats | null>(null);
+  const [items, setItems] = useState<Application[]>(() => keptList(false)?.items ?? []);
+  const [stats, setStats] = useState<ApplicationStats | null>(() => keptList(false)?.stats ?? null);
   const [showRemoved, setShowRemoved] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -208,7 +218,7 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
 // The documents viewer (11 Dec 2026), also opened by a link: #applications/docs/<number>.
   const [docsFor, setDocsFor] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !keptList(false));
   const [error, setError] = useState<string | null>(null);
   // The Qualified leads page, at #applications/qualified so a refresh or a link lands there.
   const [qualifiedOpen, setQualifiedOpen] = useState(() => window.location.hash.startsWith('#applications/qualified'));
@@ -226,10 +236,12 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const gen = apiGeneration();
       const res = await fetchApplications(showRemoved);
       setItems(res.items);
       setStats(res.stats);
       setError(null);
+      lastList[String(showRemoved)] = { items: res.items, stats: res.stats, gen };
     } catch (e: any) {
       setError(e.message);
     } finally {

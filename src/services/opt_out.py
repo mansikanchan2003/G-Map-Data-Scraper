@@ -75,6 +75,12 @@ def entry(db: Session, phone: str) -> Optional[OptOut]:
     return db.get(OptOut, phone) if phone else None
 
 
+def entries(db: Session, phones) -> dict:
+    """{phone: entry} for many numbers in one query; numbers not on the list are left out."""
+    phones = [p for p in phones if p]
+    return {o.phone: o for o in db.query(OptOut).filter(OptOut.phone.in_(phones))} if phones else {}
+
+
 def is_out(db: Session, phone: str) -> bool:
     return entry(db, phone) is not None
 

@@ -64,6 +64,9 @@ def start() -> None:
     if roles.runs("insights_cache"):
         from src.services import insights_cache
         insights_cache.start()
+        # The Kiosk form's leads for the Applications tab, read once now rather than on its first open.
+        from src.services import kiosk_form_api
+        kiosk_form_api.warm_in_background()
     logger.info(f"background event=STARTED role={roles.role()}")
 
 
