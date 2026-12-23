@@ -170,7 +170,7 @@
    ]
   },
   {
-   "doc": "Chat with DISHA: the round chat button at the bottom right of every screen, and the chat window",
+   "doc": "Chat with DISHA: the gradient \"Chat with DISHA\" pill in the top bar of every screen (ChatLauncher)",
    "file": "frontend/src/components/DishaChat.tsx",
    "name": "DishaChat",
    "tabs": [],

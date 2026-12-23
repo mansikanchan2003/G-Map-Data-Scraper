@@ -7,7 +7,7 @@ const base = () => `${getApiBaseUrl()}/api/v1/chat`;
 export type Tier = 'instant' | 'claude';
 
 export interface ChatLink { label: string; tab: NavTab; icon: string }
-export interface ChatItem { title: string; sub?: string; file?: string; kind?: string; tab?: string }
+export interface ChatItem { title: string; sub?: string; file?: string; kind?: string; tab?: string; meta?: string }
 export interface SwitchAction {
   type: 'switch';
   kind: 'agent' | 'context';
@@ -20,6 +20,14 @@ export interface SwitchAction {
   allowed: boolean;
   why: string;
 }
+
+export interface ChatStat { value: number; label: string; icon: string; on?: number; off?: number }
+export interface ChatAgent {
+  key: string; label: string; on: boolean; workers?: number; does: string; model?: string;
+  on_means?: string; off_means?: string; worker_names?: string[];
+}
+export interface ChatWorkerGroup { key: string; label: string; switch: string | null; workers: string[] }
+export interface ChatScreen { id: NavTab; label: string; icon: string; section: string; about: string; view: string }
 
 export interface ChatCard {
   tier: Tier;
@@ -38,6 +46,12 @@ export interface ChatCard {
   pending?: string;
   context_tokens?: number;
   claude?: ClaudeState;
+  /** Shapes drawn as cards (24 Dec 2026), each only for its own intent. */
+  stat?: ChatStat;
+  agents?: ChatAgent[];
+  groups?: ChatWorkerGroup[];
+  agent?: Omit<ChatAgent, 'workers'> & { workers: string[] };
+  screen?: ChatScreen;
 }
 
 export interface ClaudeState {
@@ -75,7 +89,17 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const chatSummary = () => call<ChatSummary>('/summary');
+/** The summary is fetched once when the app loads (on idle) and kept, so the chat opens with its
+ * figures already there; refreshSummary() fetches it again after Claude answers. */
+let summaryCache: ChatSummary | null = null;
+let summaryInFlight: Promise<ChatSummary> | null = null;
+export const cachedSummary = () => summaryCache;
+export const chatSummary = (fresh = false): Promise<ChatSummary> => {
+  if (!fresh && summaryInFlight) return summaryInFlight;
+  summaryInFlight = call<ChatSummary>('/summary').then(s => { summaryCache = s; return s; })
+    .finally(() => { summaryInFlight = null; });
+  return summaryInFlight;
+};
 
 export const askDisha = (question: string) =>
   call<ChatCard>('/ask', { method: 'POST', body: JSON.stringify({ question }) });

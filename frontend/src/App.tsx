@@ -52,6 +52,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [changingPassword, setChangingPassword] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [chatOpen, setChatOpen] = useState<boolean>(false);
   const { theme, toggleTheme } = useTheme();
 
   // Synchronize hash with activeTab
@@ -195,6 +196,8 @@ export default function App() {
           onChangePassword={() => setChangingPassword(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          chatOpen={chatOpen}
+          onToggleChat={() => setChatOpen(o => !o)}
         />
 
         {/* The ticket stack that opened after every sign-in is gone (12 Dec 2026, Mansi): the tickets
@@ -279,8 +282,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Chat with DISHA: the chat button at the bottom right of every screen. */}
-      <DishaChat onNavigate={tab => handleTabChange(tab)} />
+      {/* Chat with DISHA: opened from its pill in the top bar (Header), floating under it. */}
+      <DishaChat open={chatOpen} onOpenChange={setChatOpen} onNavigate={tab => handleTabChange(tab)} />
 
       <BackendSettingsModal
         isOpen={settingsOpen}
