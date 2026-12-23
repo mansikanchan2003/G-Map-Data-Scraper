@@ -79,6 +79,11 @@ AGENTS: Dict[str, dict] = {
     "chat_documents": {"label": "Chat Document Reader", "does": "Reads photos and PDFs people send in the WhatsApp chat (Tesseract, on DISHA's server) and files the ones it recognises as their documents.", "model": "No AI model: Tesseract OCR on DISHA's own server", "open_models": ["Tesseract"],
                        "on": "A PAN, Aadhaar or other document sent in the chat is filed with the person's documents",
                        "off": "Files sent in the chat stay in the chat only; people use the upload page"},
+    # Chat with DISHA (23 Dec 2026): the team's own questions about the project. Instant answers
+    # come from the project index without any model; only the rest go to Claude.
+    "disha_chat_claude": {"label": "Chat with DISHA (Claude)", "does": "Answers the team's open questions about the project in Chat with DISHA, when the instant answers cannot. It only answers or proposes a switch; a person confirms every change.", "model": "Claude Haiku (Anthropic), through Claude CLI on the server, within DISHA's own usage limit", "open_models": [],
+                          "on": "Questions the instant answers cannot settle go to Claude CLI, with only the relevant part of the project index",
+                          "off": "Chat with DISHA gives instant answers only"},
 }
 # Which switch decides each document DigiLocker can give (eko_digilocker.DOCUMENT_TYPES).
 DIGILOCKER_SWITCH = {"AADHAAR": "digilocker_aadhaar", "PAN": "digilocker_pan", "DRIVING_LICENSE": "digilocker_dl"}

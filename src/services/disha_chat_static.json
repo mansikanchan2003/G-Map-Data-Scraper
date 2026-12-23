@@ -1,0 +1,1076 @@
+{
+ "components": [
+  {
+   "doc": "The AI calling agent's calls with one person (the user, 2026-11-05): each",
+   "file": "frontend/src/components/AICalls.tsx",
+   "name": "AICalls",
+   "tabs": [
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "InboxView",
+    "LeadJourneyView"
+   ]
+  },
+  {
+   "doc": "Every open action item across the leads, in one queue: the bot's nudges,",
+   "file": "frontend/src/components/ActionQueue.tsx",
+   "name": "ActionQueue",
+   "tabs": [
+    "dispositions"
+   ],
+   "views": [
+    "DispositionsView"
+   ]
+  },
+  {
+   "doc": "Adds a target PIN to the matrix.",
+   "file": "frontend/src/components/AddLocationForm.tsx",
+   "name": "AddLocationForm",
+   "tabs": [
+    "config"
+   ],
+   "views": [
+    "ConfigView"
+   ]
+  },
+  {
+   "doc": "The search bar at the top of the Plan tab: anyone signed in asks Kiosk KAI",
+   "file": "frontend/src/components/AskKai.tsx",
+   "name": "AskKai",
+   "tabs": [
+    "whatsapp-insights"
+   ],
+   "views": [
+    "CampaignInsightsView"
+   ]
+  },
+  {
+   "doc": "Conversations waiting for a person, shown on every page of the app.",
+   "file": "frontend/src/components/AttentionAlerts.tsx",
+   "name": "AttentionAlerts",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Who a campaign goes to (17 Nov 2026): each label is its own audience.",
+   "file": "frontend/src/components/AudienceSelector.tsx",
+   "name": "AudienceSelector",
+   "tabs": [
+    "businesses"
+   ],
+   "views": [
+    "BusinessesView"
+   ]
+  },
+  {
+   "doc": "The banner: on in Eko teal, off in slate (white text in both themes).",
+   "file": "frontend/src/components/AutopilotPanel.tsx",
+   "name": "AutopilotPanel",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "Modal Header",
+   "file": "frontend/src/components/BackendSettingsModal.tsx",
+   "name": "BackendSettingsModal",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Add branches from the bank's sheet: read here, checked, shown, and saved only when asked.",
+   "file": "frontend/src/components/BranchPinsPanel.tsx",
+   "name": "BranchPinsPanel",
+   "tabs": [
+    "config"
+   ],
+   "views": [
+    "ConfigView"
+   ]
+  },
+  {
+   "doc": "A campaign a day for the next week, around our SBI branches (11 Nov 2026):",
+   "file": "frontend/src/components/BranchPlan.tsx",
+   "name": "BranchPlan",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "The body with each blank shown as the first business would read it.",
+   "file": "frontend/src/components/BusinessTemplateAgent.tsx",
+   "name": "BusinessTemplateAgent",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "Call plans (services/call_plan): when to call a lead after the bot's last",
+   "file": "frontend/src/components/CallPlan.tsx",
+   "name": "CallPlan",
+   "tabs": [],
+   "views": [
+    "LeadJourneyView"
+   ]
+  },
+  {
+   "doc": "Recordings of phone calls with one applicant, from the call-recorder app on",
+   "file": "frontend/src/components/CallRecordings.tsx",
+   "name": "CallRecordings",
+   "tabs": [
+    "applications",
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "ApplicationsView",
+    "InboxView",
+    "LeadJourneyView"
+   ]
+  },
+  {
+   "doc": "Fixed when the person is signed in; typed on the sign-in page.",
+   "file": "frontend/src/components/ChangePasswordForm.tsx",
+   "name": "ChangePasswordForm",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "What the checker found wrong with a draft, where a reviewer cannot miss it.",
+   "file": "frontend/src/components/CheckerNotes.tsx",
+   "name": "CheckerNotes",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "A card whose heading is the control that opens it.",
+   "file": "frontend/src/components/CollapsiblePanel.tsx",
+   "name": "CollapsiblePanel",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Who the search hires for. CSP is what the autopilot runs; the other two only ever run from here.",
+   "file": "frontend/src/components/DiscoveryRunner.tsx",
+   "name": "DiscoveryRunner",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "Chat with DISHA: the round chat button at the bottom right of every screen, and the chat window",
+   "file": "frontend/src/components/DishaChat.tsx",
+   "name": "DishaChat",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "The Dashboard's alert for missing dispositions and action items (the",
+   "file": "frontend/src/components/DispositionAlertCard.tsx",
+   "name": "DispositionAlertCard",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "The candidates behind a count on the Dispositions tab (the user,",
+   "file": "frontend/src/components/DispositionLeads.tsx",
+   "name": "DispositionLeads",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Where the people each campaign, template and state reached stand now: each",
+   "file": "frontend/src/components/DispositionMix.tsx",
+   "name": "DispositionMix",
+   "tabs": [
+    "whatsapp-insights"
+   ],
+   "views": [
+    "CampaignInsightsView"
+   ]
+  },
+  {
+   "doc": "Every chat's outcome (disposition) at a glance, on the Dispositions tab:",
+   "file": "frontend/src/components/DispositionsPanel.tsx",
+   "name": "DispositionsPanel",
+   "tabs": [
+    "dispositions"
+   ],
+   "views": [
+    "DispositionsView"
+   ]
+  },
+  {
+   "doc": "The export formats, behind one button.",
+   "file": "frontend/src/components/DownloadMenu.tsx",
+   "name": "DownloadMenu",
+   "tabs": [
+    "businesses"
+   ],
+   "views": [
+    "BusinessesView"
+   ]
+  },
+  {
+   "doc": "The demo account's card on the Applications page (12 Dec 2026, as asked): the",
+   "file": "frontend/src/components/EstimatedLeadsCard.tsx",
+   "name": "EstimatedLeadsCard",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
+   "doc": "What the dispositions set in motion: the nudges coming up (standing in for",
+   "file": "frontend/src/components/FollowUpsPanel.tsx",
+   "name": "FollowUpsPanel",
+   "tabs": [
+    "dispositions"
+   ],
+   "views": [
+    "DispositionsView"
+   ]
+  },
+  {
+   "doc": "",
+   "file": "frontend/src/components/ForgotPasswordForm.tsx",
+   "name": "ForgotPasswordForm",
+   "tabs": [],
+   "views": [
+    "LoginView"
+   ]
+  },
+  {
+   "doc": "Unique across the list, e.g. \"Gujarat|Rajkot\" for a district.",
+   "file": "frontend/src/components/GeoMultiSelect.tsx",
+   "name": "GeoMultiSelect",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Google's own \"Sign in with Google\" button (Google Identity Services).",
+   "file": "frontend/src/components/GoogleButton.tsx",
+   "name": "GoogleButton",
+   "tabs": [],
+   "views": [
+    "LoginView"
+   ]
+  },
+  {
+   "doc": "The lead goal at the top of Campaign Insights: leads so far against the",
+   "file": "frontend/src/components/GrowthPlan.tsx",
+   "name": "GrowthPlan",
+   "tabs": [
+    "whatsapp-insights"
+   ],
+   "views": [
+    "CampaignInsightsView"
+   ]
+  },
+  {
+   "doc": "Handing a chat between the bot and a person, and recording its outcome.",
+   "file": "frontend/src/components/Handover.tsx",
+   "name": "Handover",
+   "tabs": [
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "InboxView"
+   ]
+  },
+  {
+   "doc": "Opens the nav drawer; only rendered below lg, where it is hidden.",
+   "file": "frontend/src/components/Header.tsx",
+   "name": "Header",
+   "tabs": [
+    "agent-quality",
+    "applications",
+    "dashboard",
+    "dispositions",
+    "whatsapp-history",
+    "whatsapp-insights",
+    "whatsapp-studio",
+    "whatsapp-templates"
+   ],
+   "views": [
+    "AgentQualityView",
+    "ApplicationsView",
+    "CampaignInsightsView",
+    "DashboardView",
+    "DispositionsView",
+    "TemplateStudioView",
+    "WhatsAppHistoryView",
+    "WhatsAppTemplatesView"
+   ]
+  },
+  {
+   "doc": "A time as it reads in India, with the day when it is not today.",
+   "file": "frontend/src/components/ImageAllowance.tsx",
+   "name": "ImageAllowance",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "How interested someone is: by rules from what they did (interest_rules, 20 Nov 2026), or an",
+   "file": "frontend/src/components/InterestChip.tsx",
+   "name": "InterestChip",
+   "tabs": [
+    "applications",
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "ApplicationsView",
+    "InboxView"
+   ]
+  },
+  {
+   "doc": "Job pipeline as a part-to-whole donut.",
+   "file": "frontend/src/components/JobDistributionDonut.tsx",
+   "name": "JobDistributionDonut",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "The Kiosk Application Form's leads on the Applications tab (11 Dec 2026), in the form's own",
+   "file": "frontend/src/components/KioskFormLead.tsx",
+   "name": "KioskFormLead",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
+   "doc": "A small coloured button that opens a popup (22 Dec 2026, the user: the",
+   "file": "frontend/src/components/LauncherButton.tsx",
+   "name": "LauncherButton",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
+   "doc": "A lead's journey, step by step with dates: what they did and what we did",
+   "file": "frontend/src/components/LeadJourney.tsx",
+   "name": "LeadJourney",
+   "tabs": [
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "InboxView"
+   ]
+  },
+  {
+   "doc": "People who tapped \"Call me back\", and the place to answer them.",
+   "file": "frontend/src/components/LeadsPanel.tsx",
+   "name": "LeadsPanel",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "\"Agent ne kya seekha\" (the user, 23 Dec 2026): each agent's learning as a timeline.",
+   "file": "frontend/src/components/LearningTimeline.tsx",
+   "name": "LearningTimeline",
+   "tabs": [
+    "agent-quality"
+   ],
+   "views": [
+    "AgentQualityView"
+   ]
+  },
+  {
+   "doc": "The message body, with the formatting WhatsApp actually understands.",
+   "file": "frontend/src/components/MessageBodyEditor.tsx",
+   "name": "MessageBodyEditor",
+   "tabs": [
+    "whatsapp-templates"
+   ],
+   "views": [
+    "WhatsAppTemplatesView"
+   ]
+  },
+  {
+   "doc": "The Dashboard's flag for leads whose recorded steps do not add up: a tap",
+   "file": "frontend/src/components/MissingStepsCard.tsx",
+   "name": "MissingStepsCard",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "CSPs near DCs, day by day (19 Nov 2026): the shops at the 40 SBI-allocated CSP centres in the",
+   "file": "frontend/src/components/NearDcPlan.tsx",
+   "name": "NearDcPlan",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "The nudges that stand in for calls, for the team to read before any goes",
+   "file": "frontend/src/components/NudgeTemplatesPanel.tsx",
+   "name": "NudgeTemplatesPanel",
+   "tabs": [
+    "dispositions"
+   ],
+   "views": [
+    "DispositionsView"
+   ]
+  },
+  {
+   "doc": "The number guard, where campaigns are made and watched: Meta's quality",
+   "file": "frontend/src/components/NumberHealthStrip.tsx",
+   "name": "NumberHealthStrip",
+   "tabs": [
+    "whatsapp-campaign",
+    "whatsapp-history"
+   ],
+   "views": [
+    "WhatsAppCampaignView",
+    "WhatsAppHistoryView"
+   ]
+  },
+  {
+   "doc": "What the shared WhatsApp number (+91 99118 44469) was used for, for the",
+   "file": "frontend/src/components/NumberUsagePanel.tsx",
+   "name": "NumberUsagePanel",
+   "tabs": [
+    "whatsapp-history"
+   ],
+   "views": [
+    "WhatsAppHistoryView"
+   ]
+  },
+  {
+   "doc": "Which image prompts have worked. The agent reads the same record before it",
+   "file": "frontend/src/components/PhotoPromptRecord.tsx",
+   "name": "PhotoPromptRecord",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "Only what the reviewer changed, ready to send as an edit; empty when nothing did.",
+   "file": "frontend/src/components/PosterTextEditor.tsx",
+   "name": "PosterTextEditor",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "Real photos of SBI Customer Service Points for the posters.",
+   "file": "frontend/src/components/RealPhotoLibrary.tsx",
+   "name": "RealPhotoLibrary",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "The Template Studio's reference gallery (the user, 2026-10-27): real CSP",
+   "file": "frontend/src/components/ReferenceGallery.tsx",
+   "name": "ReferenceGallery",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "The dashboard's headline figures as small bar charts.",
+   "file": "frontend/src/components/ScaleBars.tsx",
+   "name": "ScaleBars",
+   "tabs": [
+    "dashboard"
+   ],
+   "views": [
+    "DashboardView"
+   ]
+  },
+  {
+   "doc": "Reads a CSV or Excel file as the text each cell shows, phone column aside.",
+   "file": "frontend/src/components/SheetTemplateBuilder.tsx",
+   "name": "SheetTemplateBuilder",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "Long lists, short at first (19 Nov 2026: the plans and \"Call these people first\" ran the",
+   "file": "frontend/src/components/ShowMore.tsx",
+   "name": "ShowMore",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
+   "doc": "Admins get the approvals queue; members never see it.",
+   "file": "frontend/src/components/Sidebar.tsx",
+   "name": "Sidebar",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "How a Studio draft's image was made: the photo's own sign, read back and",
+   "file": "frontend/src/components/SignNote.tsx",
+   "name": "SignNote",
+   "tabs": [
+    "whatsapp-studio"
+   ],
+   "views": [
+    "TemplateStudioView"
+   ]
+  },
+  {
+   "doc": "",
+   "file": "frontend/src/components/StatusBadge.tsx",
+   "name": "StatusBadge",
+   "tabs": [
+    "jobs"
+   ],
+   "views": [
+    "JobsView"
+   ]
+  },
+  {
+   "doc": "Pages that live inside another tab rather than in the sidebar (the user,",
+   "file": "frontend/src/components/SubPage.tsx",
+   "name": "SubPage",
+   "tabs": [
+    "agent-quality",
+    "applications",
+    "dashboard",
+    "dispositions",
+    "whatsapp-history",
+    "whatsapp-insights",
+    "whatsapp-studio",
+    "whatsapp-templates"
+   ],
+   "views": [
+    "AgentQualityView",
+    "ApplicationsView",
+    "CampaignInsightsView",
+    "DashboardView",
+    "DispositionsView",
+    "TemplateStudioView",
+    "WhatsAppHistoryView",
+    "WhatsAppTemplatesView"
+   ]
+  },
+  {
+   "doc": "The jobs that run on a timetable: a late one is emailed to the admin once.",
+   "file": "frontend/src/components/SystemHealthPanel.tsx",
+   "name": "SystemHealthPanel",
+   "tabs": [
+    "agent-quality"
+   ],
+   "views": [
+    "AgentQualityView"
+   ]
+  },
+  {
+   "doc": "Two-state switch for the dashboard theme.",
+   "file": "frontend/src/components/ThemeToggle.tsx",
+   "name": "ThemeToggle",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "The tickets icon in the top bar (3 Dec 2026): its badge counts the open tickets; hovering says",
+   "file": "frontend/src/components/TicketsButton.tsx",
+   "name": "TicketsButton",
+   "tabs": [],
+   "views": []
+  },
+  {
+   "doc": "Phone Header",
+   "file": "frontend/src/components/WhatsAppPreview.tsx",
+   "name": "WhatsAppPreview",
+   "tabs": [
+    "whatsapp-campaign",
+    "whatsapp-studio",
+    "whatsapp-templates"
+   ],
+   "views": [
+    "TemplateStudioView",
+    "WhatsAppCampaignDetailView",
+    "WhatsAppCampaignView",
+    "WhatsAppTemplatesView"
+   ]
+  }
+ ],
+ "docs": [
+  {
+   "file": "README.md",
+   "heading": "DISHA: Data Intelligence System for Hyperlocal Acquisition",
+   "level": 1
+  },
+  {
+   "file": "README.md",
+   "heading": "Contents",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "What it does",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "1. Discovery: finding businesses on Google Maps",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "2. Campaigns: reaching businesses on WhatsApp",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "3. Conversation: the Inbox and the onboarding bot",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "4. Documents",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "5. Applications, dispositions and calls (CRM)",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "6. Template Studio",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "7. Insights and growth plan",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "8. Administration",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "How it is built",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Tech stack",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Repository layout",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Quick start (local development)",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Prerequisites",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "1. Clone and configure",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "2. Backend",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "3. Frontend",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "4. Load targets and run a first search",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "Configuration",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Running in production",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Docker Compose",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "Deploying updates",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "Operating it",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Chat with DISHA",
+   "level": 3
+  },
+  {
+   "file": "README.md",
+   "heading": "Testing",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Security and privacy",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Further documentation",
+   "level": 2
+  },
+  {
+   "file": "README.md",
+   "heading": "Contributing",
+   "level": 2
+  },
+  {
+   "file": "knowledge/autogmap-lead-flow.md",
+   "heading": "Where AUTOGMAP's (DISHA's) leads go",
+   "level": 1
+  },
+  {
+   "file": "knowledge/autogmap-lead-flow.md",
+   "heading": "The rule",
+   "level": 2
+  },
+  {
+   "file": "knowledge/autogmap-lead-flow.md",
+   "heading": "The stages, in order (`lead_journeys.<stage>_at`)",
+   "level": 2
+  },
+  {
+   "file": "knowledge/autogmap-lead-flow.md",
+   "heading": "The Kiosk Application Form is a different path",
+   "level": 2
+  },
+  {
+   "file": "knowledge/autogmap-lead-flow.md",
+   "heading": "How to read it in Kiosk KAI",
+   "level": 2
+  }
+ ],
+ "tabs": [
+  {
+   "icon": "dashboard",
+   "id": "dashboard",
+   "label": "Dashboard",
+   "section": "operations",
+   "view": "DashboardView",
+   "view_file": "frontend/src/views/DashboardView.tsx"
+  },
+  {
+   "icon": "dataset",
+   "id": "businesses",
+   "label": "Business Data",
+   "section": "records",
+   "view": "BusinessesView",
+   "view_file": "frontend/src/views/BusinessesView.tsx"
+  },
+  {
+   "icon": "sync",
+   "id": "jobs",
+   "label": "Jobs Monitor",
+   "section": "orchestration",
+   "view": "JobsView",
+   "view_file": "frontend/src/views/JobsView.tsx"
+  },
+  {
+   "icon": "tune",
+   "id": "config",
+   "label": "Configuration",
+   "section": "configuration",
+   "view": "ConfigView",
+   "view_file": "frontend/src/views/ConfigView.tsx"
+  },
+  {
+   "icon": "campaign",
+   "id": "whatsapp-campaign",
+   "label": "WhatsApp Campaign",
+   "section": "whatsapp",
+   "view": "WhatsAppCampaignView",
+   "view_file": "frontend/src/views/WhatsAppCampaignView.tsx"
+  },
+  {
+   "icon": "chat",
+   "id": "whatsapp-templates",
+   "label": "Templates",
+   "section": "whatsapp",
+   "view": "WhatsAppTemplatesView",
+   "view_file": "frontend/src/views/WhatsAppTemplatesView.tsx"
+  },
+  {
+   "icon": "auto_awesome",
+   "id": "whatsapp-studio",
+   "label": "Template Studio",
+   "section": "whatsapp",
+   "view": "TemplateStudioView",
+   "view_file": "frontend/src/views/TemplateStudioView.tsx"
+  },
+  {
+   "icon": "insights",
+   "id": "whatsapp-insights",
+   "label": "Campaign Insights",
+   "section": "whatsapp",
+   "view": "CampaignInsightsView",
+   "view_file": "frontend/src/views/CampaignInsightsView.tsx"
+  },
+  {
+   "icon": "history",
+   "id": "whatsapp-history",
+   "label": "Campaign History",
+   "section": "whatsapp",
+   "view": "WhatsAppHistoryView",
+   "view_file": "frontend/src/views/WhatsAppHistoryView.tsx"
+  },
+  {
+   "icon": "forum",
+   "id": "whatsapp-inbox",
+   "label": "Inbox",
+   "section": "whatsapp",
+   "view": "InboxView",
+   "view_file": "frontend/src/views/InboxView.tsx"
+  },
+  {
+   "icon": "assignment_ind",
+   "id": "applications",
+   "label": "Applications",
+   "section": "whatsapp",
+   "view": "ApplicationsView",
+   "view_file": "frontend/src/views/ApplicationsView.tsx"
+  },
+  {
+   "icon": "fact_check",
+   "id": "dispositions",
+   "label": "Dispositions",
+   "section": "whatsapp",
+   "view": "DispositionsView",
+   "view_file": "frontend/src/views/DispositionsView.tsx"
+  },
+  {
+   "icon": "",
+   "id": "agent-quality",
+   "label": "Agent Quality",
+   "section": "operations",
+   "view": "AgentQualityView",
+   "view_file": "frontend/src/views/AgentQualityView.tsx"
+  },
+  {
+   "icon": "handshake",
+   "id": "partners",
+   "label": "Partner Organisations",
+   "section": "records",
+   "view": "PartnersView",
+   "view_file": "frontend/src/views/PartnersView.tsx"
+  },
+  {
+   "icon": "group_add",
+   "id": "approvals",
+   "label": "Access Requests",
+   "section": "admin",
+   "view": "ApprovalsView",
+   "view_file": "frontend/src/views/ApprovalsView.tsx"
+  },
+  {
+   "icon": "hub",
+   "id": "dc-data",
+   "label": "DC & CSPs near DC",
+   "section": "records",
+   "view": "DcDataView",
+   "view_file": "frontend/src/views/DcDataView.tsx"
+  }
+ ],
+ "views": [
+  {
+   "doc": "The agents' control cockpit (the team's blueprint and its \"Context & Harness",
+   "file": "frontend/src/views/AgentQualityView.tsx",
+   "name": "AgentQualityView",
+   "tab": "agent-quality"
+  },
+  {
+   "doc": "Everyone who started onboarding through the WhatsApp bot: how far they got,",
+   "file": "frontend/src/views/ApplicationsView.tsx",
+   "name": "ApplicationsView",
+   "tab": "applications"
+  },
+  {
+   "doc": "The approvals queue.",
+   "file": "frontend/src/views/ApprovalsView.tsx",
+   "name": "ApprovalsView",
+   "tab": "approvals"
+  },
+  {
+   "doc": "The label each business carries for who it was found for (13 Nov 2026).",
+   "file": "frontend/src/views/BusinessesView.tsx",
+   "name": "BusinessesView",
+   "tab": "businesses"
+  },
+  {
+   "doc": "The rate a row is judged on (how many went on, per message), with its 95% range.",
+   "file": "frontend/src/views/CampaignInsightsView.tsx",
+   "name": "CampaignInsightsView",
+   "tab": "whatsapp-insights"
+  },
+  {
+   "doc": "Content Header & Real Actions",
+   "file": "frontend/src/views/ConfigView.tsx",
+   "name": "ConfigView",
+   "tab": "config"
+  },
+  {
+   "doc": "The headline, in Eko's deep teal (the same in both themes): what the",
+   "file": "frontend/src/views/DashboardView.tsx",
+   "name": "DashboardView",
+   "tab": "dashboard"
+  },
+  {
+   "doc": "DC Data (Biswajit Sir, 23 Nov 2026): the businesses we scraped for District",
+   "file": "frontend/src/views/DcDataView.tsx",
+   "name": "DcDataView",
+   "tab": "dc-data"
+  },
+  {
+   "doc": "Every chat's outcome (disposition) on a tab of its own, for those who work",
+   "file": "frontend/src/views/DispositionsView.tsx",
+   "name": "DispositionsView",
+   "tab": "dispositions"
+  },
+  {
+   "doc": "Every conversation with the business number, and the place to answer it.",
+   "file": "frontend/src/views/InboxView.tsx",
+   "name": "InboxView",
+   "tab": "whatsapp-inbox"
+  },
+  {
+   "doc": "Content Header & Top Summary",
+   "file": "frontend/src/views/JobsView.tsx",
+   "name": "JobsView",
+   "tab": "jobs"
+  },
+  {
+   "doc": "Every lead's journey, laid out so it can be read at a glance (the user,",
+   "file": "frontend/src/views/LeadJourneyView.tsx",
+   "name": "LeadJourneyView",
+   "tab": ""
+  },
+  {
+   "doc": "The way in, and the way to ask to be let in.",
+   "file": "frontend/src/views/LoginView.tsx",
+   "name": "LoginView",
+   "tab": ""
+  },
+  {
+   "doc": "Organisations near SBI branches that help people find work or start a",
+   "file": "frontend/src/views/PartnersView.tsx",
+   "name": "PartnersView",
+   "tab": "partners"
+  },
+  {
+   "doc": "Everyone who ever reached Qualified or Strongly qualified, kept for good:",
+   "file": "frontend/src/views/QualifiedLeadsView.tsx",
+   "name": "QualifiedLeadsView",
+   "tab": ""
+  },
+  {
+   "doc": "remembered only when storage allows",
+   "file": "frontend/src/views/TemplateStudioView.tsx",
+   "name": "TemplateStudioView",
+   "tab": "whatsapp-studio"
+  },
+  {
+   "doc": "keep the row we were handed",
+   "file": "frontend/src/views/WhatsAppCampaignDetailView.tsx",
+   "name": "WhatsAppCampaignDetailView",
+   "tab": ""
+  },
+  {
+   "doc": "Header",
+   "file": "frontend/src/views/WhatsAppCampaignView.tsx",
+   "name": "WhatsAppCampaignView",
+   "tab": "whatsapp-campaign"
+  },
+  {
+   "doc": "Amounts are shown whole: paise on a four-figure bill is noise.",
+   "file": "frontend/src/views/WhatsAppHistoryView.tsx",
+   "name": "WhatsAppHistoryView",
+   "tab": "whatsapp-history"
+  },
+  {
+   "doc": "The two categories a template can be submitted under.",
+   "file": "frontend/src/views/WhatsAppTemplatesView.tsx",
+   "name": "WhatsAppTemplatesView",
+   "tab": "whatsapp-templates"
+  }
+ ]
+}

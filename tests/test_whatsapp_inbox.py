@@ -8,7 +8,7 @@ The upload page accepts only real PDFs and images, and only on a live link.
 """
 import re
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -3300,6 +3300,30 @@ def test_a_reply_the_team_read_differently_becomes_a_rule_after_the_golden_gate(
     assert client.post("/api/v1/agents/playground/reply", json={"text": "busy hoon abhi"}).json()["today"]["key"] == "busy_busy"
 
 
+def test_the_reply_reader_records_which_rule_read_a_reply_and_the_timeline_counts_it(db, client, monkeypatch):
+    from src.models.agent_runs import AgentRun
+    _gate_passes(monkeypatch)
+    tap_campaign(db)
+    say(db, "busy hoon abhi")
+    _record(client, "busy_later")
+    rule = next(p for p in client.get("/api/v1/agents/learning").json()["proposals"] if p["kind"] == "rule_phrase")
+    assert client.post(f"/api/v1/agents/learning/{rule['id']}/accept").status_code == 200
+    say(db, "busy hoon abhi")
+    runs = db.query(AgentRun).filter(AgentRun.agent == "bot_reply_disposition").all()
+    run = next(r for r in runs if (r.evaluation or {}).get("learning"))
+    assert run.output == "busy_later" and run.evaluation["learning"] == [rule["id"]]
+    # SQLite's default timestamp has whole seconds: keep the run from landing before the accept.
+    run.created_at = datetime.now(timezone.utc)
+    db.commit()
+    timeline = client.get("/api/v1/agents/learning/timeline", params={"agent": "bot_reply_disposition"}).json()
+    item = next(i for i in timeline["items"] if i["id"] == rule["id"])
+    assert item["status"] == "in_force" and item["usage"]["count"] == 1 and item["usage"]["recorded"] == 1
+    assert item["sources"] and "Ravi" not in str(item)
+    assert client.post(f"/api/v1/agents/learning/{rule['id']}/undo").status_code == 200
+    item = next(i for i in client.get("/api/v1/agents/learning/timeline").json()["items"] if i["id"] == rule["id"])
+    assert item["status"] == "undone" and item["undone_by"] == "admin@eko.co.in" and item["usage"]["count"] == 1
+
+
 def test_a_rule_that_breaks_the_golden_set_is_refused(db, client, monkeypatch):
     _gate_passes(monkeypatch, passes=False)
     tap_campaign(db)
@@ -4520,6 +4544,20 @@ def test_accepted_coach_changes_are_used_word_for_word_and_can_be_undone(db):
     learning_loop.undo(db, link["id"], "mansi")
     assert "fees kitni lagti hai apply karne ki" not in faq_learning.taught(db).get("fees", [])
     assert learning_loop.state(db)["coach_runs"][0]["kept"] == 3
+
+
+def test_a_reminder_sent_at_an_accepted_timing_is_counted(db):
+    from src.services import bot_coach, learning_loop
+    from src.services import onboarding_bot as bot
+    tap_campaign(db)
+    say(db, SERVED_PIN)          # the bot asks about education, and they go quiet
+    assert conv(db).bot_step == bot.AWAIT_EDUCATION
+    bot_coach.ingest(db, _coach_answer(nudge_timing=[{"step": bot.AWAIT_EDUCATION, "hours": 2}]))
+    timing = learning_loop.accept(db, learning_loop.proposals(db)[0]["id"], "mansi")
+    assert nudges.tick(db, _hours_later(1.1)) == 0
+    assert nudges.tick(db, _hours_later(2.1)) == 1
+    db.commit()
+    assert learning_loop.usage_counts(db)["counts"][timing["id"]]["n"] == 1
 
 
 def test_the_coach_switched_off_takes_nothing_in(db):

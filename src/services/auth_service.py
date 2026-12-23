@@ -53,6 +53,8 @@ READ_ONLY_SAFE_POSTS = (
     "/api/v1/whatsapp/contacts/validate",
     # A question to Kiosk KAI reads; it changes nothing.
     "/api/v1/whatsapp/insights/ask",
+    # A question to Chat with DISHA reads the project index; it changes nothing.
+    "/api/v1/chat/ask",
 )
 
 

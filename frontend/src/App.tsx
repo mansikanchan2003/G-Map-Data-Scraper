@@ -8,6 +8,7 @@ import { canOpen, homeTab, isDemo, isReadOnly } from './utils/permissions';
 import { LoginView } from './views/LoginView';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { ChangePasswordForm } from './components/ChangePasswordForm';
+import { DishaChat } from './components/DishaChat';
 import { fetchStats, fetchDiscoveryStatus, checkBackendHealth } from './api';
 import type { NormalizedSystemStats, DiscoveryStatus, ApiError } from './types/api';
 
@@ -277,6 +278,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Chat with DISHA: the chat button at the bottom right of every screen. */}
+      <DishaChat onNavigate={tab => handleTabChange(tab)} />
 
       <BackendSettingsModal
         isOpen={settingsOpen}

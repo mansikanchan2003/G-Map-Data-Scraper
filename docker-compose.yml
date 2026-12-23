@@ -200,6 +200,10 @@ services:
       # OWN Kiosk KAI key (from Abhishek), never a person's. Empty: off.
       KIOSK_KAI_APP_KEY: ${KIOSK_KAI_APP_KEY:-}
       KIOSK_KAI_ASK_DAILY: ${KIOSK_KAI_ASK_DAILY:-20}
+      # Chat with DISHA (services/disha_chat): 0 keeps it to instant answers, never Claude; and how
+      # many of DISHA's Claude calls the chat may use in a day (the bridge, scripts/run_chat_bridge.sh).
+      CHAT_CLAUDE_ENABLED: ${CHAT_CLAUDE_ENABLED:-1}
+      CHAT_CLAUDE_MAX_PER_DAY: ${CHAT_CLAUDE_MAX_PER_DAY:-20}
       # Campaigns this large wait for a second person to approve them (maker-checker); 0 turns it off.
       CAMPAIGN_APPROVAL_MIN: ${CAMPAIGN_APPROVAL_MIN:-200}
       # The demo account (services/demo_account): its campaigns reach DEMO_NUMBER alone;

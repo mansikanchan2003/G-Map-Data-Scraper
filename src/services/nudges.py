@@ -106,6 +106,10 @@ def nudge(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     opener = learning_loop.pick(db, "bot_nudge", key, bot._t(db, conv, "nudge"), (conv.bot_data or {}).get("nudges", 0))
     body = f"{opener}\n\n{question}"
     msg = inbox.send(db, conv.phone, body, sent_by="bot", **options)
+    # Sent at an accepted timing (bot coach): counted for the learning timeline.
+    timing = learning_loop.timing_for(db, conv.bot_step)
+    if timing:
+        learning_loop.note_use(db, timing["id"])
     data = dict(conv.bot_data or {})
     data["nudged_at"] = now.isoformat()
     data["nudge_message_id"] = msg.message_id

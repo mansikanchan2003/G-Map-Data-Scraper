@@ -26,6 +26,9 @@ MODULES: Dict[str, List[str]] = {
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         # Typed in-process worker contracts the parent agents run their workers through.
         "services/template_workers",
+        # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
+        # and DISHA's share of the Claude CLI plan, which every Claude user in the app keeps to.
+        "services/disha_chat_index", "services/disha_chat", "services/claude_budget", "routers/chat", "models/chat",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",
         "models/work_queue",
@@ -65,8 +68,8 @@ MODULES: Dict[str, List[str]] = {
         "services/inbound_tasks", "services/outbound_outbox",
         "services/faq_learning", "services/chat_documents", "services/chat_summary", "services/tickets",
         "services/nudges", "services/nudge_messages", "services/nudge_templates", "services/auto_replies",
-        "services/reply_dispositions", "services/reply_language", "services/claude_answers", "services/claude_budget",
-        "services/bot_coach", "services/learning_loop", "services/interest_rules",
+        "services/reply_dispositions", "services/reply_language", "services/claude_answers",
+        "services/bot_coach", "services/learning_loop", "services/learning_timeline", "services/interest_rules",
         "services/documents_report", "services/dc_meet", "services/dc_visit", "services/pincode_coverage",
         "services/drive_uploads", "services/document_store", "services/aadhaar_mask",
         "routers/inbox", "routers/onboarding",

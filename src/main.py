@@ -95,6 +95,12 @@ async def lifespan(app: FastAPI):
     # all of them in development, the tests and staging).
     from src import background
     background.start()
+    # Chat with DISHA's project index, built once in the background so the first question is quick.
+    try:
+        from src.services import disha_chat_index
+        disha_chat_index.warm_in_background()
+    except Exception as e:
+        logger.error(f"Could not start building Chat with DISHA's index: {e}")
     yield
     # --- Shutdown ---
     background.stop()
@@ -285,6 +291,8 @@ app.include_router(agents.router)
 app.include_router(system.router)
 from src.routers import demo as demo_router  # noqa: E402
 app.include_router(demo_router.router)
+from src.routers import chat as chat_router  # noqa: E402
+app.include_router(chat_router.router)
 # The document upload page, opened from WhatsApp by people with no account.
 # Outside /api/, so the session gate never applies to it.
 app.include_router(onboarding.router)

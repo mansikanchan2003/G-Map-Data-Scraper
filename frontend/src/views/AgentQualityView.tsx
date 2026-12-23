@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { SystemHealthPanel } from '../components/SystemHealthPanel';
+import { LearningTimelineCard } from '../components/LearningTimeline';
 import { BackToParent } from '../components/SubPage';
 import type { NavTab } from '../components/Header';
 import {
@@ -927,7 +928,7 @@ const LearningCard: React.FC<{ isAdmin: boolean; onChanged: () => void }> = ({ i
               {inForce.map(p => (
                 <li key={p.id} className="rounded-xl border border-emerald-900/50 bg-emerald-950/20 px-3 py-2">
                   <div className="flex items-start gap-2">
-                    <Icon name={PATCH_KIND[p.kind].icon} className="text-[17px] text-emerald-300 mt-[1px]" />
+                    <Icon name={PATCH_KIND[p.kind]?.icon || 'school'} className="text-[17px] text-emerald-300 mt-[1px]" />
                     <div className="flex-1 min-w-0">
                       <div className="text-[12.5px] text-slate-200 line-clamp-2" title={p.lesson}>{p.lesson}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">by {p.accepted_by} · {ago(p.accepted_at || null)}
@@ -1340,6 +1341,9 @@ export const AgentQualityView: React.FC<{ can?: (t: NavTab) => boolean; isAdmin?
         {golden && <GoldenCard g={golden} />}
 
         <LearningCard isAdmin={isAdmin} onChanged={load} />
+
+        {/* What each agent learned, with its sources, impact and use (the user, 23 Dec 2026). */}
+        <LearningTimelineCard />
 
         <NoteRulesCard isAdmin={isAdmin} />
 

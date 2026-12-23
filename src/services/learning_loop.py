@@ -35,6 +35,13 @@ LOOKBACK_DAYS = 60
 # A template correction smaller than this is a typo, not a lesson.
 MIN_COPY_RATIO = 0.05
 GATE_SUITES = ("reply_disposition", "trust", "bot_flow")
+# The log of what was accepted, dismissed and undone is history: kept whole (up to
+# this many entries, years at the team's pace) and read a page at a time (log_page).
+MAX_LOG = 5000
+# How often each learned item was used, where no agent run records it (reminder
+# timings, Claude's learned answers): counters kept apart from the patches, so a
+# counter written by the bot never races an admin's accept on the same row.
+USAGE_KEY = "learning_usage"
 
 
 def _now() -> str:
@@ -54,8 +61,16 @@ def _save(db: Session, data: dict) -> None:
     if row is None:
         row = AppSetting(key=KEY)
         db.add(row)
+    # From the first save with the timeline in place, the uses runs cannot show are counted.
+    data.setdefault("usage_counting_since", _now())
+    if len(data.get("log") or []) > MAX_LOG:
+        data["log"] = data["log"][:MAX_LOG]
     row.value = json.dumps(data)
     db.commit()
+
+
+def _log(data: dict, entry: dict) -> None:
+    data.setdefault("log", []).insert(0, entry)
 
 
 def _id(*parts) -> str:
@@ -71,6 +86,11 @@ def _norm(text: str) -> str:
 def lessons(db: Session) -> List[str]:
     """Accepted lessons for the template agents' prompts, newest first."""
     return [p["lesson"] for p in _load(db).get("accepted", []) if p["kind"] == "copy_lesson"]
+
+
+def lesson_ids(db: Session) -> Dict[str, str]:
+    """{lesson: its id}: kept as each prompt chunk's ref, so a draft records which lessons it was given."""
+    return {p["lesson"]: p["id"] for p in _load(db).get("accepted", []) if p["kind"] == "copy_lesson"}
 
 
 def extra_rules(db: Session) -> List[Tuple[str, str]]:
@@ -94,6 +114,62 @@ def learned_reading(db: Session, said: str) -> Optional[str]:
     return None
 
 
+def learned_rule(db: Session, said: str) -> Optional[str]:
+    """
+    The id of the accepted rule that reads this reply (the first that matches, as
+    learned_reading checks them), for the run's record; None when no accepted rule
+    does, or while rules are being tried.
+    """
+    if _extra_override is not None:
+        return None
+    t = _norm(said)
+    for p in _load(db).get("accepted", []):
+        if p["kind"] == "rule_phrase" and p.get("phrase") and p["phrase"] in t:
+            return p["id"]
+    return None
+
+
+def reading_label(key: Optional[str]) -> Optional[str]:
+    """How the Reply Reader's reading of a reply is shown: its disposition's label."""
+    from src.services import dispositions as dz
+    if key is None:
+        return None
+    return "nothing (left to clarify)" if key == "clarify" else (dz.label(key) or key)
+
+
+def note_use(db: Session, pid: str) -> None:
+    """
+    One more use of a learned item that no agent run records (a reminder sent at an
+    accepted timing, a learned answer the bot gave). Written in the caller's
+    transaction, never committed here; a failure never stops the bot.
+    """
+    try:
+        with db.begin_nested():
+            row = db.query(AppSetting).filter(AppSetting.key == USAGE_KEY).first()
+            if row is None:
+                row = AppSetting(key=USAGE_KEY)
+                db.add(row)
+            try:
+                data = json.loads(row.value) if row.value else {}
+            except ValueError:
+                data = {}
+            data.setdefault("since", _now())
+            c = data.setdefault("counts", {}).setdefault(pid, {"n": 0})
+            c["n"] += 1
+            c["last_at"] = _now()
+            row.value = json.dumps(data)
+    except Exception:
+        pass
+
+
+def usage_counts(db: Session) -> dict:
+    row = db.query(AppSetting).filter(AppSetting.key == USAGE_KEY).first()
+    try:
+        return json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        return {}
+
+
 @contextmanager
 def trying(rules: List[Tuple[str, str]]) -> Iterator[None]:
     """Run with these rules in force (the gate and the playground), whatever is accepted."""
@@ -108,12 +184,18 @@ def trying(rules: List[Tuple[str, str]]) -> Iterator[None]:
 
 # --- What the bot coach's accepted changes do (bot_coach.py) ----------------------
 
-def nudge_delay(db: Session, step: Optional[str]) -> timedelta:
-    """How long after the bot's unanswered question its reminder goes: 1 hour, unless a timing was accepted."""
+def timing_for(db: Session, step: Optional[str]) -> Optional[dict]:
+    """The accepted reminder timing for this bot question, if any."""
     for p in _load(db).get("accepted", []):
         if p["kind"] == "nudge_timing" and p.get("step") == step:
-            return timedelta(hours=p["hours"])
-    return timedelta(hours=1)
+            return p
+    return None
+
+
+def nudge_delay(db: Session, step: Optional[str]) -> timedelta:
+    """How long after the bot's unanswered question its reminder goes: 1 hour, unless a timing was accepted."""
+    p = timing_for(db, step)
+    return timedelta(hours=p["hours"]) if p else timedelta(hours=1)
 
 
 def accepted_variants(db: Session) -> Dict[str, List[str]]:
@@ -155,12 +237,16 @@ def add_coach_proposals(db: Session, found: List[dict], run: dict) -> None:
 
 # --- Proposals -------------------------------------------------------------------
 
-def proposals(db: Session) -> List[dict]:
-    """Patches the corrections suggest, biggest first; leaving out those already decided."""
+def proposals(db: Session, include_decided: bool = False) -> List[dict]:
+    """
+    Patches the corrections suggest, biggest first; leaving out those already
+    decided (include_decided: all of them, for the history of an old decision).
+    """
     from src.services import dispositions as dz, template_studio
 
     data = _load(db)
-    decided = {p["id"] for p in data.get("accepted", [])} | set(data.get("dismissed", {}))
+    decided = set() if include_decided else \
+        {p["id"] for p in data.get("accepted", [])} | set(data.get("dismissed", {}))
     since = datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)
     out: Dict[str, dict] = {}
     runs = (db.query(AgentRun).filter(AgentRun.outcome == "edited", AgentRun.created_at >= since)
@@ -255,15 +341,18 @@ def accept(db: Session, pid: str, by: str) -> dict:
         from src.services import faq_learning
         faq_learning.teach(db, p["faq_id"], p["question"])
     data["accepted"] = [entry] + data.get("accepted", [])
-    data.setdefault("log", []).insert(0, {"what": "accepted", "id": pid, "lesson": entry["lesson"], "by": by, "at": _now()})
+    _log(data, {"what": "accepted", "id": pid, "lesson": entry["lesson"], "by": by, "at": _now()})
     _save(db, data)
     return entry
 
 
 def dismiss(db: Session, pid: str, by: str) -> None:
+    # What was dismissed is kept with the decision, for the timeline's history.
+    p = next((x for x in proposals(db) if x["id"] == pid), None)
     data = _load(db)
-    data.setdefault("dismissed", {})[pid] = {"by": by, "at": _now()}
-    data.setdefault("log", []).insert(0, {"what": "dismissed", "id": pid, "by": by, "at": _now()})
+    data.setdefault("dismissed", {})[pid] = {"by": by, "at": _now(),
+                                             **({"item": {k: v for k, v in p.items() if k != "weight"}} if p else {})}
+    _log(data, {"what": "dismissed", "id": pid, "lesson": p.get("lesson") if p else None, "by": by, "at": _now()})
     _save(db, data)
 
 
@@ -276,14 +365,31 @@ def undo(db: Session, pid: str, by: str) -> None:
     if gone[0]["kind"] == "faq_link":
         from src.services import faq_learning
         faq_learning.forget(db, gone[0]["faq_id"], gone[0]["question"])
-    data.setdefault("log", []).insert(0, {"what": "undone", "id": pid, "lesson": gone[0].get("lesson"), "by": by, "at": _now()})
+    at = _now()
+    # The whole entry is kept, so the timeline still shows what it was and what it did.
+    data.setdefault("undone", []).insert(0, {**gone[0], "undone_by": by, "undone_at": at})
+    _log(data, {"what": "undone", "id": pid, "lesson": gone[0].get("lesson"), "by": by, "at": at})
     _save(db, data)
 
 
 def state(db: Session) -> dict:
     data = _load(db)
-    return {"proposals": proposals(db), "accepted": data.get("accepted", []), "log": data.get("log", [])[:20],
+    log = data.get("log", [])
+    return {"proposals": proposals(db), "accepted": data.get("accepted", []), "log": log[:20], "log_total": len(log),
             "coach_runs": data.get("coach", {}).get("runs", [])[:5]}
+
+
+def log_page(db: Session, offset: int = 0, limit: int = 50) -> dict:
+    """The whole log of decisions, newest first, a page at a time."""
+    log = _load(db).get("log", [])
+    return {"total": len(log), "offset": offset, "limit": limit, "entries": log[offset:offset + limit]}
+
+
+def timeline(db: Session, agent: Optional[str] = None, days: int = 365, window: int = 14,
+             offset: int = 0, limit: int = 50) -> dict:
+    """What each agent learned, with its sources, impact and use (learning_timeline.py)."""
+    from src.services import learning_timeline
+    return learning_timeline.build(db, agent=agent, days=days, window=window, offset=offset, limit=limit)
 
 
 # --- Playground ------------------------------------------------------------------

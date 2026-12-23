@@ -107,6 +107,48 @@ export interface Learning { proposals: Patch[]; accepted: Patch[]; log: { what: 
 export interface GateReport { total: number; passed: number; failures: { id: string; title: string; problems: string[] }[] }
 /** The learning loop: patches proposed from corrections, those in force, and what was done. */
 export const fetchLearning = () => call<Learning>('/learning');
+
+// --- "Agent ne kya seekha": the learning timeline --------------------------------------
+export type LearnFamily = 'lesson' | 'rule' | 'variant' | 'timing' | 'faq' | 'other';
+export interface LearnKpis { runs: number; acceptance_rate: number | null; avg_edit_ratio: number | null; completion_rate: number | null }
+export interface LearnDelta { change: number; direction: 'better' | 'worse' | 'same' }
+export interface LearnImpact {
+  agent: string; agent_label: string; window_days: number; after_days: number; min_runs: number;
+  before: LearnKpis; after: LearnKpis; too_little_data: boolean;
+  delta: { acceptance_rate: LearnDelta | null; avg_edit_ratio: LearnDelta | null; completion_rate: LearnDelta | null } | null;
+}
+export interface LearnUsage {
+  count: number | null; unit: string; since: string | null; method: 'recorded' | 'recorded+inferred' | 'estimated' | 'from_messages' | 'counting';
+  note: string; recorded?: number; inferred?: number; counting_since?: string | null; last_at?: string | null;
+}
+export interface LearnSource {
+  run_id: string; agent: string; agent_label: string; at: string | null; corrected_at: string | null; by: string | null;
+  edit_ratio: number | null; asked: string | null; wrote: string; changed_to: string;
+}
+export interface LearnItem {
+  id: string; kind: string; family: LearnFamily; kind_label: string; agent: string | null; agents: string[];
+  title: string | null; lesson: string | null; status: 'in_force' | 'undone' | 'dismissed'; at: string | null;
+  change: { before: string; after: string } | null;
+  accepted_by: string | null; accepted_at: string | null; undone_by: string | null; undone_at: string | null;
+  dismissed_by: string | null; dismissed_at: string | null;
+  gate: { passed: number; total: number } | null; gate_note: string; proposed_by: string | null;
+  sources: LearnSource[]; sources_note?: string; details_missing: boolean;
+  impact: LearnImpact[]; impact_note?: string; usage: LearnUsage | null;
+}
+export interface LearnAgent { key: string; label: string; icon: string; count: number; in_force: number; families: LearnFamily[] }
+export interface LearningTimeline {
+  agents: LearnAgent[]; agent: string | null; days: number; window: number; min_runs: number;
+  total: number; offset: number; limit: number; items: LearnItem[]; in_force: number; log_total: number;
+}
+export const fetchLearningTimeline = (opts: { agent?: string | null; window?: number; days?: number; offset?: number; limit?: number } = {}) => {
+  const q = new URLSearchParams();
+  if (opts.agent) q.set('agent', opts.agent);
+  if (opts.window) q.set('window', String(opts.window));
+  if (opts.days) q.set('days', String(opts.days));
+  if (opts.offset) q.set('offset', String(opts.offset));
+  if (opts.limit) q.set('limit', String(opts.limit));
+  return call<LearningTimeline>(`/learning/timeline?${q}`);
+};
 export const acceptPatch = async (id: string): Promise<{ ok: true } | { ok: false; message: string; gate?: GateReport }> => {
   const res = await fetch(`${base()}/learning/${id}/accept`, { method: 'POST', credentials: 'include' });
   const json = await res.json().catch(() => ({}));

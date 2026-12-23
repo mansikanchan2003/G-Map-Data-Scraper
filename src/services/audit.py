@@ -33,6 +33,7 @@ SKIP = (
     re.compile(r"^/api/v1/auth/logout$"),
     re.compile(r"^/api/v1/whatsapp/(audience/(summary|preview)|contacts/validate)$"),
     re.compile(r"^/api/v1/whatsapp/insights/(ask|snapshot)$"),
+    re.compile(r"^/api/v1/chat/ask$"),
 )
 
 # Reads that hand out personal data: each is written to the log like a change (AGM-F05).
@@ -68,6 +69,7 @@ ACTIONS = [
     ("POST", r"^/api/v1/whatsapp/studio/drafts/[^/]+/reject$", "Rejected a Studio draft"),
     ("POST", r"^/api/v1/whatsapp/studio/(generate|business-drafts|from-messages)$", "Asked an agent for drafts"),
     ("PUT", r"^/api/v1/agents/controls/", "Switched an agent control"),
+    ("POST", r"^/api/v1/chat/confirm$", "Switched an agent control from Chat with DISHA"),
     ("POST", r"^/api/v1/agents/learning/[^/]+/(accept|dismiss|undo)$", "Decided on a learning patch"),
     ("PUT", r"^/api/v1/agents/retention$", "Set the retention policy"),
     ("POST", r"^/api/v1/agents/retention/clean$", "Cleaned up personal data"),

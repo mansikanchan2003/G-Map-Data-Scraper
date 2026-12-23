@@ -65,6 +65,26 @@ def learning(db: Session = Depends(get_db)):
     return learning_loop.state(db)
 
 
+@router.get("/learning/timeline")
+def learning_timeline(agent: Optional[str] = None, days: int = Query(365, ge=1, le=3650),
+                      window: int = Query(14, ge=1, le=90), offset: int = Query(0, ge=0),
+                      limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    """
+    "Agent ne kya seekha": each lesson, rule, reminder version or timing, FAQ link and
+    learned answer, in force, undone or dismissed, with the corrections it came from,
+    who decided and when, the agent's KPIs `window` days before and after, and its use since.
+    """
+    from src.services import learning_loop
+    return learning_loop.timeline(db, agent=agent, days=days, window=window, offset=offset, limit=limit)
+
+
+@router.get("/learning/log")
+def learning_log(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500), db: Session = Depends(get_db)):
+    """The whole log of what was accepted, dismissed and undone, newest first, a page at a time."""
+    from src.services import learning_loop
+    return learning_loop.log_page(db, offset, limit)
+
+
 @router.post("/learning/{pid}/accept")
 def accept_patch(pid: str, db: Session = Depends(get_db), admin: User = Depends(current_admin)):
     """Put a patch into force (admin only). A rule must keep the golden set passing first."""

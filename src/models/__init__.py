@@ -5,6 +5,7 @@ from .job import Job
 from .business import Business
 from .run_log import RunLog
 from .app_setting import AppSetting
+from .chat import ChatQuestion
 from .user import User
 from .opt_out import OptOut
 from .audit import AuditEntry
@@ -59,6 +60,7 @@ __all__ = [
     "ApplicationRemoval",
     "QualifiedLead",
     "AppSetting",
+    "ChatQuestion",
     "CampaignInsight",
     "DiscoveryRound",
     "InsightSnapshot",

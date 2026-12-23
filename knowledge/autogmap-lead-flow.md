@@ -38,7 +38,7 @@ campaign, interested, language, pin, education, investment, docs_ready, uploaded
   within 50 km.
 - **docs_ready**: the bot sends DISHA's own upload link (src/services/onboarding_bot.py:1167
   `_send_upload_link`).
-- **uploaded**: `whatsapp_conversations.documents_submitted_at` is set (src/services/onboarding_bot.py:1942
+- **uploaded**: `whatsapp_conversations.documents_submitted_at` is set (src/services/onboarding_bot.py:1946
   `documents_submitted`). Since 11 Dec 2026 the files are kept encrypted in DISHA's `document_files`
   table (src/models/inbox.py:285 `DocumentFile`), never in Google Drive.
 - **handed_over**: a `follow_ups` row with `wants = 'eko_acquisition_api'` (src/services/followups.py:274

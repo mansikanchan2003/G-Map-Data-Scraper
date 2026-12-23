@@ -1400,8 +1400,9 @@ def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
         learned = claude_answers.match(db, said) if said and not voice and claude_answers.on(db) else None
         reused = claude_answers.answer_in(learned, _lang(db, conv), said) if learned else ""
         if reused:
-            from src.services import tickets
+            from src.services import learning_loop, tickets
             tickets.answered_by_bot(db, conv, said, reused, by=claude_answers.BY)
+            learning_loop.note_use(db, learned["id"])
             claude_answers.remember_wording(db, learned["id"], said)
             body = reused if body == _t(db, conv, "acknowledge") else f"{reused}\n\n{body}"
         else:
@@ -1654,13 +1655,16 @@ def _reply_disposition(db, conv, msg) -> bool:
                                               WhatsAppMessage.direction == "OUT").count()
     handover.record(db, conv, key, "bot", note=f"They wrote: “{said[:200]}”", at=when)
     phrase = (said.strip().lower() if learned else reply_dispositions.matched_phrase(said, key)) or ""
+    # Which accepted rule read it, for "used N times since" on the learning timeline.
+    from src.services import learning_loop
+    rule_id = learning_loop.learned_rule(db, said) if learned else None
     agent_telemetry.log(db, "bot_reply_disposition", "chat", conv.phone, key, prompt=said, context=[
         agent_telemetry.chunk("rule", phrase, key, score=sure),
         *([agent_telemetry.chunk("when", when.isoformat())] if when else [])], evaluation={
             "checks": guards + [{"name": "Confidence", "passed": sure >= reply_dispositions.CONFIDENT,
                                  "detail": f"{round(sure * 100)}% · read from “{phrase}”"
                                            + ("" if sure >= reply_dispositions.CONFIDENT else ": a single common word, worth a look")}],
-            "confidence": sure})
+            "confidence": sure, "learning": [rule_id] if rule_id else []})
     db.flush()
     sent = db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == conv.phone,
                                             WhatsAppMessage.direction == "OUT").count() > before

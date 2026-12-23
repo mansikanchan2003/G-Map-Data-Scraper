@@ -1,0 +1,1069 @@
+"""
+Chat with DISHA (23 Dec 2026): the chat button on every screen. Anyone signed in asks about the
+project in Hinglish, Hindi or English (what a feature does and where it is, how many tables,
+agents and workers there are, which table holds what, what each agent does) and an admin can
+turn an agent on or off from it.
+
+Three tiers, fastest first:
+
+1. The project index (disha_chat_index), read from the code itself.
+2. Instant answers with no model at all: the question's intent (counts, lists, "which table",
+   "what does X do", "where is X", "band karo"/"chalu karo") and a fuzzy search over the index.
+   A few milliseconds; most questions end here.
+3. Claude CLI for the rest. Claude cannot run inside the container: the question is queued
+   (models.chat.ChatQuestion) with a compact prompt (the question with emails and numbers taken
+   out, and only the 8 most relevant index entries, at most about 3,000 tokens), and the host
+   bridge (scripts/run_chat_bridge.sh, Mansi's own Claude login) picks it up within seconds:
+   `python -m src.services.disha_chat pending` / `... ingest <id>`. DISHA's Claude budget
+   (claude_budget) and this chat's own daily cap (CHAT_CLAUDE_MAX_PER_DAY) apply; a repeated
+   question is answered from the cache at no cost. Switch: "disha_chat_claude".
+
+Nothing is done from the chat without a person confirming it, and in v1 the only change it can
+make is an agent switch or a context source (agent_controls), by an admin, exactly as on Agent
+quality → Controls. Everything else that writes (campaigns, templates, deletions...) is answered
+with a link to the screen that does it. Claude only answers or proposes such a switch; the app
+checks the proposal and shows it as a confirm card.
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from src.services import disha_chat_index as dci
+
+AGENT = "disha_chat_claude"
+BUDGET_KIND = "chat"
+BRIDGE_KEY = "disha_chat_bridge"
+CACHE_KEY = "disha_chat_cache"
+CACHE_MAX = 300
+BRIDGE_ALIVE = timedelta(minutes=2)
+HEARTBEAT_EVERY = timedelta(seconds=20)
+ASK_TIMEOUT = timedelta(minutes=3)
+KEEP_DONE = timedelta(minutes=15)
+PER_RUN = 2
+TOP_K = 8
+MAX_CONTEXT_CHARS = 12_000   # about 3,000 tokens
+MAX_QUESTION = 500
+MAX_ANSWER = 1_500
+WAITING_PER_USER = 3
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+def claude_cap() -> int:
+    return _int_env("CHAT_CLAUDE_MAX_PER_DAY", 20)
+
+
+def claude_configured() -> bool:
+    return (os.environ.get("CHAT_CLAUDE_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(d: Optional[datetime]) -> Optional[datetime]:
+    if d is None:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+# --- Words --------------------------------------------------------------------------------
+
+_DEV = {
+    "कितने": "kitne", "कितनी": "kitni", "कितना": "kitna", "एजेंट": "agent", "एजेंट्स": "agents", "टेबल": "table",
+    "टेबल्स": "tables", "तालिका": "table", "तालिकाएं": "tables", "वर्कर": "worker", "वर्कर्स": "workers",
+    "चालू": "chalu", "बंद": "band", "करो": "karo", "कर": "kar", "दो": "do", "कहाँ": "kahan", "कहां": "kahan",
+    "कौन": "kaun", "कौनसी": "kaunsi", "कौनसा": "kaunsa", "कौन-सी": "kaunsi", "क्या": "kya", "है": "hai",
+    "हैं": "hain", "में": "mein", "दिखाओ": "dikhao", "लीड": "lead", "लीड्स": "leads", "खोलो": "kholo",
+    "फंक्शन": "function", "फीचर": "feature", "करता": "karta", "करती": "karti", "सारे": "sare", "सब": "sab",
+    "डेटा": "data", "कुल": "total", "टैब": "tab", "स्क्रीन": "screen", "रूट": "route", "फाइल": "file",
+}
+_STEM_KEEP = {"status", "this", "has", "was", "is", "bus", "ads", "gps", "sms", "pas", "yes", "process", "access",
+              "address", "class", "less", "news", "analysis", "pass", "business", "kiosk"}
+
+COUNT = {"kitne", "kitni", "kitna", "kitney", "count", "total", "number", "how", "many"}
+TABLE = {"table", "tables", "tabel", "db", "database"}
+AGENT_W = {"agent", "agents", "agnet", "ejent"}
+WORKER = {"worker", "workers", "workr"}
+ROUTE = {"route", "routes", "api", "apis", "endpoint", "endpoints"}
+MODULE = {"module", "modules"}
+TAB = {"tab", "tabs", "screen", "screens", "page", "pages", "view", "views"}
+FILE = {"file", "files"}
+FUNC = {"function", "functions", "func", "fn"}
+COMPONENT = {"component", "components"}
+OFF = {"band", "bandh", "off", "disable", "stop", "rok", "roko", "deactivate", "pause", "hatao", "bnd"}
+ON = {"chalu", "chaalu", "on", "enable", "start", "shuru", "activate", "resume", "chala", "chalao"}
+IMPERATIVE = {"karo", "kardo", "krdo", "kro", "kar", "kr", "do", "please", "plz", "turn", "switch", "kijiye", "kariye",
+              "karein", "kare", "enable", "disable", "stop", "start", "activate", "deactivate", "rok", "roko", "pause",
+              "resume", "hatao", "chalao", "chala", "shuru"}
+WHERE = {"kahan", "kaha", "kahaan", "where", "kidhar", "location"}
+WHICH = {"kaunsi", "konsi", "kaunsa", "konsa", "kaun", "kon", "which", "what", "kis", "kisme", "kismein"}
+SHOW = {"dikhao", "dikha", "show", "list", "batao", "bata", "sab", "sare", "saare", "all", "display"}
+OPEN = {"kholo", "khol", "open", "jao", "chalo", "go", "navigate", "le"}
+HELP = {"help", "hi", "hello", "hey", "namaste", "madad"}
+STATUS = {"status", "state", "chal", "raha", "rahi", "running", "active", "onn"}
+EXPLAIN = {"karta", "karti", "karte", "does", "explain", "samjhao", "purpose", "kaam", "matlab", "about", "describe"}
+STOP = {"hai", "hain", "h", "hh", "he", "mein", "me", "mai", "ka", "ki", "ke", "ko", "kya", "the", "a", "an", "is", "are",
+        "of", "in", "on", "to", "for", "and", "or", "do", "does", "data", "project", "disha", "autogmap", "me", "my",
+        "hota", "hoti", "se", "par", "pe", "bhi", "aur", "ye", "yeh", "wo", "woh", "it", "this", "that", "which",
+        "what", "where", "how", "many", "please", "plz", "pls", "kar", "kr", "karo", "kro", "ho", "hua", "hue", "rakha",
+        "rakhi", "stored", "store", "kept", "saved", "save", "milta", "milti", "find", "can", "i", "we", "our", "us",
+        "jaata", "jati", "jata", "hote", "with", "from", "by", "be", "been", "there", "here", "rehta", "rehti", "rahta",
+        "hold", "holds", "contain", "contains", "keep", "keeps", "wala", "wali", "wale", "kis", "kisme", "kismein",
+        "tell", "about", "batao", "bata", "dikhao", "dikha", "show", "list", "all", "sab", "sare", "saare", "kaam",
+        "karta", "karti", "karte", "explain", "samjhao", "kaun", "kon", "kaunsi", "konsi", "kaunsa", "konsa", "kahan",
+        "kaha", "kahaan", "kidhar", "matlab", "purpose", "describe"}
+GENERIC = {"agent", "bot", "the", "to", "fetch", "digilocker", "helper", "claude", "with", "disha", "chat"}
+# A few of the team's own words for what the tables and screens call otherwise.
+SYNONYMS = {
+    "lead": ["application", "qualified", "journey"], "dukaan": ["business"], "dukan": ["business"],
+    "shop": ["business"], "shops": ["business"], "message": ["whatsapp"], "chat": ["conversation", "inbox"],
+    "user": ["users"], "login": ["user", "auth"], "template": ["templates"], "campaign": ["campaigns"],
+    "scraping": ["discovery", "autopilot"], "scrape": ["discovery"], "scraper": ["discovery"],
+    "document": ["documents", "onboarding"], "doc": ["document"], "reminder": ["nudge"], "nudge": ["reminder"],
+    "call": ["calls", "recording"], "poster": ["studio", "image"], "branch": ["sbi"], "audit": ["audit"],
+    "setting": ["app_settings", "setting"], "goal": ["growth", "goal"], "click": ["click", "link"],
+}
+# Things that change data and are done on their own screens, not from the chat (v1).
+WRITE_HOWTO: List[Tuple[set, set, str, Dict[str, str]]] = [
+    ({"campaign", "campaigns"}, {"send", "bhejo", "bhej", "bhejein", "bheje", "bhejna", "launch", "chalao", "create", "banao", "new"}, "whatsapp-campaign",
+     {"en": "Campaigns are launched on WhatsApp Campaign: pick the template and audience, preview, then Launch. Large ones wait for a second person's approval.",
+      "hinglish": "Campaign WhatsApp Campaign tab se bhejte hain: template aur audience chuno, preview dekho, phir Launch. Bade campaign ko doosre vyakti ki approval chahiye.",
+      "hi": "कैंपेन WhatsApp Campaign टैब से भेजे जाते हैं: टेम्पलेट और ऑडियंस चुनें, प्रीव्यू देखें, फिर Launch करें।"}),
+    ({"template", "templates", "draft", "drafts"}, {"approve", "submit", "reject", "create", "banao", "likho", "write", "generate"}, "whatsapp-studio",
+     {"en": "Template drafts are written, approved and submitted to Meta in Template Studio (approval gate first).",
+      "hinglish": "Template drafts Template Studio mein likhe, approve aur Meta ko submit kiye jaate hain (pehle approval gate).",
+      "hi": "टेम्पलेट ड्राफ्ट Template Studio में लिखे, approve और Meta को submit किए जाते हैं।"}),
+    ({"user", "users", "access", "account", "accounts"}, {"approve", "create", "add", "banao", "remove", "revoke", "delete"}, "approvals",
+     {"en": "Access requests are approved or revoked by the admin on Access Requests.",
+      "hinglish": "Access requests admin Access Requests tab par approve ya revoke karti hain.",
+      "hi": "Access requests एडमिन Access Requests टैब पर approve या revoke करते हैं।"}),
+    ({"scraping", "discovery", "batch", "scrape", "autopilot"}, {"start", "run", "chalao", "shuru", "stop", "rok", "roko"}, "dashboard",
+     {"en": "Scraping is started or stopped from the Dashboard (Discovery runner and Autopilot panel).",
+      "hinglish": "Scraping Dashboard se start/stop hoti hai (Discovery runner aur Autopilot panel).",
+      "hi": "स्क्रैपिंग Dashboard से शुरू/बंद होती है (Discovery runner और Autopilot panel)।"}),
+    ({"faq", "bot"}, {"teach", "sikhao", "add", "jodo"}, "whatsapp-inbox",
+     {"en": "Teach the bot an FAQ answer from the Inbox (Teach the bot).",
+      "hinglish": "Bot ko FAQ Inbox se sikhate hain (Teach the bot).",
+      "hi": "बॉट को FAQ Inbox से सिखाते हैं (Teach the bot)।"}),
+    ({"document", "documents", "data", "application", "applications", "chat", "message", "messages"},
+     {"delete", "erase", "hatao", "mitao", "remove"}, "agent-quality",
+     {"en": "Deleting people's data is done on purpose, by an admin, from Agent quality → Personal data (or Erase in the Inbox). Not from the chat.",
+      "hinglish": "Logon ka data delete karna admin Agent quality → Personal data (ya Inbox mein Erase) se karti hain, chat se nahi.",
+      "hi": "लोगों का डेटा हटाना एडमिन Agent quality → Personal data (या Inbox में Erase) से करते हैं, चैट से नहीं।"}),
+]
+
+
+def lang_of(text: str) -> str:
+    if re.search(r"[\u0900-\u097F]", text or ""):
+        return "hi"
+    words = set(re.findall(r"[a-z]+", (text or "").lower()))
+    hinglish = {"kitne", "kitni", "kitna", "kaun", "kaunsi", "konsi", "kaunsa", "konsa", "hai", "hain", "karo", "kya",
+                "kahan", "kaha", "dikhao", "mein", "batao", "band", "chalu", "kro", "krdo", "kardo", "hh", "hota",
+                "kis", "sab", "sare", "wala", "kholo", "bhai", "yaar", "nahi", "haan", "kaise", "kyun", "chahiye"}
+    return "hinglish" if words & hinglish else "en"
+
+
+def L(lang: str, en: str, hinglish: str, hi: Optional[str] = None) -> str:
+    if lang == "hi":
+        return hi or hinglish
+    return hinglish if lang == "hinglish" else en
+
+
+def _stem(w: str) -> str:
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss") and w not in _STEM_KEEP:
+        return w[:-1]
+    return w
+
+
+def words(text: str) -> List[str]:
+    """The question's words, lower case, Devanagari mapped to the Hinglish the rules use."""
+    raw = re.findall(r"[A-Za-z0-9_]+|[\u0900-\u097F\-]+", text or "")
+    out = []
+    for w in raw:
+        w = _DEV.get(w, w).lower()
+        out.extend(p for p in w.split("_") if p)
+    return out
+
+
+def ident_tokens(text: str) -> List[str]:
+    """An identifier or a phrase as search tokens: snake_case, CamelCase and words, stemmed."""
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text or "")
+    return [_stem(t) for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 1]
+
+
+# --- Search over the index ----------------------------------------------------------------
+
+_search_cache: Dict[str, object] = {"version": None}
+
+
+def _entries(idx: dict) -> List[dict]:
+    """Every searchable thing in the index, with its tokens by weight."""
+    if _search_cache.get("version") == idx["version"]:
+        return _search_cache["entries"]  # type: ignore[return-value]
+    tab_by_id = {t["id"]: t for t in idx["tabs"]}
+    out: List[dict] = []
+
+    def add(kind, title, name, text, file="", tab="", extra=None):
+        out.append({"kind": kind, "title": title, "file": file, "tab": tab, "text": text, **(extra or {}),
+                    "n": set(ident_tokens(name)), "t": set(ident_tokens(title)), "x": set(ident_tokens(text))})
+
+    for t in idx["tables"]:
+        add("table", t["name"], f"{t['name']} {t['model']}", f"{t['purpose']} columns: {' '.join(t['columns'])}",
+            t["file"], extra={"table": t})
+    for f in idx["files"]:
+        base = f["path"].rsplit("/", 1)[-1][:-3]
+        add("file", f["path"], base, f"{f['module']} {f['doc']}", f["path"], extra={"module": f["module"]})
+    for fn in idx["functions"]:
+        base = fn["file"].rsplit("/", 1)[-1][:-3]
+        add("function", f"{base}.{fn['name']}()", fn["name"], fn["doc"], f"{fn['file']}:{fn['line']}")
+    for r in idx["routes"]:
+        add("route", f"{' '.join(r['methods'])} {r['path']}", r["name"], f"{r['path']} {r['doc']}", r["file"])
+    for t in idx["tabs"]:
+        add("tab", t["label"], f"{t['id']} {t['label']}", f"{t['section']} {t['view']}", t["view_file"], t["id"])
+    for c in idx["components"]:
+        tab = (c.get("tabs") or [""])[0]
+        where = ", ".join(tab_by_id[x]["label"] for x in c.get("tabs", []) if x in tab_by_id)
+        add("component", c["name"], c["name"], f"{c['doc']} {where}", c["file"], tab)
+    for d in idx["docs"]:
+        add("doc", d["heading"], d["heading"], d["file"], d["file"])
+    a = idx["agents"]
+    for s in a["switches"]:
+        add("agent", s["label"], f"{s['key']} {s['label']}", f"{s['does']} {s['model']}", "src/services/agent_controls.py",
+            "agent-quality", {"key": s["key"]})
+    for c in a["context"]:
+        add("context", c["label"], f"{c['key']} {c['label']}", c["about"], "src/services/agent_controls.py", "agent-quality",
+            {"key": c["key"]})
+    for w in a["workers"]:
+        add("worker", w["key"], f"{w['key']} {w['name']}", "worker of " + " ".join(w["parents"]),
+            "src/services/template_workers.py")
+    vocab: Dict[str, List[int]] = {}
+    for i, e in enumerate(out):
+        for tok in e["n"] | e["t"] | e["x"]:
+            vocab.setdefault(tok, []).append(i)
+    _search_cache.update(version=idx["version"], entries=out, vocab=vocab)
+    return out
+
+
+def _terms(ws: List[str]) -> List[Tuple[str, float]]:
+    """Search terms with weights: the question's own words, then their synonyms (lighter)."""
+    out: Dict[str, float] = {}
+    for w in ws:
+        if w in STOP or w in COUNT or w in TABLE or w in OFF or w in ON or w in IMPERATIVE or w in OPEN or len(w) < 2:
+            continue
+        s = _stem(w)
+        out[s] = max(out.get(s, 0), 1.0)
+        for syn in SYNONYMS.get(s, []) + SYNONYMS.get(w, []):
+            for t in ident_tokens(syn):
+                out.setdefault(t, 0.6)
+    return list(out.items())
+
+
+def search(idx: dict, ws: List[str], kinds: Optional[set] = None, k: int = 8) -> List[Tuple[float, dict]]:
+    entries = _entries(idx)
+    vocab: Dict[str, List[int]] = _search_cache["vocab"]  # type: ignore[assignment]
+    terms = _terms(ws)
+    if not terms:
+        return []
+    scores: Dict[int, float] = {}
+    hits: Dict[int, set] = {}
+    for term, weight in terms:
+        keys = [term] if term in vocab else []
+        if len(term) >= 4:
+            keys += [v for v in vocab if v != term and len(v) >= 4 and (v.startswith(term) or term.startswith(v))]
+        for key in keys:
+            exact = key == term
+            for i in vocab[key]:
+                e = entries[i]
+                if kinds and e["kind"] not in kinds:
+                    continue
+                s = 3.0 if key in e["n"] else 2.0 if key in e["t"] else 1.0
+                scores[i] = scores.get(i, 0.0) + s * weight * (1.0 if exact else 0.5)
+                hits.setdefault(i, set()).add(term)
+    main_terms = [t for t, w in terms if w == 1.0]
+    ranked = []
+    for i, s in scores.items():
+        covered = len(hits[i] & set(main_terms)) / max(1, len(main_terms))
+        e = entries[i]
+        bonus = {"table": 1.1, "agent": 1.2, "tab": 1.15, "component": 1.05, "file": 1.0, "route": 0.9,
+                 "function": 0.85, "doc": 0.8, "context": 1.0, "worker": 1.0}[e["kind"]]
+        ranked.append((s * (0.5 + covered) * bonus, e))
+    ranked.sort(key=lambda x: -x[0])
+    return ranked[:k]
+
+
+# --- Cards --------------------------------------------------------------------------------
+
+def _card(lang: str, text: str, **kw) -> dict:
+    return {"tier": "instant", "lang": lang, "text": text, "table": kw.get("table"), "items": kw.get("items") or [],
+            "links": kw.get("links") or [], "sources": kw.get("sources") or [], "action": kw.get("action"),
+            "suggestions": kw.get("suggestions") or [], "intent": kw.get("intent", "")}
+
+
+def _tab_link(idx: dict, tab: str) -> Optional[dict]:
+    t = next((t for t in idx["tabs"] if t["id"] == tab), None)
+    return {"label": t["label"], "tab": tab, "icon": t.get("icon") or "open_in_new"} if t else None
+
+
+def may_switch(user) -> Tuple[bool, str]:
+    role = getattr(user, "role", None)
+    if role == "admin":
+        return True, ""
+    if role == "demo":
+        return False, "The demo account looks at everything and saves nothing, so it cannot switch agents."
+    if role == "member":
+        return False, "You have view-only access, so agents cannot be switched from your account."
+    return False, "Only an admin can switch agents (the same rule as Agent quality → Controls)."
+
+
+def action_card(db: Session, user, kind: str, key: str, on: bool) -> dict:
+    from src.services import agent_controls as ac
+    if kind == "agent":
+        meta = ac.AGENTS[key]
+        current = ac.is_on(db, key)
+        change = meta["on"] if on else meta["off"]
+    else:
+        meta = ac.CONTEXT[key]
+        current = ac.context_on(db, key)
+        change = (f"The template agents get “{meta['about']}” again" if on
+                  else f"The template agents stop getting “{meta['about']}”")
+    allowed, why = may_switch(user)
+    return {"type": "switch", "kind": kind, "key": key, "label": meta["label"], "current": current, "to": bool(on),
+            "change": change, "noop": current == bool(on), "allowed": allowed, "why": why}
+
+
+def _match_switch(idx: dict, ws: List[str]) -> Tuple[List[Tuple[str, str, float]], bool]:
+    """(kind, key, how much of its name the question has) for the agent switches and context
+    sources the question names; the second value says whether exactly one is named in full."""
+    q = {_stem(w) for w in ws}
+    found = []
+    for group, rows in (("agent", idx["agents"]["switches"]), ("context", idx["agents"]["context"])):
+        for r in rows:
+            best = 0.0
+            for name in (r["label"], r["key"]):
+                sig = [t for t in ident_tokens(name) if t not in GENERIC] or ident_tokens(name)
+                if sig:
+                    best = max(best, sum(1 for t in sig if t in q) / len(sig))
+            if best > 0:
+                found.append((group, r["key"], best))
+    found.sort(key=lambda x: -x[2])
+    full = [f for f in found if f[2] >= 0.999]
+    return found, len(full) == 1 or (len(full) > 1 and full[0][2] > full[1][2])
+
+
+def _agent_rows(db: Session, idx: dict) -> List[List]:
+    from src.services import agent_controls as ac
+    st = {a["key"]: a["enabled"] for a in ac.state(db)["agents"]}
+    workers = {p["switch"]: len(p["workers"]) for p in idx["agents"]["parents"] if p["switch"]}
+    return [[s["label"], "ON" if st.get(s["key"], s["default"]) else "OFF", workers.get(s["key"], 0), s["does"]]
+            for s in idx["agents"]["switches"]]
+
+
+def _help(lang: str) -> dict:
+    return _card(lang, L(lang,
+                         "I know DISHA's code: its modules, files and functions, every table, API route, agent and worker. "
+                         "Ask me how many, which table holds what, what something does and where it is. An admin can switch agents on or off from here.",
+                         "Mujhe DISHA ka poora code pata hai: modules, files, functions, har table, API route, agent aur worker. "
+                         "Poochho kitne hain, kaunsi table mein kya hai, kya karta hai aur kahan hai. Admin yahin se agent on/off kar sakti hain.",
+                         "मुझे DISHA का पूरा कोड पता है: मॉड्यूल, फ़ाइलें, फ़ंक्शन, हर टेबल, API रूट, एजेंट और वर्कर। पूछिए कितने हैं, कौन-सी टेबल में क्या है, क्या करता है और कहाँ है।"),
+                 suggestions=SUGGESTIONS, intent="help")
+
+
+SUGGESTIONS = ["Kitne agents hain?", "Leads kaunsi table mein hain?", "Template Writer band karo", "Worker agents dikhao",
+               "Kitni tables hain DB mein?", "Growth plan kahan hai?"]
+
+
+def _count_card(db: Session, idx: dict, lang: str, ws: set) -> Optional[dict]:
+    c = idx["counts"]
+    if ws & TABLE:
+        rows = dci.row_counts(db, [t["name"] for t in idx["tables"]])
+        table = {"columns": ["Table", "Model", "Rows", "File"],
+                 "rows": [[t["name"], t["model"], _rows_text(rows.get(t["name"])), t["file"]] for t in idx["tables"]]}
+        return _card(lang, L(lang, f"The database has **{c['tables']} tables**.",
+                             f"DB mein **{c['tables']} tables** hain.", f"डेटाबेस में **{c['tables']} टेबल** हैं।"),
+                     table=table, sources=["src/models/"], intent="count_tables")
+    if ws & WORKER:
+        return _workers_card(idx, lang)
+    if ws & AGENT_W:
+        return _agents_card(db, idx, lang)
+    if ws & ROUTE:
+        by = {}
+        for r in idx["routes"]:
+            by[r["file"]] = by.get(r["file"], 0) + 1
+        table = {"columns": ["Router file", "Routes"], "rows": sorted([[f, n] for f, n in by.items()], key=lambda r: -r[1])}
+        return _card(lang, L(lang, f"The API has **{c['routes']} routes** in {len(by)} files.",
+                             f"API mein **{c['routes']} routes** hain, {len(by)} files mein.",
+                             f"API में **{c['routes']} रूट** हैं, {len(by)} फ़ाइलों में।"),
+                     table=table, sources=["src/main.py"], intent="count_routes")
+    if ws & MODULE:
+        table = {"columns": ["Module", "Files"], "rows": [[m["name"], len(m["files"])] for m in idx["modules"]]}
+        return _card(lang, L(lang, f"The code is cut into **{c['modules']} modules**.", f"Code **{c['modules']} modules** mein bata hai.",
+                             f"कोड **{c['modules']} मॉड्यूल** में बँटा है।"),
+                     table=table, sources=["src/architecture/modules.py", "ARCHITECTURE.md"], intent="count_modules")
+    if ws & TAB:
+        table = {"columns": ["Tab", "Screen", "Section"], "rows": [[t["label"], t["view"], t["section"]] for t in idx["tabs"]]}
+        return _card(lang, L(lang, f"The website has **{c['tabs']} tabs**.", f"Website mein **{c['tabs']} tabs** hain.",
+                             f"वेबसाइट में **{c['tabs']} टैब** हैं।"),
+                     table=table, links=[_tab_link(idx, t["id"]) for t in idx["tabs"][:6]], sources=["frontend/src/App.tsx"],
+                     intent="count_tabs")
+    if ws & FUNC:
+        return _card(lang, L(lang, f"There are **{c['functions']} public functions** in {c['files']} Python files.",
+                             f"**{c['functions']} public functions** hain, {c['files']} Python files mein.",
+                             f"{c['files']} Python फ़ाइलों में **{c['functions']} पब्लिक फ़ंक्शन** हैं।"),
+                     sources=["src/"], intent="count_functions")
+    if ws & FILE:
+        return _card(lang, L(lang, f"There are **{c['files']} Python files** under src/ and {c['components']} website components.",
+                             f"src/ mein **{c['files']} Python files** hain aur {c['components']} website components.",
+                             f"src/ में **{c['files']} Python फ़ाइलें** हैं और {c['components']} वेबसाइट कॉम्पोनेंट।"),
+                     sources=["src/"], intent="count_files")
+    if ws & COMPONENT:
+        return _card(lang, L(lang, f"The website has **{c['components']} components**.", f"Website mein **{c['components']} components** hain.",
+                             f"वेबसाइट में **{c['components']} कॉम्पोनेंट** हैं।"),
+                     sources=["frontend/src/components/"], intent="count_components")
+    return None
+
+
+def _rows_text(r: Optional[dict]) -> str:
+    if not r or r.get("rows") is None:
+        return "?"
+    return ("~" if r.get("approx") else "") + f"{r['rows']:,}"
+
+
+def _agents_card(db: Session, idx: dict, lang: str) -> dict:
+    c = idx["counts"]
+    rows = _agent_rows(db, idx)
+    on = sum(1 for r in rows if r[1] == "ON")
+    text = L(lang,
+             f"DISHA has **{c['agents']} agents** with an on/off switch ({on} on, {c['agents'] - on} off). "
+             f"{c['parent_agents']} parent agents run **{c['workers']} worker types**.",
+             f"DISHA mein **{c['agents']} agents** hain jinka on/off switch hai ({on} ON, {c['agents'] - on} OFF). "
+             f"{c['parent_agents']} parent agents **{c['workers']} worker types** chalate hain.",
+             f"DISHA में **{c['agents']} एजेंट** हैं जिनका on/off स्विच है ({on} ON, {c['agents'] - on} OFF)। "
+             f"{c['parent_agents']} पैरेंट एजेंट **{c['workers']} वर्कर टाइप** चलाते हैं।")
+    return _card(lang, text, table={"columns": ["Agent", "State", "Workers", "What it does"], "rows": rows},
+                 links=[_tab_link(idx, "agent-quality")], sources=["src/services/agent_controls.py", "src/services/template_workers.py"],
+                 suggestions=["Worker agents dikhao", "Reminder Bot band karo"], intent="agents")
+
+
+def _workers_card(idx: dict, lang: str, parent: Optional[str] = None) -> dict:
+    parents = idx["agents"]["parents"]
+    if parent:
+        parents = [p for p in parents if p["switch"] == parent or p["key"] == parent]
+    rows = []
+    for p in parents:
+        for w in p["workers"]:
+            rows.append([w, p["label"], p["key"]])
+    n = len({r[0] for r in rows})
+    text = (L(lang, f"**{parents[0]['label']}** runs **{n} workers**.", f"**{parents[0]['label']}** ke **{n} workers** hain.",
+              f"**{parents[0]['label']}** के **{n} वर्कर** हैं।") if parent and parents else
+            L(lang, f"There are **{n} worker types**, run by **{len(parents)} parent agents** through typed contracts (template_workers.execute checks who may run which).",
+              f"**{n} worker types** hain, jinhe **{len(parents)} parent agents** chalate hain (template_workers.execute check karta hai kaun kise chala sakta hai).",
+              f"**{n} वर्कर टाइप** हैं, जिन्हें **{len(parents)} पैरेंट एजेंट** चलाते हैं।"))
+    return _card(lang, text, table={"columns": ["Worker", "Parent agent", "Parent key"], "rows": rows},
+                 links=[_tab_link(idx, "agent-quality")], sources=["src/services/template_workers.py"], intent="workers")
+
+
+def _agent_card(db: Session, idx: dict, lang: str, key: str, user) -> dict:
+    from src.services import agent_controls as ac
+    s = next(x for x in idx["agents"]["switches"] if x["key"] == key)
+    on = ac.is_on(db, key)
+    workers = next((p["workers"] for p in idx["agents"]["parents"] if p["switch"] == key), [])
+    state = "ON" if on else "OFF"
+    text = L(lang, f"**{s['label']}** is **{state}**. {s['does']}", f"**{s['label']}** abhi **{state}** hai. {s['does']}",
+             f"**{s['label']}** अभी **{state}** है। {s['does']}")
+    items = [{"title": "Model", "sub": s["model"]}, {"title": "When on", "sub": s["on_means"]},
+             {"title": "When off", "sub": s["off_means"]}]
+    if workers:
+        items.append({"title": "Workers", "sub": ", ".join(workers)})
+    return _card(lang, text, items=items, links=[_tab_link(idx, "agent-quality")],
+                 sources=["src/services/agent_controls.py"], action=action_card(db, user, "agent", key, not on),
+                 intent="agent")
+
+
+def _tables_card(db: Session, idx: dict, lang: str, ws: List[str]) -> dict:
+    found = search(idx, ws, {"table"}, k=5)
+    if not found:
+        return _count_card(db, idx, lang, TABLE)  # type: ignore[return-value]
+    rows = dci.row_counts(db, [e["table"]["name"] for _, e in found])
+    top = found[0][1]["table"]
+    items = [{"title": e["table"]["name"], "sub": (e["table"]["purpose"] or e["table"]["model"])[:200],
+              "file": e["table"]["file"], "meta": f"{_rows_text(rows.get(e['table']['name']))} rows · "
+                                                  f"{', '.join(e['table']['columns'][:8])}"} for _, e in found]
+    text = L(lang, f"Most likely **{top['name']}** ({top['model']}, {top['file']}). The closest tables:",
+             f"Sabse zyada chance **{top['name']}** table ka hai ({top['model']}, {top['file']}). Sabse milti-julti tables:",
+             f"सबसे संभावित टेबल **{top['name']}** है ({top['model']}, {top['file']})। मिलती-जुलती टेबलें:")
+    return _card(lang, text, items=items, sources=[top["file"]], intent="which_table")
+
+
+def _results_card(idx: dict, lang: str, found: List[Tuple[float, dict]]) -> dict:
+    top = found[0][1]
+    items = []
+    for _, e in found[:6]:
+        items.append({"title": e["title"], "sub": (e["text"] or "")[:180], "file": e["file"], "kind": e["kind"],
+                      "tab": e.get("tab") or ""})
+    links = []
+    for _, e in found[:6]:
+        if e.get("tab") and _tab_link(idx, e["tab"]) and e["tab"] not in [l["tab"] for l in links]:
+            links.append(_tab_link(idx, e["tab"]))
+    where = f" ({top['file']})" if top["file"] and top["file"] != top["title"] else ""
+    text = L(lang, f"**{top['title']}**{where}: {(top['text'] or '').strip()[:220]}",
+             f"**{top['title']}**{where}: {(top['text'] or '').strip()[:220]}",
+             f"**{top['title']}**{where}: {(top['text'] or '').strip()[:220]}")
+    return _card(lang, text, items=items, links=links[:3], sources=[e["file"] for _, e in found[:3] if e["file"]],
+                 intent="search")
+
+
+# --- Tier 2: the instant answer -----------------------------------------------------------
+
+STRONG = 6.0   # a search result this good is an answer; below it, Claude is asked
+
+
+def instant(db: Session, question: str, user=None) -> Optional[dict]:
+    """The answer from the index alone, or None when only Claude could answer it."""
+    started = time.perf_counter()
+    card = _instant(db, question, user)
+    if card is not None:
+        card["ms"] = round((time.perf_counter() - started) * 1000, 1)
+    return card
+
+
+def _instant(db: Session, question: str, user) -> Optional[dict]:
+    idx = dci.get()
+    lang = lang_of(question)
+    ws = words(question)
+    wset = set(ws)
+    if not ws or (wset <= HELP | STOP | {"what", "can", "you", "do", "kya", "sakti", "sakte", "ho"} and wset & HELP):
+        return _help(lang)
+    switches, one = _match_switch(idx, ws)
+    wants_off, wants_on = bool(wset & OFF), bool(wset & ON - {"on"}) or ("on" in wset and bool(wset & IMPERATIVE))
+    if "off" in wset and not (wset & IMPERATIVE):
+        wants_off = False   # "is X off?" asks, it does not tell
+    asking = bool(wset & {"kya", "is", "status", "state"}) or question.strip().endswith("?")
+    imperative = bool(wset & IMPERATIVE)
+
+    # 1. Turn an agent or a context source on or off.
+    if switches and (wants_off or wants_on) and (imperative or not asking) and not (wset & COUNT):
+        if not one:
+            options = [(k, key) for k, key, s in switches[:4]]
+            labels = []
+            for kind, key in options:
+                meta = next(x for x in idx["agents"]["switches" if kind == "agent" else "context"] if x["key"] == key)
+                labels.append(meta["label"])
+            verb = "band karo" if wants_off else "chalu karo"
+            return _card(lang, L(lang, "Which one do you mean?", "Kaunsa wala?", "कौन-सा?"),
+                         suggestions=[f"{lab} {verb}" for lab in labels], intent="clarify")
+        kind, key, _ = switches[0]
+        card = action_card(db, user, kind, key, wants_on and not wants_off)
+        if card["noop"]:
+            text = L(lang, f"**{card['label']}** is already **{'ON' if card['current'] else 'OFF'}**.",
+                     f"**{card['label']}** pehle se **{'ON' if card['current'] else 'OFF'}** hai.",
+                     f"**{card['label']}** पहले से **{'ON' if card['current'] else 'OFF'}** है।")
+            return _card(lang, text, links=[_tab_link(idx, "agent-quality")], intent="switch_noop")
+        text = L(lang, f"Turn **{card['label']}** {'ON' if card['to'] else 'OFF'}? It is {'ON' if card['current'] else 'OFF'} now.",
+                 f"**{card['label']}** ko {'ON' if card['to'] else 'OFF'} karein? Abhi {'ON' if card['current'] else 'OFF'} hai.",
+                 f"**{card['label']}** को {'ON' if card['to'] else 'OFF'} करें? अभी {'ON' if card['current'] else 'OFF'} है।")
+        if not card["allowed"]:
+            text += " " + card["why"]
+        return _card(lang, text, action=card, sources=["src/services/agent_controls.py"], intent="switch")
+
+    # 2. Something that writes and is done on its own screen.
+    for objects, verbs, tab, howto in WRITE_HOWTO:
+        if wset & objects and wset & verbs and not (wset & COUNT):
+            return _card(lang, L(lang, howto["en"], howto["hinglish"], howto["hi"]) + " " +
+                         L(lang, "(Not done from the chat in v1.)", "(v1 mein chat se nahi hota.)", "(v1 में चैट से नहीं होता।)"),
+                         links=[_tab_link(idx, tab)], intent="howto")
+
+    # 3. How many.
+    if wset & COUNT or ("how" in wset and "many" in wset):
+        card = _count_card(db, idx, lang, wset)
+        if card:
+            return card
+
+    # 4. Workers (of one parent agent, when one is named).
+    if wset & WORKER:
+        parent = switches[0][1] if switches and one and switches[0][0] == "agent" else None
+        if parent and not any(p["switch"] == parent for p in idx["agents"]["parents"]):
+            parent = None
+        return _workers_card(idx, lang, parent)
+
+    # 5. One agent: what it does, whether it is on.
+    if switches and one and switches[0][0] == "agent":
+        return _agent_card(db, idx, lang, switches[0][1], user)
+    if switches and one and switches[0][0] == "context":
+        from src.services import agent_controls as ac
+        c = next(x for x in idx["agents"]["context"] if x["key"] == switches[0][1])
+        card = action_card(db, user, "context", c["key"], not ac.context_on(db, c["key"]))
+        return _card(lang, f"**{c['label']}** ({'ON' if card['current'] else 'OFF'}): {c['about']}.", action=card,
+                     links=[_tab_link(idx, "agent-quality")], sources=["src/services/agent_controls.py"], intent="context")
+
+    # 6. All the agents.
+    if wset & AGENT_W:
+        return _agents_card(db, idx, lang)
+
+    # 7. Which table holds what.
+    if wset & TABLE:
+        subject = [w for w in ws if w not in TABLE and w not in STOP and w not in COUNT]
+        return _tables_card(db, idx, lang, subject) if subject else _count_card(db, idx, lang, TABLE)
+
+    # 8. Open a tab.
+    if wset & OPEN or wset & {"dikhao"}:
+        tab_hit = search(idx, ws, {"tab"}, k=1)
+        if tab_hit and tab_hit[0][0] >= 3:
+            t = tab_hit[0][1]
+            return _card(lang, L(lang, f"Opening **{t['title']}**.", f"**{t['title']}** khol rahi hoon.", f"**{t['title']}** खोल रही हूँ।"),
+                         links=[_tab_link(idx, t["tab"])], sources=[t["file"]], intent="open", )
+
+    # 9. Routes, modules, or anything else in the index.
+    kinds = {"route"} if wset & ROUTE else {"file"} if wset & MODULE else None
+    found = search(idx, ws, kinds, k=8)
+    if found and found[0][0] >= STRONG:
+        return _results_card(idx, lang, found)
+    return None
+
+
+# --- Tier 3: Claude -----------------------------------------------------------------------
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+_NUMBER = re.compile(r"\+?\d[\d\s-]{5,}\d")
+_PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+
+
+def redact(text: str, names: List[str] = ()) -> str:
+    """No emails, phone or ID numbers and no team member's name ever reach Claude."""
+    t = _EMAIL.sub("[email]", text or "")
+    t = _PAN.sub("[id]", t)
+    t = _NUMBER.sub("[number]", t)
+    for n in names:
+        for part in (n or "").split():
+            if len(part) >= 3:
+                t = re.sub(rf"\b{re.escape(part)}\b", "[name]", t, flags=re.IGNORECASE)
+    return " ".join(t.split())[:MAX_QUESTION]
+
+
+def _team_names(db: Session) -> List[str]:
+    from src.models import User
+    try:
+        return [n for (n,) in db.query(User.full_name).all() if n]
+    except Exception:
+        db.rollback()
+        return []
+
+
+def _entry_line(e: dict) -> str:
+    kind = e["kind"]
+    if kind == "table":
+        t = e["table"]
+        line = f"[table] {t['name']} (model {t['model']}, {t['file']}): {t['purpose']} | columns: {', '.join(t['columns'][:25])}"
+    else:
+        line = f"[{kind}] {e['title']}" + (f" ({e['file']})" if e["file"] and e["file"] != e["title"] else "") + \
+               (f": {e['text']}" if e["text"] else "") + (f" | tab: {e['tab']}" if e.get("tab") else "")
+        if kind == "agent":
+            line += f" | key: {e['key']}"
+        if kind == "context":
+            line += f" | context key: {e['key']}"
+    return " ".join(line.split())[:420]
+
+
+def build_prompt(db: Session, question: str, lang: str) -> Tuple[str, int]:
+    """The compact prompt for Claude: rules, the top index entries for this question, the question."""
+    idx = dci.get()
+    ws = words(question)
+    found = search(idx, ws, k=TOP_K)
+    lines = [_entry_line(e) for _, e in found]
+    c = idx["counts"]
+    head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
+            f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "
+            f"{c['workers']} worker types, {c['tabs']} tabs ({', '.join(t['id'] for t in idx['tabs'])}).")
+    if set(ws) & (AGENT_W | WORKER | OFF | ON):
+        head += " [agents] " + "; ".join(f"{s['key']}={s['label']}" for s in idx["agents"]["switches"])
+    facts = [head]
+    used = len(head)
+    for line in lines:
+        if used + len(line) > MAX_CONTEXT_CHARS:
+            break
+        facts.append(line)
+        used += len(line)
+    language = {"hi": "Hindi (Devanagari)", "hinglish": "Hinglish (Hindi in Latin letters)", "en": "English"}[lang]
+    prompt = (
+        "You answer the DISHA team's questions about their own app's code. Use ONLY the facts below; if they do not "
+        "cover the question, say so in one line and name the file or tab to look at. Never invent files, tables or "
+        "figures. Never write names, phone numbers or emails.\n"
+        f"Reply in {language}, at most 120 words, plain text (**bold** allowed).\n"
+        "You cannot change anything. If the user asks to turn an agent or a context source on or off, or to open a "
+        "screen, propose it as the action and the app will ask them to confirm.\n"
+        'Reply with JSON only: {"answer": "...", "action": null} where action may be '
+        '{"kind": "agent"|"context", "key": "<key from the facts>", "on": true|false} or {"kind": "open", "tab": "<tab id>"}.\n'
+        "Facts:\n" + "\n".join(f"- {f}" for f in facts) + f"\nQuestion: {question}\n"
+    )
+    return prompt, (len(prompt) + 3) // 4
+
+
+def _norm(question: str) -> str:
+    return " ".join(words(question))
+
+
+def cache_key(question: str, lang: str) -> str:
+    return hashlib.sha1(f"{_norm(question)}|{lang}|{dci.get()['version']}".encode()).hexdigest()[:40]
+
+
+def _setting(db: Session, key: str) -> Optional[str]:
+    from src.models import AppSetting
+    row = db.query(AppSetting).filter(AppSetting.key == key).first()
+    return row.value if row else None
+
+
+def _put_setting(db: Session, key: str, value: str) -> None:
+    from src.models import AppSetting
+    row = db.query(AppSetting).filter(AppSetting.key == key).first()
+    if row is None:
+        row = AppSetting(key=key)
+        db.add(row)
+    row.value = value
+    db.commit()
+
+
+def _cache(db: Session) -> dict:
+    try:
+        return json.loads(_setting(db, CACHE_KEY) or "{}")
+    except ValueError:
+        return {}
+
+
+def bridge_alive(db: Session) -> bool:
+    try:
+        at = _aware(datetime.fromisoformat(_setting(db, BRIDGE_KEY) or ""))
+    except ValueError:
+        return False
+    return at is not None and _now() - at < BRIDGE_ALIVE
+
+
+def beat(db: Session) -> None:
+    """The bridge is running: written at most every 20 seconds."""
+    try:
+        at = _aware(datetime.fromisoformat(_setting(db, BRIDGE_KEY) or ""))
+    except ValueError:
+        at = None
+    if at is None or _now() - at >= HEARTBEAT_EVERY:
+        _put_setting(db, BRIDGE_KEY, _now().isoformat())
+
+
+def used_today(db: Session) -> int:
+    from src.services import claude_budget
+    return int(claude_budget.summary(db)["today_ist"]["by_kind"].get(BUDGET_KIND, 0))
+
+
+def claude_status(db: Session) -> dict:
+    from src.services import agent_controls, claude_budget
+    used = used_today(db)
+    room = max(0, min(claude_budget.room(db), claude_cap() - used))
+    switched_on = claude_configured() and agent_controls.is_on(db, AGENT)
+    alive = bridge_alive(db)
+    return {"enabled": switched_on, "bridge_alive": alive, "used_today": used, "cap_today": claude_cap(),
+            "left_today": room, "available": switched_on and alive and room > 0}
+
+
+def _unavailable(lang: str, st: dict) -> str:
+    if not st["enabled"]:
+        return L(lang, "I could not find this in the project index, and Claude is turned off for the chat.",
+                 "Project index mein iska jawab nahi mila, aur chat ke liye Claude band hai.",
+                 "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और चैट के लिए Claude बंद है।")
+    if not st["bridge_alive"]:
+        return L(lang, "I could not find this in the project index, and Claude is not reachable right now (the server's Claude bridge is not running). Instant answers still work.",
+                 "Project index mein iska jawab nahi mila, aur Claude abhi nahi mil raha (server par Claude bridge nahi chal raha). Instant answers chalte rahenge.",
+                 "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और Claude अभी उपलब्ध नहीं है (सर्वर पर Claude bridge नहीं चल रहा)। Instant जवाब चलते रहेंगे।")
+    return L(lang, "I could not find this in the project index, and today's Claude budget for the chat is used up. Instant answers still work.",
+             "Project index mein iska jawab nahi mila, aur aaj ka chat ka Claude budget khatam ho gaya. Instant answers chalte rahenge.",
+             "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और आज का चैट का Claude बजट ख़त्म हो गया। Instant जवाब चलते रहेंगे।")
+
+
+def _fallback_items(idx: dict, question: str) -> List[dict]:
+    found = search(idx, words(question), k=4)
+    return [{"title": e["title"], "sub": (e["text"] or "")[:160], "file": e["file"], "kind": e["kind"], "tab": e.get("tab") or ""}
+            for _, e in found]
+
+
+def _claude_card(db: Session, user, lang: str, answer: dict, cached: bool = False) -> dict:
+    idx = dci.get()
+    action, links = None, []
+    a = answer.get("action")
+    if isinstance(a, dict):
+        if a.get("kind") in ("agent", "context"):
+            action = action_card(db, user, a["kind"], a["key"], bool(a.get("on")))
+        elif a.get("kind") == "open" and _tab_link(idx, a.get("tab", "")):
+            links.append(_tab_link(idx, a["tab"]))
+    card = _card(lang, answer.get("answer", ""), action=action, links=links, intent="claude")
+    card.update(tier="claude", cached=cached)
+    return card
+
+
+def ask(db: Session, user, question: str) -> dict:
+    """The chat's answer: instant when the index settles it, else from the cache, else queued for
+    Claude ({"pending": id}), else a polite note with the closest index entries."""
+    question = " ".join((question or "").split())[:MAX_QUESTION]
+    card = instant(db, question, user)
+    if card is not None:
+        return card
+    lang = lang_of(question)
+    idx = dci.get()
+    names = _team_names(db)
+    clean = redact(question, names)
+    key = cache_key(clean, lang)
+    hit = _cache(db).get(key)
+    if hit:
+        return _claude_card(db, user, lang, hit, cached=True)
+    st = claude_status(db)
+    if getattr(user, "role", None) == "demo":
+        st = {**st, "available": False, "enabled": False}
+    if not st["available"]:
+        c = _card(lang, _unavailable(lang, st), items=_fallback_items(idx, question), intent="no_claude")
+        c["claude"] = st
+        return c
+    from src.models.chat import ChatQuestion
+    _tidy(db)
+    uid = getattr(user, "user_id", None) or "anonymous"
+    waiting = db.query(ChatQuestion).filter(ChatQuestion.user_id == uid,
+                                            ChatQuestion.status.in_(("waiting", "asking"))).count()
+    if waiting >= WAITING_PER_USER:
+        return _card(lang, L(lang, "Claude is still on your earlier questions; ask again in a moment.",
+                             "Claude abhi aapke pichhle sawalon par hai; thodi der mein phir poochiye.",
+                             "Claude अभी आपके पिछले सवालों पर है; थोड़ी देर में फिर पूछिए।"), intent="busy")
+    prompt, tokens = build_prompt(db, clean, lang)
+    row = ChatQuestion(id=uuid.uuid4().hex[:16], user_id=uid, status="waiting", lang=lang, question=clean,
+                       prompt=prompt, cache_key=key, context_tokens=tokens)
+    db.add(row)
+    db.commit()
+    return {"tier": "claude", "pending": row.id, "lang": lang, "context_tokens": tokens,
+            "text": L(lang, "Claude is thinking…", "Claude soch raha hai…", "Claude सोच रहा है…"), "claude": st}
+
+
+def status(db: Session, user, qid: str) -> Optional[dict]:
+    from src.models.chat import ChatQuestion
+    _tidy(db)
+    row = db.query(ChatQuestion).filter(ChatQuestion.id == qid).first()
+    if row is None or row.user_id != (getattr(user, "user_id", None) or "anonymous"):
+        return None
+    if row.status == "answered" and isinstance(row.answer, dict):
+        return {"id": row.id, "status": "answered", "card": _claude_card(db, user, row.lang, row.answer)}
+    if row.status == "failed":
+        why = (row.answer or {}).get("why") if isinstance(row.answer, dict) else None
+        return {"id": row.id, "status": "failed",
+                "card": _card(row.lang, why or L(row.lang, "Claude could not answer this time.", "Claude is baar jawab nahi de paya.",
+                                                 "Claude इस बार जवाब नहीं दे पाया।"),
+                              items=_fallback_items(dci.get(), row.question), intent="claude_failed")}
+    return {"id": row.id, "status": row.status}
+
+
+def _fail(row, why: str) -> None:
+    row.status = "failed"
+    row.prompt = None
+    row.answer = {"why": why}
+
+
+def _tidy(db: Session) -> None:
+    """Give up on questions nobody is answering, and forget finished ones after 15 minutes."""
+    from src.models.chat import ChatQuestion
+    now = _now()
+    changed = False
+    alive = None
+    for row in db.query(ChatQuestion).all():
+        created, updated = _aware(row.created_at) or now, _aware(row.updated_at) or now
+        if row.status in ("answered", "failed") and now - updated > KEEP_DONE:
+            db.delete(row)
+            changed = True
+        elif row.status == "asking" and now - updated > ASK_TIMEOUT:
+            _fail(row, "Claude took too long to answer.")
+            changed = True
+        elif row.status == "waiting" and now - created > timedelta(seconds=45):
+            alive = bridge_alive(db) if alive is None else alive
+            if not alive or now - created > ASK_TIMEOUT:
+                _fail(row, "Claude is not reachable right now (the server's Claude bridge is not running).")
+                changed = True
+    if changed:
+        db.commit()
+
+
+# --- The host bridge's side ---------------------------------------------------------------
+
+def pending(db: Session) -> List[dict]:
+    """For scripts/run_chat_bridge.sh: the questions to put to Claude now (marked as being asked),
+    each with its prompt. Also the bridge's heartbeat."""
+    from src.models.chat import ChatQuestion
+    beat(db)
+    _tidy(db)
+    rows = (db.query(ChatQuestion).filter(ChatQuestion.status == "waiting")
+            .order_by(ChatQuestion.created_at).limit(PER_RUN).all())
+    out = []
+    for row in rows:
+        if not claude_status(db)["available"]:
+            _fail(row, "Today's Claude budget for the chat is used up.")
+            continue
+        row.status = "asking"
+        out.append({"id": row.id, "prompt": row.prompt or ""})
+    db.commit()
+    return out
+
+
+
+def wait_pending(db: Session, wait: float, step: float = 1.0) -> List[dict]:
+    """pending(), but waiting up to `wait` seconds for a question to come: the bridge starts one
+    process a minute while nobody asks (starting Python in the container every 2 s cost seconds of
+    CPU each time), and a new question is still picked up within `step` seconds."""
+    from src.models.chat import ChatQuestion
+    end = time.monotonic() + max(0.0, wait)
+    out = pending(db)
+    while not out and time.monotonic() < end:
+        db.rollback()                                   # no transaction held open while waiting
+        time.sleep(step)
+        if db.query(ChatQuestion.id).filter(ChatQuestion.status == "waiting").first() is not None:
+            out = pending(db)
+    db.rollback()
+    return out
+
+def _parse(claude_output: str) -> dict:
+    text = claude_output or ""
+    try:
+        outer = json.loads(text)
+        if isinstance(outer, dict) and isinstance(outer.get("result"), str):
+            text = outer["result"]
+        elif isinstance(outer, dict) and "answer" in outer:
+            return outer
+    except ValueError:
+        pass
+    m = re.search(r"\{.*\}", text, re.S)
+    if m:
+        try:
+            inner = json.loads(m.group(0))
+            if isinstance(inner, dict) and isinstance(inner.get("answer"), str):
+                return inner
+        except ValueError:
+            pass
+    return {"answer": text.strip(), "action": None}
+
+
+def validate(raw: dict) -> dict:
+    """Claude's reply as the app will show it: its answer cut to size with no emails or phone
+    numbers, and an action only if it is one the chat may offer (an agent switch, a context
+    source, or opening a tab that exists)."""
+    from src.services import agent_controls as ac
+    answer = raw.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("no answer")
+    answer = _EMAIL.sub("[email]", answer)
+    answer = re.sub(r"\+?\d[\d\s-]{8,}\d", "[number]", answer).strip()[:MAX_ANSWER]
+    action = raw.get("action")
+    ok = None
+    if isinstance(action, dict):
+        kind = action.get("kind")
+        if kind == "agent" and action.get("key") in ac.AGENTS and isinstance(action.get("on"), bool):
+            ok = {"kind": "agent", "key": action["key"], "on": action["on"]}
+        elif kind == "context" and action.get("key") in ac.CONTEXT and isinstance(action.get("on"), bool):
+            ok = {"kind": "context", "key": action["key"], "on": action["on"]}
+        elif kind == "open" and any(t["id"] == action.get("tab") for t in dci.get()["tabs"]):
+            ok = {"kind": "open", "tab": action["tab"]}
+    return {"answer": answer, "action": ok}
+
+
+def ingest(db: Session, qid: str, claude_output: str) -> dict:
+    """For the bridge: Claude's reply to one question. Recorded against the budget, checked, kept
+    for the person to read (and in the cache), the prompt cleared."""
+    from src.models.chat import ChatQuestion
+    from src.services import claude_budget
+    claude_budget.record(db, BUDGET_KIND, claude_output)
+    row = db.query(ChatQuestion).filter(ChatQuestion.id == qid).first()
+    if row is None:
+        return {"ok": False, "why": "no such question"}
+    try:
+        outer = json.loads(claude_output or "{}")
+        failed = isinstance(outer, dict) and outer.get("is_error")
+    except ValueError:
+        failed = False
+    try:
+        if failed:
+            raise ValueError("Claude CLI reported an error")
+        answer = validate(_parse(claude_output))
+    except ValueError as e:
+        _fail(row, "Claude could not answer this time.")
+        db.commit()
+        return {"ok": False, "why": str(e)}
+    row.status = "answered"
+    row.answer = answer
+    row.prompt = None
+    cache = _cache(db)
+    cache[row.cache_key] = answer
+    if len(cache) > CACHE_MAX:
+        cache = dict(list(cache.items())[-CACHE_MAX:])
+    db.commit()
+    _put_setting(db, CACHE_KEY, json.dumps(cache, ensure_ascii=False))
+    return {"ok": True, "id": qid}
+
+
+# --- The confirmed action -----------------------------------------------------------------
+
+class NotAllowed(Exception):
+    pass
+
+
+def confirm(db: Session, user, kind: str, key: str, on: bool) -> dict:
+    """Carry out a switch the person confirmed: the same change and record as Agent quality →
+    Controls (agent_controls keeps who and when; the audit log keeps the request)."""
+    from src.services import agent_controls as ac
+    allowed, why = may_switch(user)
+    if not allowed:
+        raise NotAllowed(why)
+    if kind == "agent":
+        ac.set_agent(db, key, on, user.email)
+        label = ac.AGENTS[key]["label"]
+    elif kind == "context":
+        ac.set_context(db, key, on, user.email)
+        label = ac.CONTEXT[key]["label"]
+    else:
+        raise KeyError(kind)
+    card = action_card(db, user, kind, key, on)
+    return {"ok": True, "label": label, "on": card["current"], "change": card["change"]}
+
+
+def summary(db: Session, user) -> dict:
+    idx = dci.get()
+    allowed, why = may_switch(user)
+    return {"counts": idx["counts"], "version": idx["version"], "claude": claude_status(db),
+            "can_switch": allowed, "why_not": why, "suggestions": SUGGESTIONS}
+
+
+def main(argv: List[str]) -> int:
+    from src.database import SessionLocal
+    if not argv or argv[0] not in ("pending", "ingest", "ask"):
+        sys.stderr.write("usage: python -m src.services.disha_chat pending [--wait SECONDS] | ingest <id> < claude.json | ask <question>\n")
+        return 2
+    db = SessionLocal()
+    try:
+        if argv[0] == "pending":
+            wait = float(argv[2]) if len(argv) > 2 and argv[1] == "--wait" else 0.0
+            sys.stdout.write(json.dumps(wait_pending(db, min(wait, 90.0)), ensure_ascii=False) + "\n")
+        elif argv[0] == "ingest":
+            sys.stdout.write(json.dumps(ingest(db, argv[1], sys.stdin.read()), ensure_ascii=False) + "\n")
+        else:
+            from types import SimpleNamespace
+            card = instant(db, " ".join(argv[1:]), SimpleNamespace(role="member", user_id="cli", email="cli"))
+            sys.stdout.write(json.dumps(card, ensure_ascii=False, default=str, indent=1) + "\n")
+        return 0
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

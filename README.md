@@ -155,6 +155,12 @@ Google Maps ──► Businesses ──► WhatsApp campaign ──► "Interest
   - an on/off **switch for every automatic action**;
   - **System health**, which shows whether the website, worker and scraper are alive;
   - an audit log of every change.
+- **Chat with DISHA** (the round chat button at the bottom right of every screen):
+  - answers questions about DISHA itself in Hinglish, Hindi or English: which table holds
+    what, how many agents and workers there are and what each does, where a feature or a
+    function is;
+  - an admin can switch an agent or a context source on or off from it (after a confirm
+    card); see [Chat with DISHA](#chat-with-disha) under Operating it.
 
 ---
 
@@ -369,6 +375,44 @@ separate staging copy in which nothing can reach a real person.
 - **Retention.** Admin-confirmed deletion of personal data after a set period.
   Server files are deleted, Drive copies are moved to the trash, and message text is
   redacted.
+
+### Chat with DISHA
+
+The chat button (`frontend/src/components/DishaChat.tsx`, `src/routers/chat.py`,
+`src/services/disha_chat.py`) answers in three steps, cheapest first:
+
+1. **Project index** (`src/services/disha_chat_index.py`). Built from the code when the app
+   starts, not written by hand: every table (from the models, with live row counts), API
+   route, module, file and public function (from their docstrings), agent switch, context
+   source and worker type (and which agent runs it, read from `template_workers.execute`).
+   The screens, components and README/knowledge headings come from
+   `src/services/disha_chat_static.json`, because the image has no frontend sources. After
+   changing the frontend or the docs, refresh it with
+   `python -m src.services.disha_chat_index --write-static` (a test fails until you do).
+2. **Instant answers** (no model, a few milliseconds): counts, which table holds what,
+   agents and workers, what something does and where, opening a screen, and agent switches.
+3. **Claude** for the rest: the question (emails, phone and ID numbers and team members'
+   names taken out) and the 8 closest index entries, about 800 tokens in all, wait in
+   `disha_chat_questions` for the host bridge `scripts/run_chat_bridge.sh`, which asks Claude
+   CLI (Haiku, one turn, no tools) as mansi. Answers are cached by question; the same question
+   again costs nothing. At most `CHAT_CLAUDE_MAX_PER_DAY` (20) a day, inside DISHA's Claude
+   budget; the switch "Chat with DISHA (Claude)" in Agent Quality → Controls turns it off.
+   Without the bridge, or once the budget is used, the chat says so and keeps the instant
+   answers.
+
+What it can change: only agent switches and context sources, only for an admin (the same rule
+as Agent Quality → Controls), only after a confirm card; each change is in the switch history
+and the audit log. Claude may propose such a switch, never make one. Everything else that
+writes (sending a campaign, approving or submitting templates, editing leads, users, deleting
+data, teaching the bot) is a link to its own screen with a one-line how-to, not done from the
+chat. History is kept in the browser tab only.
+
+Setup on the server, once, in mansi's own crontab (`crontab -e` as mansi, never root):
+
+```
+@reboot   $HOME/AUTOGMAP/scripts/run_chat_bridge.sh >> $HOME/autogmap_chat_bridge.log 2>&1
+* * * * * $HOME/AUTOGMAP/scripts/run_chat_bridge.sh >> $HOME/autogmap_chat_bridge.log 2>&1
+```
 
 ---
 
