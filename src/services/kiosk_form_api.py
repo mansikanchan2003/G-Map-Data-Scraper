@@ -108,6 +108,16 @@ def leads(force: bool = False) -> Dict:
         return {"configured": True, "leads": _cache["leads"], "error": _cache["error"], "read_at": _cache["read_at"]}
 
 
+def warm_in_background() -> None:
+    """
+    Reads the form's leads once in the background when the API starts (24 Dec 2026, the latency
+    review), so the first person to open Applications after a deploy or restart does not wait the
+    ~4.7 s the first read takes (measured on live); later reads are the stale-while-refresh above.
+    """
+    if configured():
+        threading.Thread(target=leads, name="kiosk-form-leads-warm", daemon=True).start()
+
+
 def reset_cache() -> None:
     with _lock:
         _cache.update(at=0.0, leads=None, error=None, read_at=None, refreshing=False)

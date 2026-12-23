@@ -8,9 +8,17 @@ from src.config import settings
 # SQLite uses check_same_thread=False for single-file dev usage.
 # ---------------------------------------------------------------------------
 
+# PostgreSQL's JIT compiler is off for our connections (24 Dec 2026, the latency review).
+# Our tables are small (the largest, businesses, ~70k rows), but a query with correlated
+# subqueries is costed above jit_above_cost, and compiling it took 1.1 s of a 1.3 s query
+# (the Studio's template performance, measured on live: 1,468 ms with JIT, 185 ms without).
+# Turning it off per connection needs no change to the server's own settings.
+POSTGRES_CONNECT_ARGS = {"options": "-c jit=off"}
+
 if settings.is_postgresql:
     engine = create_engine(
         settings.database_url,
+        connect_args=POSTGRES_CONNECT_ARGS,
         pool_size=5,
         max_overflow=10,
         pool_pre_ping=True,       # detect stale connections before use

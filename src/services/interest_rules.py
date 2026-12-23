@@ -30,8 +30,9 @@ def _their_messages(db: Session, phone: str) -> int:
     return db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == phone, WhatsAppMessage.direction == "IN").count()
 
 
-def rate(db: Session, conv) -> dict:
-    """{"level", "reason", "by": "rules"} for this conversation."""
+def rate(db: Session, conv, said: Optional[int] = None) -> dict:
+    """{"level", "reason", "by": "rules"} for this conversation. `said`, when the caller counted
+    their messages for many people at once (the Applications list), saves a query per person."""
     from src.services import dispositions as dz
     data = conv.bot_data or {}
     step = conv.bot_step or ""
@@ -54,7 +55,8 @@ def rate(db: Session, conv) -> dict:
         return out("high", "Can invest and reached the documents step")
     if data.get("can_invest") is False:
         return out("low", "Cannot invest ₹3–5 lakh")
-    said = _their_messages(db, conv.phone)
+    if said is None:
+        said = _their_messages(db, conv.phone)
     if data.get("education") or data.get("coverage"):
         return out("medium", "Gave their PIN and education")
     if said >= 3:
@@ -62,12 +64,12 @@ def rate(db: Session, conv) -> dict:
     return out("low", "Only tapped Interested, then went quiet")
 
 
-def of(db: Session, conv) -> Optional[dict]:
+def of(db: Session, conv, said: Optional[int] = None) -> Optional[dict]:
     """Claude's earlier rating where there is one, else the rules'."""
     if conv is None:
         return None
     from src.services import claude_answers
-    return claude_answers.interest_of(conv) or rate(db, conv)
+    return claude_answers.interest_of(conv) or rate(db, conv, said)
 
 
 def interested(db: Session, conv) -> bool:

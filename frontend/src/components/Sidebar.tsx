@@ -5,6 +5,7 @@ import type { HealthStatus } from '../api';
 import type { NavTab } from './Header';
 import { canOpen } from '../utils/permissions';
 import { fetchInboxSummary } from '../api/inbox';
+import { hoverTab } from '../lib/prefetch';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -197,6 +198,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.id}
                 onClick={() => onTabChange(item.id)}
+                onMouseEnter={() => hoverTab(item.id)}
+                onMouseLeave={() => hoverTab(null)}
+                onFocus={() => hoverTab(item.id)}
                 className={`flex items-center gap-3 px-3 py-2.5 text-xs font-mono-code rounded transition-colors duration-150 text-left w-full cursor-pointer ${
                   isActive
                     ? 'bg-sky-950/60 text-sky-400 border-l-2 border-sky-500 font-bold shadow-sm'

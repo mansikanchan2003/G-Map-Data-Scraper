@@ -196,10 +196,14 @@ def _known(conv: WhatsAppConversation) -> List[str]:
     return out
 
 
-def _their_questions(db: Session, conv: WhatsAppConversation, messages: List[WhatsAppMessage]) -> List[str]:
+_UNSET = object()
+
+
+def _their_questions(db: Session, conv: WhatsAppConversation, messages: List[WhatsAppMessage],
+                     ticket=_UNSET) -> List[str]:
     from src.services import tickets
     out = []
-    t = tickets.open_ticket(db, conv.phone)
+    t = tickets.open_ticket(db, conv.phone) if ticket is _UNSET else ticket
     if t and (t.latest_question or t.question):
         out.append((t.latest_question or t.question).strip()[:200])
     for m in reversed(messages):
@@ -211,18 +215,48 @@ def _their_questions(db: Session, conv: WhatsAppConversation, messages: List[Wha
     return out
 
 
-def _missing_docs(db: Session, conv: WhatsAppConversation) -> List[str]:
+def _missing_docs(db: Session, conv: WhatsAppConversation, keys: Optional[List[str]] = None) -> List[str]:
     from src.services import onboarding_bot as bot
-    keys = [k for (k,) in db.query(OnboardingDocument.doc_type).filter(OnboardingDocument.phone == conv.phone)]
+    if keys is None:
+        keys = [k for (k,) in db.query(OnboardingDocument.doc_type).filter(OnboardingDocument.phone == conv.phone)]
     done = bot.rows_done(keys)
     return [d["label"] for d in bot.required_for(conv) if d["key"] not in done]
 
 
 # --- The plan -------------------------------------------------------------------------------------
 
+def _prefetch(db: Session, phones: List[str]) -> dict:
+    """
+    What for_lead reads about each lead, for many leads in five queries (24 Dec 2026, the latency
+    review): read one lead at a time, the plan for ~80 leads took ~380 queries and half a second,
+    on Who to call today, the Inbox's calls and the action queue alike. Same rows, same order.
+    """
+    from src.models.inbox import AttentionTicket
+    from src.services import opt_out
+    out = {"opt_out": {}, "messages": {}, "timed": {}, "doc_types": {}, "ticket": {}}
+    if not phones:
+        return out
+    out["opt_out"] = opt_out.entries(db, phones)
+    for m in (db.query(WhatsAppMessage).filter(WhatsAppMessage.phone.in_(phones))
+              .order_by(WhatsAppMessage.created_at)):
+        out["messages"].setdefault(m.phone, []).append(m)
+    for f in (db.query(FollowUp).filter(FollowUp.phone.in_(phones), FollowUp.status.in_(("scheduled", "waiting")),
+                                         FollowUp.purpose.in_(TIMED_PURPOSES))
+              .order_by(FollowUp.due_at)):
+        out["timed"].setdefault(f.phone, f)          # the first due, as .first() picked
+    for phone, kind in db.query(OnboardingDocument.phone, OnboardingDocument.doc_type).filter(
+            OnboardingDocument.phone.in_(phones)):
+        out["doc_types"].setdefault(phone, []).append(kind)
+    for t in (db.query(AttentionTicket).filter(AttentionTicket.phone.in_(phones), AttentionTicket.resolved_at.is_(None))
+              .order_by(AttentionTicket.raised_at.desc())):
+        out["ticket"].setdefault(t.phone, t)         # the latest raised, as tickets.open_ticket
+    return out
+
+
 def for_lead(db: Session, conv: WhatsAppConversation, now: Optional[datetime] = None,
-             fallback_window: Optional[int] = None) -> dict:
-    """This lead's call plan: whether a call is due, when, why, and what to talk about."""
+             fallback_window: Optional[int] = None, pre: Optional[dict] = None) -> dict:
+    """This lead's call plan: whether a call is due, when, why, and what to talk about.
+    `pre` is _prefetch for many leads at once (due); without it each part is read for this lead."""
     from src.services import opt_out
 
     now = now or inbox.now()
@@ -235,20 +269,25 @@ def for_lead(db: Session, conv: WhatsAppConversation, now: Optional[datetime] = 
 
     if conv.documents_submitted_at:
         return none(f"Documents aa gaye hain: lead ab {dz.HANDED_TO} ke paas hai.")
-    if opt_out.blocks_followups(opt_out.entry(db, conv.phone)):
+    entry = pre["opt_out"].get(conv.phone) if pre is not None else opt_out.entry(db, conv.phone)
+    if opt_out.blocks_followups(entry):
         return none("Unhone contact na karne ko kaha hai.")
     if sub and sub.closes:
         return none(f"Lead “{sub.label}” ke saath band ho chuki hai.")
 
-    messages = (db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == conv.phone)
-                .order_by(WhatsAppMessage.created_at).all())
+    if pre is not None:
+        messages = pre["messages"].get(conv.phone, [])
+    else:
+        messages = (db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == conv.phone)
+                    .order_by(WhatsAppMessage.created_at).all())
     last_in = next((m for m in reversed(messages) if m.direction == "IN"), None)
     last_ours = next((m for m in reversed(messages) if m.direction == "OUT"), None)
 
     # A time they asked for comes first, kept as it is.
-    timed = (db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status.in_(("scheduled", "waiting")),
-                                       FollowUp.purpose.in_(TIMED_PURPOSES))
-             .order_by(FollowUp.due_at).first())
+    timed = pre["timed"].get(conv.phone) if pre is not None else (
+        db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.status.in_(("scheduled", "waiting")),
+                                  FollowUp.purpose.in_(TIMED_PURPOSES))
+        .order_by(FollowUp.due_at).first())
     if timed is not None:
         call_at = inbox.aware(timed.due_at)
         when_why = [f"Unhone isi time call back karne ko kaha tha ({dz.label(timed.disposition)})."]
@@ -278,7 +317,8 @@ def for_lead(db: Session, conv: WhatsAppConversation, now: Optional[datetime] = 
         after = call_at - sent
 
     talk = _disposition_talk(conv.disposition) if conv.disposition else None
-    stage = _stage_talk(conv.bot_step, conv.bot_data or {}, _missing_docs(db, conv) if conv.bot_step else [])
+    doc_types = pre["doc_types"].get(conv.phone, []) if pre is not None else None
+    stage = _stage_talk(conv.bot_step, conv.bot_data or {}, _missing_docs(db, conv, doc_types) if conv.bot_step else [])
     goal = (talk or {}).get("goal") or stage["goal"]
     points = ((talk or {}).get("points") or []) + stage["points"]
     lang = LANG.get((conv.bot_data or {}).get("lang"), "Hindi")
@@ -296,7 +336,8 @@ def for_lead(db: Session, conv: WhatsAppConversation, now: Optional[datetime] = 
                     "mein interest dikhaya tha, usi ke baare mein call kiya hai.").replace("Namaste  ji", "Namaste ji"),
         "points": points,
         "known": _known(conv),
-        "their_questions": _their_questions(db, conv, messages),
+        "their_questions": _their_questions(db, conv, messages,
+                                            pre["ticket"].get(conv.phone) if pre is not None else _UNSET),
         "avoid": AVOID,
         "record": _outcomes(conv.bot_step),
     }
@@ -310,7 +351,8 @@ def due(db: Session, now: Optional[datetime] = None) -> List[dict]:
     tests = tickets._test_phones(db)
     window = everyone_window(db)
     people = [c for c in growth_plan._people(db) if c.phone not in tests and c.bot_step]
-    plans = [p for p in (for_lead(db, c, now, window) for c in people) if p["call"]]
+    pre = _prefetch(db, [c.phone for c in people])
+    plans = [p for p in (for_lead(db, c, now, window, pre) for c in people) if p["call"]]
     return sorted(plans, key=lambda p: p["call_at"])
 
 
