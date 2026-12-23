@@ -1,6 +1,7 @@
 import React from 'react';
 import { ThemeToggle } from './ThemeToggle';
 import { TicketsButton } from './TicketsButton';
+import { ChatLauncher } from './DishaChat';
 import type { Theme } from '../hooks/useTheme';
 
 export type NavTab = 'dashboard' | 'businesses' | 'jobs' | 'config' | 'whatsapp-campaign' | 'whatsapp-templates' | 'whatsapp-studio' | 'whatsapp-insights' | 'whatsapp-history' | 'whatsapp-inbox' | 'applications' | 'dispositions' | 'agent-quality' | 'partners' | 'approvals' | 'dc-data';
@@ -22,6 +23,9 @@ interface HeaderProps {
   onSearchChange: (q: string) => void;
   theme: Theme;
   onToggleTheme: () => void;
+  /** Chat with DISHA: its pill lives here, on every screen. */
+  chatOpen?: boolean;
+  onToggleChat?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -39,6 +43,8 @@ export const Header: React.FC<HeaderProps> = ({
   onSearchChange,
   theme,
   onToggleTheme,
+  chatOpen = false,
+  onToggleChat,
 }) => {
 
 
@@ -102,6 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Actions & Health Indicators */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {onToggleChat && <ChatLauncher open={chatOpen} onToggle={onToggleChat} />}
+
         {/* Backend Connection Live Pill */}
         <button
           onClick={onOpenSettings}

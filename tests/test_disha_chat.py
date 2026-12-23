@@ -137,7 +137,7 @@ def test_her_questions_get_instant_answers_in_her_language(db):
     assert c["items"][0]["title"] == "whatsapp_messages"
 
     c = dc.instant(db, "Growth plan kahan hai?", ADMIN)
-    assert c["intent"] == "search" and any(l["tab"] == "whatsapp-insights" for l in c["links"])
+    assert c["intent"] == "screen" and any(l["tab"] == "whatsapp-insights" for l in c["links"])
 
     c = dc.instant(db, "what does the reply reader do", ADMIN)
     assert c["intent"] == "agent" and "Reply Reader" in c["text"]
@@ -150,6 +150,63 @@ def test_her_questions_get_instant_answers_in_her_language(db):
 
     c = dc.instant(db, "inbox kholo", ADMIN)
     assert c["intent"] == "open" and c["links"][0]["tab"] == "whatsapp-inbox"
+
+
+@pytest.mark.parametrize("question, intent, check", [
+    # Chrome's hi-IN voice writes English words in Devanagari, often with a danda at the end.
+    ("कितने एजेंट्स हैं", "agents", lambda c: len(c["agents"]) == len(agent_controls.AGENTS)),
+    ("टेम्पलेट राइटर बंद करो।", "switch", lambda c: c["action"]["key"] == "template_writer" and c["action"]["to"] is False),
+    ("इनबॉक्स खोलो", "open", lambda c: c["links"][0]["tab"] == "whatsapp-inbox"),
+    ("वर्कर एजेंट्स दिखाओ", "workers", lambda c: c["groups"] and c["stat"]["value"] == len(tw.WorkerType)),
+    ("कितनी टेबल्स हैं", "count_tables", lambda c: c["stat"]["value"] == dci.get()["counts"]["tables"]),
+    ("टेम्पलेट राइटर चालू करो", "switch_noop", lambda c: "Template Writer" in c["text"]),
+    ("रिमाइंडर बॉट क्या करता है", "agent", lambda c: c["agent"]["key"] == "bot_nudges"),
+    ("डिस्पोज़िशन कहाँ है", "screen", lambda c: c["screen"]["id"] == "dispositions"),
+    # en-IN phrasing
+    ("switch off template writer", "switch", lambda c: c["action"]["key"] == "template_writer"),
+    ("open the inbox", "open", lambda c: c["links"][0]["tab"] == "whatsapp-inbox"),
+])
+def test_voice_transcripts_are_understood(db, question, intent, check):
+    c = dc.instant(db, question, ADMIN)
+    assert c is not None and c["intent"] == intent and check(c), (question, c and c["intent"])
+
+
+def test_devanagari_is_read_with_or_without_the_nukta():
+    assert dc.words("फ़ाइलें कितनी हैं") == dc.words("फाइलें कितनी हैं") == ["files", "kitni", "hain"]
+    assert dc.words("एजेन्ट्स।") == ["agents"]
+
+
+@pytest.mark.parametrize("question, intent, check", [
+    ("dispositions kahan dekhein", "screen", lambda c: c["screen"]["id"] == "dispositions"),
+    ("agent quality kya hai", "screen", lambda c: c["links"][0]["tab"] == "agent-quality"),
+    ("inbox kya hai", "screen", lambda c: c["screen"]["id"] == "whatsapp-inbox" and c["screen"]["about"]),
+    ("leads kahan dikhte hain", "screen", lambda c: c["screen"]["id"] == "applications"),
+    ("business data kahan hai", "screen", lambda c: c["screen"]["id"] == "businesses"),
+    ("how do I see campaign insights", "screen", lambda c: c["screen"]["id"] == "whatsapp-insights"),
+    ("kaunse agents band hain", "agents", lambda c: all(a["on"] is False for a in c["agents"])),
+    ("konse agents chalu hain", "agents", lambda c: all(a["on"] for a in c["agents"])),
+    ("how to create a template", "howto", lambda c: c["links"][0]["tab"] == "whatsapp-studio"),
+    ("who are you", "help", lambda c: c["suggestions"]),
+    ("chat with disha kya hai", "help", lambda c: True),
+    ("send_message function kahan hai", "search", lambda c: c["items"][0]["title"].endswith(".send_message()")),
+    ("qualified_leads table", "search", lambda c: c["items"][0]["title"] == "qualified_leads"),
+])
+def test_common_questions_stay_instant(db, question, intent, check):
+    c = dc.instant(db, question, ADMIN)
+    assert c is not None and c["intent"] == intent and check(c), (question, c and c["intent"])
+
+
+def test_cards_carry_the_shapes_the_chat_draws(db):
+    c = dc.instant(db, "Kitne agents hain?", ADMIN)
+    a = c["agents"][0]
+    assert set(a) >= {"key", "label", "on", "workers", "does"} and c["stat"]["on"] + c["stat"]["off"] == c["stat"]["value"]
+    assert c["table"]["rows"]                       # the older fields stay
+    c = dc.instant(db, "what does the reply reader do", ADMIN)
+    assert c["agent"]["label"] == "Reply Reader" and c["agent"]["on_means"] and c["action"]["kind"] == "agent"
+    c = dc.instant(db, "Worker agents dikhao", ADMIN)
+    assert sum(len(g["workers"]) for g in c["groups"]) == len(c["table"]["rows"])
+    c = dc.instant(db, "kitne api routes hain", ADMIN)
+    assert c["stat"]["label"] == "API routes"
 
 
 def test_writes_are_sent_to_their_own_screen(db):

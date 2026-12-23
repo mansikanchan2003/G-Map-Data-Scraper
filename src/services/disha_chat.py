@@ -30,6 +30,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
@@ -91,6 +92,57 @@ _DEV = {
     "फंक्शन": "function", "फीचर": "feature", "करता": "karta", "करती": "karti", "सारे": "sare", "सब": "sab",
     "डेटा": "data", "कुल": "total", "टैब": "tab", "स्क्रीन": "screen", "रूट": "route", "फाइल": "file",
 }
+# Voice (24 Dec 2026): Chrome's hi-IN speech recognition writes the English words people say in
+# Devanagari ("टेम्पलेट राइटर बंद करो", "इनबॉक्स खोलो"). Each is mapped to the word the rules and
+# the agent names use. Keys are written without the nukta (़): words() takes it out before looking.
+_DEV.update({
+    # Asking, showing, doing
+    "कितनें": "kitne", "कौनसे": "kaunse", "कौन-से": "kaunse", "कहा": "kaha", "किधर": "kidhar", "किस": "kis",
+    "किसमें": "kisme", "दिखा": "dikha", "दिखाइए": "dikhao", "दिखाइये": "dikhao", "दिखाना": "dikhao", "बताओ": "batao",
+    "बताइए": "batao", "बताइये": "batao", "बता": "bata", "खोल": "khol", "खोलिए": "kholo", "खोलिये": "kholo",
+    "ओपन": "open", "लिस्ट": "list", "सारी": "sari", "सभी": "sab", "करें": "karo", "करे": "kare", "कीजिए": "karo",
+    "कीजिये": "karo", "करिए": "karo", "करिये": "karo", "करना": "karo", "दीजिए": "do", "दें": "do",
+    "स्विच": "switch", "ऑफ": "off", "आफ": "off", "ऑन": "on", "डिसेबल": "disable", "इनेबल": "enable",
+    "एनेबल": "enable", "स्टॉप": "stop", "स्टार्ट": "start", "रोको": "roko", "रोक": "rok", "रोकें": "roko",
+    "शुरू": "shuru", "हटाओ": "hatao", "चलाओ": "chalao", "चला": "chala", "बन्द": "band", "चालु": "chalu",
+    "भेजो": "bhejo", "भेजें": "bhejein", "बनाओ": "banao", "डिलीट": "delete", "मदद": "madad", "हेल्प": "help",
+    "नमस्ते": "namaste", "हेलो": "hello", "हाय": "hi", "करता": "karta", "करते": "karte", "काम": "kaam",
+    "मतलब": "matlab", "समझाओ": "samjhao",
+    # Things in the project
+    "एजेंट्स": "agents", "एजेन्ट": "agent", "एजेन्ट्स": "agents", "एजंट": "agent", "वर्कर्स": "workers",
+    "टेबल्स": "tables", "टेबलें": "tables", "टेबलों": "tables", "तालिकाओं": "tables", "डेटाबेस": "database",
+    "डीबी": "db", "मॉड्यूल": "module", "मॉड्यूल्स": "modules", "फाइलें": "files", "फाइल्स": "files",
+    "फंक्शन्स": "functions", "फ़ंक्शन": "function", "रूट्स": "routes", "एपीआई": "api", "कॉम्पोनेंट": "component",
+    "कॉम्पोनेंट्स": "components", "टैब्स": "tabs", "पेज": "page", "पैरेंट": "parent", "लीड्स": "leads",
+    # Agent and screen names
+    "टेम्पलेट": "template", "टेंपलेट": "template", "टेम्प्लेट": "template", "टेम्पलेट्स": "templates",
+    "टेंपलेट्स": "templates", "राइटर": "writer", "रायटर": "writer", "रिप्लाई": "reply", "रीडर": "reader",
+    "रिडर": "reader", "सजेस्टर": "suggester", "इनबॉक्स": "inbox", "इनबाक्स": "inbox", "इनबोक्स": "inbox",
+    "बॉट": "bot", "बोट": "bot", "रिमाइंडर": "reminder", "रिमाइन्डर": "reminder", "एफएक्यू": "faq",
+    "आंसर": "answer", "आन्सर": "answer", "कैंपेन": "campaign", "कैम्पेन": "campaign", "कैंपेन्स": "campaigns",
+    "सेंडर": "sender", "सेन्डर": "sender", "सेंडिंग": "sending", "फॉलो": "follow", "फालो": "follow",
+    "अप": "up", "प्लानर": "planner", "प्लान": "plan", "ग्रोथ": "growth", "कोच": "coach", "क्लॉड": "claude",
+    "क्लाउड": "claude", "ऑटो": "auto", "ग्रीटर": "greeter", "वीडियो": "video", "इन्वेस्टमेंट": "investment",
+    "डिजीलॉकर": "digilocker", "डिजिलॉकर": "digilocker", "डिजीलाकर": "digilocker", "आधार": "aadhaar",
+    "पैन": "pan", "ड्राइविंग": "driving", "लाइसेंस": "licence", "डॉक्यूमेंट": "document",
+    "डॉक्यूमेंट्स": "documents", "डाक्यूमेंट": "document", "दस्तावेज": "document", "चैट": "chat",
+    "मैसेज": "message", "मैसेजेस": "messages", "शीट": "sheet", "बिजनेस": "business", "डैशबोर्ड": "dashboard",
+    "एप्लीकेशन": "application", "एप्लिकेशन": "application", "एप्लीकेशंस": "applications",
+    "एप्लीकेशन्स": "applications", "डिस्पोजिशन": "disposition", "डिस्पोजीशन": "disposition",
+    "डिस्पोजिशन्स": "dispositions", "इनसाइट्स": "insights", "हिस्ट्री": "history", "कॉन्फिगरेशन": "configuration",
+    "जॉब्स": "jobs", "पार्टनर": "partner", "पार्टनर्स": "partners", "अप्रूवल्स": "approvals", "स्टूडियो": "studio",
+    "क्वालिटी": "quality", "कंट्रोल्स": "controls", "व्हाट्सएप": "whatsapp", "वॉट्सऐप": "whatsapp",
+    "व्हाट्सऐप": "whatsapp", "सीएसपी": "csp", "डीसी": "dc",
+})
+_NUKTA = "\u093c"
+
+
+def _plain(text: str) -> str:
+    """Devanagari as voice and keyboards both write it: one Unicode form, no nukta (फ़ = फ)."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", text or "").replace(_NUKTA, ""))
+
+
+_DEV = {_plain(k): v for k, v in _DEV.items()}
 _STEM_KEEP = {"status", "this", "has", "was", "is", "bus", "ads", "gps", "sms", "pas", "yes", "process", "access",
               "address", "class", "less", "news", "analysis", "pass", "business", "kiosk"}
 
@@ -193,9 +245,13 @@ def _stem(w: str) -> str:
 
 def words(text: str) -> List[str]:
     """The question's words, lower case, Devanagari mapped to the Hinglish the rules use."""
-    raw = re.findall(r"[A-Za-z0-9_]+|[\u0900-\u097F\-]+", text or "")
+    # NFC, no nukta, and the danda (।, ॥) is a full stop, not part of a word (voice ends with it).
+    text = _plain(text)
+    raw = re.findall(r"[A-Za-z0-9_]+|[\u0900-\u0963\u0966-\u097F\-]+", text)
     out = []
     for w in raw:
+        if w not in _DEV and w.endswith("्स") and w[:-2] in _DEV:   # "एजेंट्स" when only "एजेंट" is known
+            w = _DEV[w[:-2]] + "s"
         w = _DEV.get(w, w).lower()
         out.extend(p for p in w.split("_") if p)
     return out
@@ -312,7 +368,12 @@ def search(idx: dict, ws: List[str], kinds: Optional[set] = None, k: int = 8) ->
 def _card(lang: str, text: str, **kw) -> dict:
     return {"tier": "instant", "lang": lang, "text": text, "table": kw.get("table"), "items": kw.get("items") or [],
             "links": kw.get("links") or [], "sources": kw.get("sources") or [], "action": kw.get("action"),
-            "suggestions": kw.get("suggestions") or [], "intent": kw.get("intent", "")}
+            "suggestions": kw.get("suggestions") or [], "intent": kw.get("intent", ""),
+            # Shapes the chat draws as cards (24 Dec 2026); each is there only for its own intent.
+            **{k: kw[k] for k in CARD_FIELDS if kw.get(k) is not None}}
+
+
+CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen")
 
 
 def _tab_link(idx: dict, tab: str) -> Optional[dict]:
@@ -396,7 +457,8 @@ def _count_card(db: Session, idx: dict, lang: str, ws: set) -> Optional[dict]:
                  "rows": [[t["name"], t["model"], _rows_text(rows.get(t["name"])), t["file"]] for t in idx["tables"]]}
         return _card(lang, L(lang, f"The database has **{c['tables']} tables**.",
                              f"DB mein **{c['tables']} tables** hain.", f"डेटाबेस में **{c['tables']} टेबल** हैं।"),
-                     table=table, sources=["src/models/"], intent="count_tables")
+                     table=table, sources=["src/models/"], intent="count_tables",
+                     stat={"value": c['tables'], "label": "tables", "icon": "table_chart"})
     if ws & WORKER:
         return _workers_card(idx, lang)
     if ws & AGENT_W:
@@ -409,32 +471,38 @@ def _count_card(db: Session, idx: dict, lang: str, ws: set) -> Optional[dict]:
         return _card(lang, L(lang, f"The API has **{c['routes']} routes** in {len(by)} files.",
                              f"API mein **{c['routes']} routes** hain, {len(by)} files mein.",
                              f"API में **{c['routes']} रूट** हैं, {len(by)} फ़ाइलों में।"),
-                     table=table, sources=["src/main.py"], intent="count_routes")
+                     table=table, sources=["src/main.py"], intent="count_routes",
+                     stat={"value": c['routes'], "label": "API routes", "icon": "api"})
     if ws & MODULE:
         table = {"columns": ["Module", "Files"], "rows": [[m["name"], len(m["files"])] for m in idx["modules"]]}
         return _card(lang, L(lang, f"The code is cut into **{c['modules']} modules**.", f"Code **{c['modules']} modules** mein bata hai.",
                              f"कोड **{c['modules']} मॉड्यूल** में बँटा है।"),
-                     table=table, sources=["src/architecture/modules.py", "ARCHITECTURE.md"], intent="count_modules")
+                     table=table, sources=["src/architecture/modules.py", "ARCHITECTURE.md"], intent="count_modules",
+                     stat={"value": c['modules'], "label": "modules", "icon": "view_module"})
     if ws & TAB:
         table = {"columns": ["Tab", "Screen", "Section"], "rows": [[t["label"], t["view"], t["section"]] for t in idx["tabs"]]}
         return _card(lang, L(lang, f"The website has **{c['tabs']} tabs**.", f"Website mein **{c['tabs']} tabs** hain.",
                              f"वेबसाइट में **{c['tabs']} टैब** हैं।"),
                      table=table, links=[_tab_link(idx, t["id"]) for t in idx["tabs"][:6]], sources=["frontend/src/App.tsx"],
-                     intent="count_tabs")
+                     intent="count_tabs",
+                     stat={"value": c['tabs'], "label": "tabs", "icon": "tab"})
     if ws & FUNC:
         return _card(lang, L(lang, f"There are **{c['functions']} public functions** in {c['files']} Python files.",
                              f"**{c['functions']} public functions** hain, {c['files']} Python files mein.",
                              f"{c['files']} Python फ़ाइलों में **{c['functions']} पब्लिक फ़ंक्शन** हैं।"),
-                     sources=["src/"], intent="count_functions")
+                     sources=["src/"], intent="count_functions",
+                     stat={"value": c['functions'], "label": "functions", "icon": "function"})
     if ws & FILE:
         return _card(lang, L(lang, f"There are **{c['files']} Python files** under src/ and {c['components']} website components.",
                              f"src/ mein **{c['files']} Python files** hain aur {c['components']} website components.",
                              f"src/ में **{c['files']} Python फ़ाइलें** हैं और {c['components']} वेबसाइट कॉम्पोनेंट।"),
-                     sources=["src/"], intent="count_files")
+                     sources=["src/"], intent="count_files",
+                     stat={"value": c['files'], "label": "Python files", "icon": "description"})
     if ws & COMPONENT:
         return _card(lang, L(lang, f"The website has **{c['components']} components**.", f"Website mein **{c['components']} components** hain.",
                              f"वेबसाइट में **{c['components']} कॉम्पोनेंट** हैं।"),
-                     sources=["frontend/src/components/"], intent="count_components")
+                     sources=["frontend/src/components/"], intent="count_components",
+                     stat={"value": c['components'], "label": "components", "icon": "widgets"})
     return None
 
 
@@ -444,10 +512,24 @@ def _rows_text(r: Optional[dict]) -> str:
     return ("~" if r.get("approx") else "") + f"{r['rows']:,}"
 
 
-def _agents_card(db: Session, idx: dict, lang: str) -> dict:
+def _agents_card(db: Session, idx: dict, lang: str, only: Optional[bool] = None) -> dict:
     c = idx["counts"]
     rows = _agent_rows(db, idx)
     on = sum(1 for r in rows if r[1] == "ON")
+    agents = [{"key": s["key"], "label": s["label"], "on": r[1] == "ON", "workers": r[2], "does": s["does"],
+               "model": s.get("model", "")} for s, r in zip(idx["agents"]["switches"], rows)]
+    stat = {"value": c["agents"], "label": "agents", "icon": "smart_toy", "on": on, "off": c["agents"] - on}
+    if only is not None:
+        pick = [a for a in agents if a["on"] is only]
+        state = "ON" if only else "OFF"
+        names = ", ".join(a["label"] for a in pick) or "-"
+        text = L(lang, f"**{len(pick)} of {c['agents']} agents** are **{state}**: {names}.",
+                 f"**{c['agents']} mein se {len(pick)} agents** abhi **{state}** hain: {names}.",
+                 f"**{c['agents']} में से {len(pick)} एजेंट** अभी **{state}** हैं: {names}।")
+        return _card(lang, text, table={"columns": ["Agent", "State", "Workers", "What it does"],
+                                        "rows": [r for r in rows if (r[1] == "ON") is only]},
+                     links=[_tab_link(idx, "agent-quality")], sources=["src/services/agent_controls.py"],
+                     intent="agents", agents=pick, stat=stat)
     text = L(lang,
              f"DISHA has **{c['agents']} agents** with an on/off switch ({on} on, {c['agents'] - on} off). "
              f"{c['parent_agents']} parent agents run **{c['workers']} worker types**.",
@@ -457,7 +539,7 @@ def _agents_card(db: Session, idx: dict, lang: str) -> dict:
              f"{c['parent_agents']} पैरेंट एजेंट **{c['workers']} वर्कर टाइप** चलाते हैं।")
     return _card(lang, text, table={"columns": ["Agent", "State", "Workers", "What it does"], "rows": rows},
                  links=[_tab_link(idx, "agent-quality")], sources=["src/services/agent_controls.py", "src/services/template_workers.py"],
-                 suggestions=["Worker agents dikhao", "Reminder Bot band karo"], intent="agents")
+                 suggestions=["Worker agents dikhao", "Reminder Bot band karo"], intent="agents", agents=agents, stat=stat)
 
 
 def _workers_card(idx: dict, lang: str, parent: Optional[str] = None) -> dict:
@@ -469,13 +551,16 @@ def _workers_card(idx: dict, lang: str, parent: Optional[str] = None) -> dict:
         for w in p["workers"]:
             rows.append([w, p["label"], p["key"]])
     n = len({r[0] for r in rows})
+    groups = [{"key": p["key"], "label": p["label"], "switch": p["switch"], "workers": list(p["workers"])}
+              for p in parents if p["workers"]]
     text = (L(lang, f"**{parents[0]['label']}** runs **{n} workers**.", f"**{parents[0]['label']}** ke **{n} workers** hain.",
               f"**{parents[0]['label']}** के **{n} वर्कर** हैं।") if parent and parents else
             L(lang, f"There are **{n} worker types**, run by **{len(parents)} parent agents** through typed contracts (template_workers.execute checks who may run which).",
               f"**{n} worker types** hain, jinhe **{len(parents)} parent agents** chalate hain (template_workers.execute check karta hai kaun kise chala sakta hai).",
               f"**{n} वर्कर टाइप** हैं, जिन्हें **{len(parents)} पैरेंट एजेंट** चलाते हैं।"))
     return _card(lang, text, table={"columns": ["Worker", "Parent agent", "Parent key"], "rows": rows},
-                 links=[_tab_link(idx, "agent-quality")], sources=["src/services/template_workers.py"], intent="workers")
+                 links=[_tab_link(idx, "agent-quality")], sources=["src/services/template_workers.py"], intent="workers",
+                 groups=groups, stat={"value": n, "label": "worker types", "icon": "engineering"})
 
 
 def _agent_card(db: Session, idx: dict, lang: str, key: str, user) -> dict:
@@ -492,7 +577,8 @@ def _agent_card(db: Session, idx: dict, lang: str, key: str, user) -> dict:
         items.append({"title": "Workers", "sub": ", ".join(workers)})
     return _card(lang, text, items=items, links=[_tab_link(idx, "agent-quality")],
                  sources=["src/services/agent_controls.py"], action=action_card(db, user, "agent", key, not on),
-                 intent="agent")
+                 intent="agent", agent={"key": key, "label": s["label"], "on": on, "model": s["model"], "does": s["does"],
+                                        "on_means": s["on_means"], "off_means": s["off_means"], "workers": list(workers)})
 
 
 def _tables_card(db: Session, idx: dict, lang: str, ws: List[str]) -> dict:
@@ -528,6 +614,90 @@ def _results_card(idx: dict, lang: str, found: List[Tuple[float, dict]]) -> dict
                  intent="search")
 
 
+# --- Screens: what each tab is for, so "X kya hai / kahan hai" needs no model ---------------
+
+SCREENS: Dict[str, Tuple[str, str, List[str]]] = {
+    # tab id: (English, Hinglish, the team's other words for it)
+    "dashboard": ("Live telemetry: today's numbers, scraping (Discovery runner, Autopilot), the goal and the alerts.",
+                  "Live telemetry: aaj ke numbers, scraping (Discovery runner, Autopilot), goal aur alerts.", ["home", "telemetry"]),
+    "businesses": ("Every business found on Google Maps, with filters, its lead state and export.",
+                   "Google Maps se mili har business, filters, lead state aur export ke saath.", ["dukaan", "dukan", "shop", "maps"]),
+    "jobs": ("The scraping jobs: what is running, done or failed, and their logs.",
+             "Scraping jobs: kya chal raha hai, kya ho gaya ya fail hua, aur unke logs.", ["job", "scraping"]),
+    "config": ("Configuration: sources, states and districts, SBI branches and settings.",
+               "Configuration: sources, states/districts, SBI branches aur settings.", ["setting", "settings", "sbi", "branch"]),
+    "whatsapp-campaign": ("Build and launch a WhatsApp campaign: template, audience, preview, approval.",
+                          "WhatsApp campaign banao aur bhejo: template, audience, preview, approval.", ["campaign", "bulk"]),
+    "whatsapp-templates": ("The WhatsApp templates Meta approved, with their status and preview.",
+                           "Meta se approved WhatsApp templates, status aur preview ke saath.", ["template"]),
+    "whatsapp-studio": ("Template Studio: write template drafts with AI, approve them and submit them to Meta.",
+                        "Template Studio: AI se template drafts likho, approve karo aur Meta ko submit karo.", ["draft", "poster"]),
+    "whatsapp-insights": ("Campaign Insights: how each campaign did through the funnel, and the growth plan.",
+                          "Campaign Insights: har campaign funnel mein kaisa chala, aur growth plan.", ["insight", "growth", "plan", "report"]),
+    "whatsapp-history": ("Every campaign sent, with its numbers and who sent it.",
+                         "Har bheja gaya campaign, uske numbers aur kisne bheja.", ["history", "sent"]),
+    "whatsapp-inbox": ("The WhatsApp Inbox: every chat with leads, the bot's replies, handover and dispositions.",
+                       "WhatsApp Inbox: leads ke saare chats, bot ke jawab, handover aur dispositions.", ["chat", "chats", "message", "conversation"]),
+    "applications": ("Applications: the leads who applied, their documents and where each one stands.",
+                     "Applications: jin leads ne apply kiya, unke documents aur har ek kahan hai.", ["lead", "leads", "applicant", "kiosk", "esaf"]),
+    "dispositions": ("Dispositions: every chat's outcome by category, who recorded it, and the action items.",
+                     "Dispositions: har chat ka outcome category ke hisaab se, kisne record kiya, aur action items.", ["outcome", "disposition"]),
+    "agent-quality": ("Agent Quality: every agent's switch, how often people accepted its work, and what it learned.",
+                      "Agent Quality: har agent ka switch, logon ne uska kaam kitna accept kiya, aur usne kya seekha.", ["control", "controls", "learning"]),
+    "partners": ("Partner organisations and their keys for the leads API.",
+                 "Partner organisations aur leads API ke unke keys.", ["partner", "organisation"]),
+    "approvals": ("Access requests: who asked to sign in, approved or revoked by the admin.",
+                  "Access requests: kisne sign-in maanga, admin approve ya revoke karti hain.", ["access", "approval", "user", "users"]),
+    "dc-data": ("District coordinators and the CSPs near each DC.",
+                "District coordinators aur har DC ke paas ke CSPs.", ["dc", "csp", "coordinator"]),
+}
+
+
+def _match_screen(idx: dict, ws: List[str]) -> Tuple[Optional[dict], int]:
+    """The tab the question names (all of its label's words, or one of its other names), and how
+    many words matched."""
+    q = {_stem(w) for w in ws}
+    best, n = None, 0
+    for t in idx["tabs"]:
+        label = [x for x in ident_tokens(t["label"]) if x not in {"whatsapp"}] or ident_tokens(t["label"])
+        hit = len(label) if label and all(x in q for x in label) else 0
+        if not hit and any(_stem(a) in q for a in SCREENS.get(t["id"], ("", "", []))[2]):
+            hit = 1
+        if hit > n:
+            best, n = t, hit
+    return best, n
+
+
+def _screen_card(idx: dict, lang: str, t: dict) -> dict:
+    en, hing, _ = SCREENS.get(t["id"], (f"{t['label']} ({t['section']}).", f"{t['label']} ({t['section']}).", []))
+    text = L(lang, f"**{t['label']}** ({t['section']} section): {en}", f"**{t['label']}** ({t['section']} section): {hing}")
+    return _card(lang, text, links=[_tab_link(idx, t["id"])], sources=[t["view_file"]], intent="screen",
+                 screen={"id": t["id"], "label": t["label"], "icon": t.get("icon") or "web", "section": t["section"],
+                         "about": L(lang, en, hing), "view": t["view"]})
+
+
+IDENT = re.compile(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b|\b[A-Za-z_][A-Za-z0-9_]*(?=\(\))")
+
+
+def _named(idx: dict, question: str) -> List[Tuple[float, dict]]:
+    """Entries named exactly in the question (send_message, qualified_leads, foo()): first."""
+    names = {m.group(0).lower() for m in IDENT.finditer(question or "")}
+    if not names:
+        return []
+    out = []
+    for e in _entries(idx):
+        if e["kind"] == "function" and e["title"].split(".")[-1][:-2].lower() in names:
+            out.append((99.0, e))
+        elif e["kind"] == "table" and e["title"].lower() in names:
+            out.append((99.0, e))
+        elif e["kind"] == "file" and e["title"].rsplit("/", 1)[-1][:-3].lower() in names:
+            out.append((98.0, e))
+    return out[:8]
+
+
+ME = {"you", "tum", "aap", "tu", "yourself"}
+
+
 # --- Tier 2: the instant answer -----------------------------------------------------------
 
 STRONG = 6.0   # a search result this good is an answer; below it, Claude is asked
@@ -549,7 +719,12 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     wset = set(ws)
     if not ws or (wset <= HELP | STOP | {"what", "can", "you", "do", "kya", "sakti", "sakte", "ho"} and wset & HELP):
         return _help(lang)
+    # "who are you", "chat with disha kya hai", "Claude kya hai": the chat itself.
+    if (wset & ME and len(ws) <= 6 and not (wset & (AGENT_W | WORKER | TABLE))) or \
+            ({"chat", "disha"} <= wset and len(ws) <= 6) or wset <= {"claude", "kya", "hai", "what", "is", "who"} | STOP and "claude" in wset:
+        return _help(lang)
     switches, one = _match_switch(idx, ws)
+    opening = bool(wset & OPEN or wset & {"dikhao"})
     wants_off, wants_on = bool(wset & OFF), bool(wset & ON - {"on"}) or ("on" in wset and bool(wset & IMPERATIVE))
     if "off" in wset and not (wset & IMPERATIVE):
         wants_off = False   # "is X off?" asks, it does not tell
@@ -583,7 +758,7 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
 
     # 2. Something that writes and is done on its own screen.
     for objects, verbs, tab, howto in WRITE_HOWTO:
-        if wset & objects and wset & verbs and not (wset & COUNT):
+        if wset & objects and wset & verbs and not (wset & (COUNT - {"how"})):
             return _card(lang, L(lang, howto["en"], howto["hinglish"], howto["hi"]) + " " +
                          L(lang, "(Not done from the chat in v1.)", "(v1 mein chat se nahi hota.)", "(v1 में चैट से नहीं होता।)"),
                          links=[_tab_link(idx, tab)], intent="howto")
@@ -601,7 +776,20 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
             parent = None
         return _workers_card(idx, lang, parent)
 
-    # 5. One agent: what it does, whether it is on.
+    # 5. A screen named in a "what / where" question ("agent quality kya hai", "dispositions kahan
+    #    hain"), unless an agent is named more fully than the screen.
+    screen, screen_n = _match_screen(idx, ws)
+    if screen and not opening and not (wset & (TABLE | FUNC | ROUTE | FILE | MODULE | COMPONENT)) and not _named(idx, question):
+        agent_n = 0
+        if switches and one:
+            meta = next(x for x in idx["agents"]["switches" if switches[0][0] == "agent" else "context"] if x["key"] == switches[0][1])
+            q = {_stem(w) for w in ws}
+            agent_n = sum(1 for t in ident_tokens(meta["label"]) if t in q and t not in GENERIC)
+        own = [t for t, w in _terms(ws) if w == 1.0 and t not in WHERE | WHICH | EXPLAIN | {"why", "how", "see", "dekh"}]
+        if screen_n > agent_n and not (wset & AGENT_W and screen_n < 2) and len(own) <= screen_n + 1:
+            return _screen_card(idx, lang, screen)
+
+    # 6. One agent: what it does, whether it is on.
     if switches and one and switches[0][0] == "agent":
         return _agent_card(db, idx, lang, switches[0][1], user)
     if switches and one and switches[0][0] == "context":
@@ -611,26 +799,28 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
         return _card(lang, f"**{c['label']}** ({'ON' if card['current'] else 'OFF'}): {c['about']}.", action=card,
                      links=[_tab_link(idx, "agent-quality")], sources=["src/services/agent_controls.py"], intent="context")
 
-    # 6. All the agents.
+    # 7. All the agents, or only the ones on / off ("kaunse agents band hain").
     if wset & AGENT_W:
-        return _agents_card(db, idx, lang)
+        only = False if wset & OFF else True if wset & (ON | {"chal", "running", "active"}) else None
+        return _agents_card(db, idx, lang, only)
 
-    # 7. Which table holds what.
-    if wset & TABLE:
+    # 8. Which table holds what.
+    if wset & TABLE and not _named(idx, question):
         subject = [w for w in ws if w not in TABLE and w not in STOP and w not in COUNT]
         return _tables_card(db, idx, lang, subject) if subject else _count_card(db, idx, lang, TABLE)
 
-    # 8. Open a tab.
-    if wset & OPEN or wset & {"dikhao"}:
+    # 9. Open a tab.
+    if opening:
         tab_hit = search(idx, ws, {"tab"}, k=1)
         if tab_hit and tab_hit[0][0] >= 3:
             t = tab_hit[0][1]
             return _card(lang, L(lang, f"Opening **{t['title']}**.", f"**{t['title']}** khol rahi hoon.", f"**{t['title']}** खोल रही हूँ।"),
                          links=[_tab_link(idx, t["tab"])], sources=[t["file"]], intent="open", )
 
-    # 9. Routes, modules, or anything else in the index.
+    # 10. Routes, modules, or anything else in the index; a name written exactly comes first.
     kinds = {"route"} if wset & ROUTE else {"file"} if wset & MODULE else None
-    found = search(idx, ws, kinds, k=8)
+    named = _named(idx, question)
+    found = named + [f for f in search(idx, ws, kinds, k=8) if all(f[1] is not n[1] for n in named)]
     if found and found[0][0] >= STRONG:
         return _results_card(idx, lang, found)
     return None
