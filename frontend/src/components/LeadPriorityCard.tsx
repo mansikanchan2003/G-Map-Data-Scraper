@@ -19,7 +19,7 @@ const Row: React.FC<{ l: PriorityLead; canAct: boolean; onVerdict: (l: PriorityL
   const digits = l.phone.replace(/\D/g, '');
   const linkable = !l.phone.includes('•');
   return (
-    <li className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+    <li className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
       <div className="flex items-center gap-2.5">
         <span className="w-5 text-center text-[12px] font-bold text-slate-500 tabular-nums">#{l.rank}</span>
         <Ring value={l.score} max={100} color={scoreColor(l.score)} size={44} />
@@ -35,7 +35,7 @@ const Row: React.FC<{ l: PriorityLead; canAct: boolean; onVerdict: (l: PriorityL
         </div>
         <div className="text-[12.5px] text-slate-300 mt-0.5">{l.reason}</div>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="col-span-2 sm:col-span-1 flex items-center justify-end gap-1.5">
         {l.outcome && l.outcome !== 'pending' ? <OutcomePill outcome={l.outcome} verdict={l.verdict} /> : canAct ? (
           <>
             <button disabled={busy} onClick={() => onVerdict(l, 'called')} title="I called them"
