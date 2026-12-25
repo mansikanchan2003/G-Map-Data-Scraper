@@ -40,9 +40,19 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 CLAUDE_PATHS='$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:$HOME/bin:/usr/local/bin:/usr/bin:/bin'
 exec 9>"${TMPDIR:-/tmp}/autogmap_chat_bridge.lock"
 flock -n 9 || exit 0
+# 25 Dec 2026: the loop ran the 23 Dec version of this file for two days. A deploy replaces the file,
+# but a running loop keeps the code it started with, and the lock makes cron's per-minute start exit
+# at once. So remember this file's checksum and stop when a deploy changes it: cron starts the new
+# version within a minute.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+self_sum=$(md5sum < "$self" 2>/dev/null)
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+# A kill must stop the loop: the trap used to only clean up, so the loop ran on without its folder,
+# dying later on an error or, if killed during its pause, looping for good while holding the lock.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 find_claude='
   export PATH="'"$CLAUDE_PATHS"':$PATH"
@@ -83,6 +93,10 @@ done
 if [ "$flags" = modern ]; then ask_claude=$ask_claude_modern; else ask_claude=$ask_claude_legacy; fi
 echo "$(date '+%F %T') chat bridge started (claude: $ver, model $MODEL, flags $flags)"
 while :; do
+  if [ "$(md5sum < "$self" 2>/dev/null)" != "$self_sum" ]; then
+    echo "$(date '+%F %T') chat bridge stopping: a deploy changed this script (cron starts the new one within a minute)"
+    exit 0
+  fi
   # docker exec, not docker compose: compose reads .env, which only root may read.
   if ! docker exec -i "$CONTAINER" python -m src.services.disha_chat pending --wait 50 < /dev/null > "$work/pending.json"; then
     sleep 10; continue   # the app is restarting (a deploy): try again shortly
