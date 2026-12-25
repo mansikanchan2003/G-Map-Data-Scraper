@@ -162,6 +162,29 @@ def test_campaign_ids(db: Session) -> set:
             if (c.total_contacts or 0) < TEST_CAMPAIGN_MAX}
 
 
+def campaign_labels(db: Session, campaign_ids: Iterable[str]) -> Dict[str, str]:
+    """A name to show for each campaign: its own, with the day it was made when two share a name,
+    or "Campaign <first 6 of its id>" when it has none (the chat's rankings, 25 Dec 2026)."""
+    ids = sorted({c for c in campaign_ids if c})
+    found = {}
+    for i in range(0, len(ids), 500):
+        for c in db.query(WhatsAppCampaign).filter(WhatsAppCampaign.campaign_id.in_(ids[i:i + 500])):
+            found[c.campaign_id] = ((c.name or "").strip(), c.created_at)
+    names = [n for n, _ in found.values() if n]
+    out = {}
+    for cid in ids:
+        name, made = found.get(cid, ("", None))
+        label = name or f"Campaign {cid[:6]}"
+        if name and names.count(name) > 1 and made is not None:
+            label += f" ({_aware(made).astimezone(IST).strftime('%d %b')})"
+        out[cid] = label
+    labels = list(out.values())
+    for cid, label in out.items():      # still the same (one name, one day): the id tells them apart
+        if labels.count(label) > 1:
+            out[cid] = f"{label} #{cid[:6]}"
+    return out
+
+
 def team_phones(db: Session) -> set:
     """Numbers the team tests on: everyone a test campaign (under 10 people) went to."""
     from src.services import inbox

@@ -8,8 +8,8 @@ import { LauncherButton, LauncherPopup } from './LauncherButton';
  * each. "Called" and "Not useful" are the team's verdicts the agent learns from: the
  * factor bars show how often each factor led to a useful call.
  *
- * The Dashboard shows the card itself; Applications shows a small button that opens it in
- * a popup (25 Dec 2026, the user: keep it minimised like Leads and Who to call today).
+ * The Dashboard and Applications show a small button that opens it in a popup (25 Dec
+ * 2026, the user: keep it minimised like Leads and Who to call today).
  */
 
 const INTENT: Record<string, string> = {
@@ -130,12 +130,7 @@ const LeadPriorityPanel: React.FC<{ view: PriorityView; setView: (v: PriorityVie
   );
 };
 
-export const LeadPriorityCard: React.FC<{ limit?: number }> = ({ limit = 8 }) => {
-  const { view, setView } = useDesk<PriorityView>('lead_priority');
-  return view ? <LeadPriorityPanel view={view} setView={setView} limit={limit} /> : null;
-};
-
-/** Lead Priority as a small button above the Applications list; the card opens in a popup. */
+/** Lead Priority as a small button (Dashboard and Applications); the card opens in a popup. */
 export const LeadPriorityLauncher: React.FC = () => {
   const { view, setView, error } = useDesk<PriorityView>('lead_priority');
   const [open, setOpen] = useState(false);

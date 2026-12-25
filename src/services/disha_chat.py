@@ -26,6 +26,7 @@ checks the proposal and shows it as a confirm card.
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -39,6 +40,9 @@ from sqlalchemy.orm import Session
 
 from src.services import disha_chat_index as dci
 from src.services import disha_chat_live as dcl
+from src.services import disha_chat_rank as rank
+
+logger = logging.getLogger(__name__)
 
 AGENT = "disha_chat_claude"
 BUDGET_KIND = "chat"
@@ -378,7 +382,7 @@ def _card(lang: str, text: str, **kw) -> dict:
             **{k: kw[k] for k in CARD_FIELDS if kw.get(k) is not None}}
 
 
-CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live")
+CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live", "rank")
 
 
 def _tab_link(idx: dict, tab: str) -> Optional[dict]:
@@ -752,6 +756,13 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     if named_agent and "aadhaar" in lw and set(lw) & (MASK_WORDS | FILE_WORDS) and \
             not set(lw) & {"agent", "fetch", "digilocker", "switch"}:
         named_agent = False   # "how do I mask / file an Aadhaar" is about the documents, not the Aadhaar Fetch agent
+    # "Which template / campaign brought the most leads?" (25 Dec 2026): before the definitions, so
+    # "what campaign brought the most leads" is not read as "what is a lead".
+    found = None if named_agent else rank.wants_rank(lw, question)
+    if found:
+        card = rank.rank_card(db, found, lw, lang, user, question)
+        if card:
+            return card
     found = dcl.wants_define(lw, question)
     if found and not named_agent:
         return dcl.define_card(db, found, lang, user)
@@ -939,6 +950,13 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
         live = ""
     if live:
         facts.append(live[:LIVE_CHARS])
+    try:
+        results = rank.prompt_line(db, user)
+    except Exception:
+        db.rollback()
+        results = ""
+    if results:
+        facts.append(results[:RESULTS_CHARS])
     used = sum(len(f) for f in facts)
     for line in lines:
         if used + len(line) > MAX_CONTEXT_CHARS:
@@ -1025,6 +1043,7 @@ def claude_status(db: Session) -> dict:
 
 
 LIVE_CHARS = 1200   # the [live] counts line in Claude's prompt
+RESULTS_CHARS = 700   # the [campaign results] line: top templates, campaigns and states
 
 
 def _look_links(idx: dict, question: str, user) -> List[dict]:
@@ -1125,12 +1144,25 @@ def status(db: Session, user, qid: str) -> Optional[dict]:
     return {"id": row.id, "status": row.status}
 
 
-def _fail(row, why: str, reason: str = "", subtype: str = "") -> None:
+def _fail(row, why: str, reason: str = "", subtype: str = "", detail: str = "") -> None:
     """A question Claude did not answer, with the person's reason and, for the logs and the owner,
-    the machine one (reason: e.g. cli_exit_1, error_max_turns, not_json; subtype: the CLI's own)."""
+    the machine one (reason: e.g. cli_exit_1, error_max_turns, not_json; subtype: the CLI's own;
+    detail: the end of the CLI's own error, see failure_detail)."""
     row.status = "failed"
     row.prompt = None
-    row.answer = {"why": why, **({"reason": reason} if reason else {}), **({"subtype": subtype} if subtype else {})}
+    row.answer = {"why": why, **({"reason": reason} if reason else {}), **({"subtype": subtype} if subtype else {}),
+                  **({"detail": detail} if detail else {})}
+
+
+def failure_detail(outer) -> str:
+    """The end of the CLI's error text (25 Dec 2026: "cli_error" alone could not tell a spent
+    credit from an outage), at most 160 characters, emails and numbers masked, on one line."""
+    if not isinstance(outer, dict):
+        return ""
+    text = " ".join(str(outer.get("result") or outer.get("error") or "").split())
+    text = _EMAIL.sub("[email]", text)
+    text = re.sub(r"\d[\d\s-]{5,}\d", "[number]", text)
+    return text[-160:]
 
 
 def _tidy(db: Session) -> None:
@@ -1286,8 +1318,12 @@ def diagnose(claude_output: str) -> Tuple[Optional[str], str]:
         r = str(outer.get("result") or "").lower()
         if re.search(r"log ?in|logged|auth|credential|oauth|api key", r):
             return "not_logged_in", subtype
+        if re.search(r"credit|balance|billing|payment", r):
+            return "no_credit", subtype
         if re.search(r"rate|limit|quota|overloaded|usage", r):
             return "rate_limited", subtype
+        if r.startswith("api error"):
+            return "api_error", subtype
         return "cli_error", subtype
     return None, subtype or "success"
 
@@ -1297,6 +1333,8 @@ _WHY = {  # the person's reason, by the machine one
     "not_logged_in": "The server's Claude login has expired.",
     "rate_limited": "Claude's usage limit is reached for now.",
     "timeout": "Claude took too long to answer.",
+    "no_credit": "The server's Claude account has no credit left.",
+    "api_error": "Claude's service returned an error; it usually passes in a few minutes.",
 }
 
 
@@ -1349,9 +1387,12 @@ def ingest(db: Session, qid: str, claude_output: str) -> dict:
     except Exception as e:
         db.rollback()
         code = reason or ("no_answer" if str(e) == "no answer" else "invalid")
-        _fail(row, _WHY.get(code, "Claude could not answer this time."), code, subtype)
+        detail = failure_detail(outer) if reason is not None else ""
+        _fail(row, _WHY.get(code, "Claude could not answer this time."), code, subtype, detail)
         db.commit()
-        return {"ok": False, "id": qid, "reason": code, **({"subtype": subtype} if subtype else {})}
+        logger.warning(f"disha_chat event=CLAUDE_FAILED reason={code} subtype={subtype or '-'} detail={detail or '-'}")
+        return {"ok": False, "id": qid, "reason": code, **({"subtype": subtype} if subtype else {}),
+                **({"detail": detail} if detail else {})}
     row.status = "answered"
     row.answer = answer
     row.prompt = None

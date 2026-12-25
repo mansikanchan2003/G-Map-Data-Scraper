@@ -55,6 +55,18 @@ DEV = {
     "क्वालीफाई": "qualify", "क्वालिफाई": "qualify",
     # 25 Dec 2026, the generated battery: "कितने टेम्पलेट पेंडिंग हैं?".
     "पेंडिंग": "pending", "पेन्डिंग": "pending", "डिलीवर्ड": "delivered",
+    # 25 Dec 2026, rankings: "सबसे ज़्यादा लीड्स किस कैंपेन के टेम्पलेट से आई हैं?".
+    "सबसे": "sabse", "ज्यादा": "zyada", "जादा": "zyada", "अधिक": "adhik", "सर्वाधिक": "most", "कम": "kam",
+    "से": "se", "के": "ke", "का": "ka", "की": "ki", "सा": "sa", "सी": "si", "वाला": "wala", "वाली": "wali",
+    "वाले": "wale", "बेस्ट": "best", "टॉप": "top", "वर्स्ट": "worst", "खराब": "kharab", "बेकार": "bekar",
+    "कमजोर": "kamzor", "अच्छा": "accha", "अच्छी": "achhi", "अच्छे": "accha", "बढिया": "badhiya", "बेहतर": "behtar",
+    "जिला": "district", "जिले": "district", "जिलों": "districts", "डिस्ट्रिक्ट": "district", "शहर": "city",
+    "शहरों": "cities", "कैटेगरी": "category", "कैटेगरीज": "categories", "श्रेणी": "category", "समय": "samay",
+    "टाइम": "time", "टाइमिंग": "timing", "वक्त": "waqt", "भाषा": "bhasha", "लैंग्वेज": "language",
+    "अप्लाई": "apply", "यूज": "use", "इस्तेमाल": "istemal", "करके": "karke", "रेट": "rate", "परसेंट": "percent",
+    "प्रतिशत": "percent", "कन्वर्जन": "conversion", "परफॉर्म": "perform", "परफॉर्मेंस": "performance",
+    "रिस्पॉन्स": "response", "रिस्पांस": "response", "क्लिक": "click", "टैप": "tap", "कब": "kab", "सुबह": "subah",
+    "शाम": "shaam", "दोपहर": "dopahar", "रात": "raat", "रैंक": "rank", "रैंकिंग": "ranking", "तुलना": "compare",
 }
 
 # Indian states by the words a question names them with (a district is looked up in the data).
@@ -227,6 +239,22 @@ def _kiosk_form() -> Optional[Dict[str, int]]:
         return {"rows": len(leads), "ours": ours, "read_at": kiosk_form_api._cache.get("read_at")}
     except Exception:
         return None
+
+
+def business_categories(db, span: str = "total") -> Dict[str, int]:
+    """Businesses found by category, in all or in one window ("today", "yesterday", "week", "month")."""
+    from src.models import Business
+    q = db.query(Business.category, func.count()).group_by(Business.category)
+    if span in ("today", "yesterday", "week", "month"):
+        w = _windows()
+        q = q.filter(Business.discovered_at >= w[span])
+        if span == "yesterday":
+            q = q.filter(Business.discovered_at < w["today"])
+    out: Dict[str, int] = {}
+    for name, n in q.all():
+        key = (name or "").strip() or "Unknown"
+        out[key] = out.get(key, 0) + int(n or 0)
+    return out
 
 
 def _templates(db):

@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { sendVerdict, type BriefView } from '../api/agentDesk';
-import { AgentBanner, EmptyRun, Icon, OutcomePill, Sparkline, useDesk } from './AgentDeskBits';
+import { AGENT_ICON, AgentBanner, EmptyRun, GRADIENT, Icon, OutcomePill, Sparkline, useDesk } from './AgentDeskBits';
+import { LauncherButton, LauncherPopup } from './LauncherButton';
 
 /**
  * Daily Brief Agent on the Dashboard (24 Dec 2026): yesterday in six numbers with their
  * change against the day before and a 7-day line, then what to do today.
+ *
+ * A small button that opens the brief in a popup (25 Dec 2026, the user: hide it until
+ * someone clicks, like Lead Priority and Callback Requests beside it).
  */
 
 const TINT: Record<string, string> = {
@@ -29,10 +33,9 @@ const Delta: React.FC<{ d: number | null }> = ({ d }) => {
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
 
-export const DailyBriefCard: React.FC = () => {
-  const { view, setView } = useDesk<BriefView>('daily_brief');
+/** The brief itself, given the agent's view (the button and the popup share one). */
+const DailyBriefPanel: React.FC<{ view: BriefView; setView: (v: BriefView) => void; inPopup?: boolean }> = ({ view, setView, inPopup }) => {
   const [busy, setBusy] = useState(false);
-  if (!view) return null;
   const r = view.result;
 
   const verdict = (v: 'useful' | 'not_useful') => {
@@ -46,7 +49,7 @@ export const DailyBriefCard: React.FC = () => {
     <section className="rounded-2xl border border-slate-800 bg-slate-900 shadow-sm overflow-hidden">
       <AgentBanner agent="daily_brief" view={view} title="Good morning — your Daily Brief"
         subtitle={r ? <>Yesterday, {dayName(r.day)}, against the day before; and what to do today.</> : view.does}
-        onRan={v => setView(v as BriefView)} compact />
+        onRan={v => setView(v as BriefView)} compact roomForClose={inPopup} />
       {!r ? <EmptyRun view={view} what="brief" /> : (
         <div className="p-4 space-y-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
@@ -97,5 +100,39 @@ export const DailyBriefCard: React.FC = () => {
         </div>
       )}
     </section>
+  );
+};
+
+/** The Daily Brief as a small button on the Dashboard; the brief opens in a popup. */
+export const DailyBriefLauncher: React.FC = () => {
+  const { view, setView, error } = useDesk<BriefView>('daily_brief');
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  if (error) return null;
+  const r = view?.result;
+  const todo = r?.today.length ?? 0;
+  const card = (key: string) => r?.cards.find(c => c.key === key);
+  const replies = card('replies'), sent = card('sent');
+  const sub = !view ? 'Yesterday in six numbers, and today\u2019s to-do'
+    : !view.enabled ? 'Switched off by the admin'
+    : !r ? 'Ready every morning after 7:00 IST'
+    : (
+      <span className="flex items-center gap-1" title={`Yesterday: ${sent?.yesterday ?? 0} sent, ${replies?.yesterday ?? 0} replies`}>
+        <span>Yesterday</span>
+        <span className="px-1.5 rounded-full text-[10.5px] font-bold bg-[#f9ab10] text-[#0a3543] inline-flex items-center gap-0.5">
+          <Icon name="forum" className="text-[12px]" />{(replies?.yesterday ?? 0).toLocaleString('en-IN')} replies</span>
+      </span>
+    );
+  return (
+    <>
+      <LauncherButton onClick={() => setOpen(true)} icon={AGENT_ICON.daily_brief} iconClass="bg-[#f9ab10] text-[#0a3543]"
+        background={GRADIENT.daily_brief} title="Daily Brief"
+        count={!view ? '\u2026' : r ? (todo ? `${todo} to do` : 'clear') : '\u2014'} sub={sub} />
+      {open && view && (
+        <LauncherPopup onClose={close} label="Daily Brief">
+          <DailyBriefPanel view={view} setView={setView} inPopup />
+        </LauncherPopup>
+      )}
+    </>
   );
 };

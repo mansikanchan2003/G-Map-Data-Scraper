@@ -103,6 +103,8 @@ MODULES: Dict[str, List[str]] = {
         "services/insights_cache",
         # DISHA's daily agents on what to do next: the Campaign Planner and the Daily Brief (24 Dec 2026).
         "services/campaign_planner", "services/daily_brief",
+        # Chat with DISHA's "which template / campaign brought the most leads" (25 Dec 2026).
+        "services/disha_chat_rank",
         "routers/insights",
         "models/insights",
     ],

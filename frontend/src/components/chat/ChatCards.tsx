@@ -9,7 +9,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { NavTab } from '../Header';
 import { Inline, Markdown } from './Markdown';
-import type { ChatAgent, ChatCard, ChatLink, ChatItem, ChatScreen, ChatStat, ChatWorkerGroup, SwitchAction } from '../../api/chat';
+import type { ChatAgent, ChatCard, ChatLink, ChatItem, ChatRank, ChatScreen, ChatStat, ChatWorkerGroup, SwitchAction } from '../../api/chat';
 
 import { Icon } from './Icon';
 export { Icon };
@@ -399,6 +399,96 @@ export function SwitchConfirm({ action, done, busy, onConfirm, onCancel }: {
   );
 }
 
+/** Medals for the top three; the bars and the winner's steps in the same colours in both themes. */
+const MEDALS = [
+  'linear-gradient(135deg, #b45309 0%, #fbbf24 100%)',
+  'linear-gradient(135deg, #475569 0%, #cbd5e1 100%)',
+  'linear-gradient(135deg, #7c2d12 0%, #f97316 100%)',
+];
+const BAR = { top: 'linear-gradient(90deg, #f59e0b, #fcd34d)', rest: 'linear-gradient(90deg, #0284c7, #38bdf8)', worst: 'linear-gradient(90deg, #be123c, #fb7185)' };
+const STEP = ['#0ea5e9', '#6366f1', '#8b5cf6', '#10b981', '#f59e0b'];
+const pctOf = (r?: number) => (typeof r === 'number' ? `${r >= 1 || r === 0 ? r.toFixed(1) : r.toFixed(2)}%` : '–');
+const inr = (n?: number) => (n || 0).toLocaleString('en-IN');
+
+/** How far people got with the winner: Sent → Replied → Applying → Qualified → Leads. */
+function RankFunnel({ funnel }: { funnel: NonNullable<ChatRank['funnel']> }) {
+  const sent = Math.max(1, funnel.values[0] || 0);
+  return (
+    <div className="mt-3 border-t border-slate-800 pt-2.5">
+      <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+        <Icon name="filter_alt" className="text-[14px] text-sky-400" />
+        <span className="truncate">How far people got · <span className="normal-case tracking-normal text-slate-200">{funnel.name}</span></span>
+      </div>
+      <div className="mt-1.5 grid grid-cols-5 gap-1.5">
+        {funnel.labels.map((label, i) => {
+          const v = funnel.values[i] || 0;
+          return (
+            <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/40 px-1 py-1.5 text-center">
+              <div className="text-[13px] font-bold tabular-nums text-slate-50 disha-num">{inr(v)}</div>
+              <div className="text-[9.5px] text-slate-400 truncate">{label}</div>
+              <div className="mx-1 mt-1 h-1 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full rounded-full" style={{ width: `${v ? Math.max((v / sent) * 100, 8) : 0}%`, background: STEP[i % STEP.length] }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** A ranking: medals for the top three, a bar for each row, how many were sent and the rate, then
+ * how far people got with the winner. */
+export function RankList({ rank }: { rank: ChatRank }) {
+  const [all, setAll] = useState(false);
+  const shown = 5;
+  const rows = all ? rank.rows : rank.rows.slice(0, shown);
+  const byRate = rank.order !== 'most';
+  const top = Math.max(byRate ? 0.0001 : 1, ...rank.rows.map(r => (byRate ? r.rate ?? 0 : r.value)));
+  return (
+    <div className="disha-stat mt-2.5 rounded-xl border border-slate-700/70 p-3">
+      <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+        <Icon name={rank.order === 'worst' ? 'trending_down' : 'leaderboard'} className={`text-[15px] ${rank.order === 'worst' ? 'text-rose-400' : 'text-amber-400'}`} />
+        <span className="truncate">{rank.dim} · {rank.measure}{byRate ? ' rate' : ''}</span>
+        <span className="ml-auto shrink-0 rounded-full border border-slate-700 px-2 py-0.5 normal-case tracking-normal text-slate-300">{rank.window}</span>
+      </div>
+      <ol className="mt-2.5 space-y-2">
+        {rows.map((r, i) => {
+          const figure = byRate ? r.rate ?? 0 : r.value;
+          const medal = rank.order !== 'worst' && i < 3 && figure > 0;
+          return (
+            <li key={`${r.name}-${i}`} className="flex items-center gap-2.5">
+              <span className="disha-tile grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[12px] font-bold text-white"
+                style={{ background: medal ? MEDALS[i] : rank.order === 'worst' && i === 0 ? MEDALS[2] : TILES[0] }}>
+                {medal && i === 0 ? <Icon name="emoji_events" className="text-[16px]" /> : i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="truncate text-[12.5px] font-semibold text-slate-100" title={r.name}>{r.name}</span>
+                  <span className="ml-auto shrink-0 text-[13px] font-bold tabular-nums text-slate-50">{byRate ? pctOf(r.rate) : inr(r.value)}</span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                  <div className="h-full rounded-full" style={{
+                    width: `${figure > 0 ? Math.max((figure / top) * 100, 4) : 0}%`,
+                    background: rank.order === 'worst' ? BAR.worst : i === 0 ? BAR.top : BAR.rest,
+                  }} />
+                </div>
+                {typeof r.sent === 'number' && (
+                  <div className="mt-0.5 text-[10.5px] tabular-nums text-slate-500">
+                    {byRate ? `${inr(r.value)} of ${inr(r.sent)} sent` : `of ${inr(r.sent)} sent · ${pctOf(r.rate)}`}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <More total={rank.rows.length} shown={shown} open={all} onToggle={() => setAll(!all)} />
+      {rank.funnel && <RankFunnel funnel={rank.funnel} />}
+    </div>
+  );
+}
+
 /** Any other table (routes per file, modules, tabs). */
 export function PlainTable({ table }: { table: NonNullable<ChatCard['table']> }) {
   const [all, setAll] = useState(false);
@@ -449,9 +539,9 @@ export function TierBadge({ card }: { card: ChatCard }) {
 
 /** Card fields this file knows; anything else a newer server sends is drawn by Extras. */
 const KNOWN = new Set(['tier', 'lang', 'text', 'table', 'items', 'links', 'sources', 'action', 'suggestions', 'intent', 'ms', 'cached',
-  'pending', 'context_tokens', 'claude', 'stat', 'agents', 'groups', 'agent', 'screen', 'id', 'status', 'question', 'error',
+  'pending', 'context_tokens', 'claude', 'stat', 'agents', 'groups', 'agent', 'screen', 'rank', 'id', 'status', 'question', 'error',
   // metadata the answer text already states, and failure diagnostics meant for the server log
-  'live', 'reason', 'subtype']);
+  'live', 'reason', 'subtype', 'detail']);
 
 const isPlain = (v: unknown): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v);
 const labelOf = (o: Record<string, unknown>) => String(o.label ?? o.title ?? o.name ?? o.key ?? '');
@@ -561,6 +651,7 @@ export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onC
   else if (card.agents?.length) body = <AgentGrid agents={card.agents} onAsk={onAsk} />;
   else if (card.groups?.length) body = <WorkerGroups groups={card.groups} onAsk={onAsk} />;
   else if (card.screen) body = <ScreenCard screen={card.screen} onNavigate={onNavigate} />;
+  else if (card.rank?.rows.length) body = <RankList rank={card.rank} />;
   else if (intent === 'count_tables' && card.table) body = <TableList rows={card.table.rows} />;
   else if (items.length && items.some(i => i.file || i.kind)) body = <ResultList items={items} onNavigate={onNavigate} />;
   else if (items.length) body = <FactList items={items} />;

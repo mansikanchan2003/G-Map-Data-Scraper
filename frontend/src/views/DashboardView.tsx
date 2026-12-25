@@ -2,12 +2,12 @@ import { SubPageButton } from '../components/SubPage';
 import { formatDateTime } from '../utils/datetime';
 import { MissingStepsCard } from '../components/MissingStepsCard';
 import { DispositionAlertCard } from '../components/DispositionAlertCard';
-import { DailyBriefCard } from '../components/DailyBriefCard';
-import { LeadPriorityCard } from '../components/LeadPriorityCard';
+import { DailyBriefLauncher } from '../components/DailyBriefCard';
+import { LeadPriorityLauncher } from '../components/LeadPriorityCard';
 import React, { useState } from 'react';
 import { DiscoveryRunner } from '../components/DiscoveryRunner';
 import { AutopilotPanel } from '../components/AutopilotPanel';
-import { LeadsPanel } from '../components/LeadsPanel';
+import { CallbackRequestsLauncher } from '../components/LeadsPanel';
 import { ScaleBars } from '../components/ScaleBars';
 import { JobDistributionDonut } from '../components/JobDistributionDonut';
 import type { NormalizedSystemStats, DiscoveryStatus, ApiError } from '../types/api';
@@ -206,8 +206,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* The Daily Brief Agent (24 Dec 2026): yesterday against the day before, and today's to-do. */}
-      <DailyBriefCard />
+      {/* The Daily Brief, Lead Priority and Callback Requests as small buttons that open a
+          popup (25 Dec 2026, the user: keep them minimised until someone taps one). */}
+      <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+        <DailyBriefLauncher />
+        <LeadPriorityLauncher />
+        <CallbackRequestsLauncher />
+      </div>
 
       {/* Where the jobs stand beside the size of the search. */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -308,17 +313,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Side by side: the callbacks are read while the controls are used, and
-          stacking them pushed one below the fold on a laptop. */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        <LeadsPanel />
-
+      {/* Callback Requests sat beside these until 25 Dec 2026; they open from a button at the top now. */}
+      <section>
         <div data-edit className="rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-col gap-4 shadow-sm">
           <h3 className="text-[15px] font-semibold text-slate-100 flex items-center gap-2">
             <span className="h-8 w-8 rounded-lg bg-amber-950 text-amber-300 flex items-center justify-center"><span className="material-symbols-outlined text-[18px]">bolt</span></span>
             Quick actions
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {([
               { key: 'run', icon: 'play_circle', tint: 'bg-sky-950 text-sky-300', title: 'Run a batch', sub: '25 waiting jobs, now',
                 onClick: handleTriggerPipeline, disabled: actionLoading !== null || isDiscoveryRunning },
@@ -352,7 +354,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* The two alerts sit at the bottom (the user, 2026-11-05): leads whose recorded
           steps do not add up, and dispositions or action items missing or overdue. */}
-      <LeadPriorityCard limit={5} />
       <MissingStepsCard />
       <DispositionAlertCard />
 

@@ -118,7 +118,7 @@ PY
       res=$(docker exec -i "$CONTAINER" python -m src.services.disha_chat ingest "$id" < "$work/answer.json" 2>&1 | tail -1)
       echo "$(date '+%F %T') $id exit=$code $(printf '%s' "$res" | python3 -c 'import json,sys
 try:
-    r = json.loads(sys.stdin.read()); print("answered" if r.get("ok") else "FAILED reason=%s subtype=%s" % (r.get("reason"), r.get("subtype", "")))
+    r = json.loads(sys.stdin.read()); print("answered" if r.get("ok") else "FAILED reason=%s subtype=%s detail=%s" % (r.get("reason"), r.get("subtype", ""), r.get("detail", "")))
 except ValueError:
     print("ingest did not reply")')"
     done < "$work/list.tsv"

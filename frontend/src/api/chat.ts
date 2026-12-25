@@ -28,6 +28,14 @@ export interface ChatAgent {
 }
 export interface ChatWorkerGroup { key: string; label: string; switch: string | null; workers: string[] }
 export interface ChatScreen { id: NavTab; label: string; icon: string; section: string; about: string; view: string }
+/** "Which template brought the most leads": rows best first (worst first, or by rate, as asked). */
+export interface ChatRankRow { name: string; value: number; sent?: number; rate?: number }
+export interface ChatRank {
+  dim: string; measure: string; window: string; order: 'most' | 'worst' | 'rate';
+  rows: ChatRankRow[];
+  /** How far people got with the winner: Sent, Replied, Applying, Qualified, Leads. */
+  funnel?: { name: string; labels: string[]; values: number[] };
+}
 
 export interface ChatCard {
   tier: Tier;
@@ -52,6 +60,7 @@ export interface ChatCard {
   groups?: ChatWorkerGroup[];
   agent?: Omit<ChatAgent, 'workers'> & { workers: string[] };
   screen?: ChatScreen;
+  rank?: ChatRank;
 }
 
 export interface ClaudeState {

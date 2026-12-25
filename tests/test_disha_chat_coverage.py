@@ -109,6 +109,24 @@ def test_a_cli_that_never_reached_the_model_costs_no_budget(db, out, reason):
     assert claude_budget.summary(db)["today_ist"]["by_kind"].get("chat", 0) == 0
 
 
+@pytest.mark.parametrize("result,reason", [
+    ("Credit balance is too low", "no_credit"),
+    ("API Error: 500 Internal server error", "api_error"),
+    ("Something odd happened for someone@example.com on 9876543210\nsecond line " + "x" * 300, "cli_error"),
+])
+def test_a_failure_keeps_a_short_masked_detail_for_the_log(db, result, reason):
+    # 25 Dec 2026: two questions failed with "cli_error" and nothing else, so nobody could tell why.
+    qid = _queue(db)
+    r = dc.ingest(db, qid, json.dumps({"type": "result", "is_error": True, "result": result}))
+    assert r["reason"] == reason
+    row = db.get(ChatQuestion, qid)
+    detail = row.answer["detail"]
+    assert detail == r["detail"] and 0 < len(detail) <= 160 and "\n" not in detail
+    assert "@" not in detail and "9876543210" not in detail
+    if reason != "cli_error":
+        assert row.answer["why"] == dc._WHY[reason]
+
+
 def test_empty_and_empty_answer_fail_with_a_reason(db):
     qid = _queue(db)
     assert dc.ingest(db, qid, "")["reason"] == "empty"
