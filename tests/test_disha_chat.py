@@ -136,8 +136,9 @@ def test_her_questions_get_instant_answers_in_her_language(db):
     c = dc.instant(db, "which table holds whatsapp messages", ADMIN)
     assert c["items"][0]["title"] == "whatsapp_messages"
 
-    c = dc.instant(db, "Growth plan kahan hai?", ADMIN)
-    assert c["intent"] == "screen" and any(l["tab"] == "whatsapp-insights" for l in c["links"])
+    c = dc.instant(db, "Growth plan kahan hai?", ADMIN)   # names the tab too, not only the screen
+    assert c["intent"] == "howto" and any(l["tab"] == "whatsapp-insights" for l in c["links"])
+    assert "**Plan** tab" in c["text"] and c["lang"] == "hinglish"
 
     c = dc.instant(db, "what does the reply reader do", ADMIN)
     assert c["intent"] == "agent" and "Reply Reader" in c["text"]

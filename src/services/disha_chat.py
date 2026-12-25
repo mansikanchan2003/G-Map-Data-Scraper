@@ -38,6 +38,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from src.services import disha_chat_index as dci
+from src.services import disha_chat_live as dcl
 
 AGENT = "disha_chat_claude"
 BUDGET_KIND = "chat"
@@ -134,6 +135,7 @@ _DEV.update({
     "क्वालिटी": "quality", "कंट्रोल्स": "controls", "व्हाट्सएप": "whatsapp", "वॉट्सऐप": "whatsapp",
     "व्हाट्सऐप": "whatsapp", "सीएसपी": "csp", "डीसी": "dc",
 })
+_DEV.update({k: v for k, v in dcl.DEV.items() if k not in _DEV})   # live questions (25 Dec 2026)
 _NUKTA = "\u093c"
 
 
@@ -191,15 +193,15 @@ SYNONYMS = {
 }
 # Things that change data and are done on their own screens, not from the chat (v1).
 WRITE_HOWTO: List[Tuple[set, set, str, Dict[str, str]]] = [
-    ({"campaign", "campaigns"}, {"send", "bhejo", "bhej", "bhejein", "bheje", "bhejna", "launch", "chalao", "create", "banao", "new"}, "whatsapp-campaign",
+    ({"campaign", "campaigns"}, {"send", "bhejo", "bhej", "bhejein", "bheje", "bhejna", "bhejte", "launch", "chalao", "create", "banao", "new", "start", "shuru", "naya", "banaye"}, "whatsapp-campaign",
      {"en": "Campaigns are launched on WhatsApp Campaign: pick the template and audience, preview, then Launch. Large ones wait for a second person's approval.",
       "hinglish": "Campaign WhatsApp Campaign tab se bhejte hain: template aur audience chuno, preview dekho, phir Launch. Bade campaign ko doosre vyakti ki approval chahiye.",
       "hi": "कैंपेन WhatsApp Campaign टैब से भेजे जाते हैं: टेम्पलेट और ऑडियंस चुनें, प्रीव्यू देखें, फिर Launch करें।"}),
-    ({"template", "templates", "draft", "drafts"}, {"approve", "submit", "reject", "create", "banao", "likho", "write", "generate"}, "whatsapp-studio",
+    ({"template", "templates", "draft", "drafts"}, {"approve", "submit", "reject", "create", "banao", "banaye", "banana", "bana", "likho", "write", "generate", "add", "new", "naya", "nayi"}, "whatsapp-studio",
      {"en": "Template drafts are written, approved and submitted to Meta in Template Studio (approval gate first).",
       "hinglish": "Template drafts Template Studio mein likhe, approve aur Meta ko submit kiye jaate hain (pehle approval gate).",
       "hi": "टेम्पलेट ड्राफ्ट Template Studio में लिखे, approve और Meta को submit किए जाते हैं।"}),
-    ({"user", "users", "access", "account", "accounts"}, {"approve", "create", "add", "banao", "remove", "revoke", "delete"}, "approvals",
+    ({"user", "users", "access", "account", "accounts"}, {"approve", "create", "add", "banao", "remove", "revoke", "delete", "give", "grant", "dena", "dein", "dedo"}, "approvals",
      {"en": "Access requests are approved or revoked by the admin on Access Requests.",
       "hinglish": "Access requests admin Access Requests tab par approve ya revoke karti hain.",
       "hi": "Access requests एडमिन Access Requests टैब पर approve या revoke करते हैं।"}),
@@ -373,7 +375,7 @@ def _card(lang: str, text: str, **kw) -> dict:
             **{k: kw[k] for k in CARD_FIELDS if kw.get(k) is not None}}
 
 
-CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen")
+CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live")
 
 
 def _tab_link(idx: dict, tab: str) -> Optional[dict]:
@@ -425,6 +427,18 @@ def _match_switch(idx: dict, ws: List[str]) -> Tuple[List[Tuple[str, str, float]
     found.sort(key=lambda x: -x[2])
     full = [f for f in found if f[2] >= 0.999]
     return found, len(full) == 1 or (len(full) > 1 and full[0][2] > full[1][2])
+
+
+def _label_named(idx: dict, ws: List[str], switches) -> bool:
+    """Whether the best-matched switch is named by its whole label ("Reminder Bot", "Template
+    Writer"), not only by a word of its key ("documents" is not the Chat Document Reader)."""
+    if not switches:
+        return False
+    kind, key, _ = switches[0]
+    meta = next(x for x in idx["agents"]["switches" if kind == "agent" else "context"] if x["key"] == key)
+    q = {_stem(w) for w in ws}
+    sig = [t for t in ident_tokens(meta["label"]) if t not in GENERIC] or ident_tokens(meta["label"])
+    return bool(sig) and all(t in q for t in sig)
 
 
 def _agent_rows(db: Session, idx: dict) -> List[List]:
@@ -696,6 +710,10 @@ def _named(idx: dict, question: str) -> List[Tuple[float, dict]]:
 
 
 ME = {"you", "tum", "aap", "tu", "yourself"}
+# Words the typo fixer leaves alone: they are words already ("start" is not "stat").
+KNOWN = (COUNT | TABLE | AGENT_W | WORKER | ROUTE | MODULE | TAB | FILE | FUNC | COMPONENT | OFF | ON | IMPERATIVE | WHERE |
+         WHICH | SHOW | OPEN | HELP | STATUS | EXPLAIN | STOP | dcl.HOW | dcl.WHY | dcl.DEFINE | dcl.NEG |
+         {"kaise", "start", "state", "stats", "reply", "chat", "chats", "today", "week", "month", "send", "sent", "doing"})
 
 
 # --- Tier 2: the instant answer -----------------------------------------------------------
@@ -724,9 +742,34 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
             ({"chat", "disha"} <= wset and len(ws) <= 6) or wset <= {"claude", "kya", "hai", "what", "is", "who"} | STOP and "claude" in wset:
         return _help(lang)
     switches, one = _match_switch(idx, ws)
+    # 0. The team's everyday questions (25 Dec 2026): a word of the project ("CSP kya hai"), "why"
+    #    and "how do I see", and live numbers from the database ("aaj kitne leads aaye").
+    lw = dcl.fix(ws, dcl.VOCAB, KNOWN)
+    named_agent = _label_named(idx, ws, switches) if switches and one else False
+    found = dcl.wants_define(lw, question)
+    if found and not named_agent:
+        return dcl.define_card(db, found, lang, user)
+    found = dcl.wants_why(lw)
+    if found:
+        return dcl.why_card(db, found, lang, user)
+    found = dcl.wants_see(lw)
+    if found and not named_agent:
+        return dcl.see_card(db, found, lang, user)
+    metric = None if named_agent else dcl.wants_live(lw, question)
+    if metric:
+        card = dcl.live_card(db, metric, lw, lang, user, question)
+        if card:
+            return card
+    lset = set(lw)
+    if lset & (dcl.HOW | {"how"}) and not (lset & (COUNT - {"how"})):
+        for objects, verbs, tab, howto in WRITE_HOWTO:
+            if lset & objects and lset & verbs:
+                return _card(lang, L(lang, howto["en"], howto["hinglish"], howto["hi"]), links=[_tab_link(idx, tab)], intent="howto")
     opening = bool(wset & OPEN or wset & {"dikhao"})
-    wants_off, wants_on = bool(wset & OFF), bool(wset & ON - {"on"}) or ("on" in wset and bool(wset & IMPERATIVE))
-    if "off" in wset and not (wset & IMPERATIVE):
+    # A word of a hyphenated name is not an order ("what does the Drop-off Rescuer do").
+    sw = {w for i, w in enumerate(ws) if not (i and ws[i - 1] == "-")}
+    wants_off, wants_on = bool(sw & OFF), bool(sw & ON - {"on"}) or ("on" in sw and bool(sw & IMPERATIVE))
+    if "off" in sw and not (sw & IMPERATIVE - {"do"}):
         wants_off = False   # "is X off?" asks, it does not tell
     asking = bool(wset & {"kya", "is", "status", "state"}) or question.strip().endswith("?")
     imperative = bool(wset & IMPERATIVE)
@@ -789,8 +832,8 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
         if screen_n > agent_n and not (wset & AGENT_W and screen_n < 2) and len(own) <= screen_n + 1:
             return _screen_card(idx, lang, screen)
 
-    # 6. One agent: what it does, whether it is on.
-    if switches and one and switches[0][0] == "agent":
+    # 6. One agent: what it does, whether it is on ("which table stores documents" is about a table).
+    if switches and one and switches[0][0] == "agent" and not (wset & TABLE and not _label_named(idx, ws, switches)):
         return _agent_card(db, idx, lang, switches[0][1], user)
     if switches and one and switches[0][0] == "context":
         from src.services import agent_controls as ac
@@ -869,8 +912,9 @@ def _entry_line(e: dict) -> str:
     return " ".join(line.split())[:420]
 
 
-def build_prompt(db: Session, question: str, lang: str) -> Tuple[str, int]:
-    """The compact prompt for Claude: rules, the top index entries for this question, the question."""
+def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str, int]:
+    """The compact prompt for Claude: rules, the top index entries for this question, today's
+    counts (numbers only, limited to what this account may see), the question."""
     idx = dci.get()
     ws = words(question)
     found = search(idx, ws, k=TOP_K)
@@ -882,7 +926,14 @@ def build_prompt(db: Session, question: str, lang: str) -> Tuple[str, int]:
     if set(ws) & (AGENT_W | WORKER | OFF | ON):
         head += " [agents] " + "; ".join(f"{s['key']}={s['label']}" for s in idx["agents"]["switches"])
     facts = [head]
-    used = len(head)
+    try:
+        live = dcl.prompt_summary(db, user)
+    except Exception:
+        db.rollback()
+        live = ""
+    if live:
+        facts.append(live[:LIVE_CHARS])
+    used = sum(len(f) for f in facts)
     for line in lines:
         if used + len(line) > MAX_CONTEXT_CHARS:
             break
@@ -890,13 +941,13 @@ def build_prompt(db: Session, question: str, lang: str) -> Tuple[str, int]:
         used += len(line)
     language = {"hi": "Hindi (Devanagari)", "hinglish": "Hinglish (Hindi in Latin letters)", "en": "English"}[lang]
     prompt = (
-        "You answer the DISHA team's questions about their own app's code. Use ONLY the facts below; if they do not "
-        "cover the question, say so in one line and name the file or tab to look at. Never invent files, tables or "
-        "figures. Never write names, phone numbers or emails.\n"
+        "You answer the DISHA team's questions about their own app: its code, screens and today's numbers. Use ONLY "
+        "the facts below (the [live] line holds today's counts); if they do not cover the question, say so in one line "
+        "and name the tab to look at. Never invent files, tables or figures. Never write names, phone numbers or emails.\n"
         f"Reply in {language}, at most 120 words, plain text (**bold** allowed).\n"
         "You cannot change anything. If the user asks to turn an agent or a context source on or off, or to open a "
         "screen, propose it as the action and the app will ask them to confirm.\n"
-        'Reply with JSON only: {"answer": "...", "action": null} where action may be '
+        'Reply with one JSON object only, no code fence and no other text: {"answer": "...", "action": null} where action may be '
         '{"kind": "agent"|"context", "key": "<key from the facts>", "on": true|false} or {"kind": "open", "tab": "<tab id>"}.\n'
         "Facts:\n" + "\n".join(f"- {f}" for f in facts) + f"\nQuestion: {question}\n"
     )
@@ -967,6 +1018,14 @@ def claude_status(db: Session) -> dict:
             "left_today": room, "available": switched_on and alive and room > 0}
 
 
+LIVE_CHARS = 1200   # the [live] counts line in Claude's prompt
+
+
+def _look_links(idx: dict, question: str, user) -> List[dict]:
+    """The screens to open when nothing answered: a fallback is never a dead end."""
+    return [l for l in (_tab_link(idx, t) for t in dcl.where_to_look(words(question), user)) if l]
+
+
 def _unavailable(lang: str, st: dict) -> str:
     if not st["enabled"]:
         return L(lang, "I could not find this in the project index, and Claude is turned off for the chat.",
@@ -1020,7 +1079,8 @@ def ask(db: Session, user, question: str) -> dict:
     if getattr(user, "role", None) == "demo":
         st = {**st, "available": False, "enabled": False}
     if not st["available"]:
-        c = _card(lang, _unavailable(lang, st), items=_fallback_items(idx, question), intent="no_claude")
+        c = _card(lang, _unavailable(lang, st), items=_fallback_items(idx, question), links=_look_links(idx, question, user),
+                  intent="no_claude")
         c["claude"] = st
         return c
     from src.models.chat import ChatQuestion
@@ -1032,7 +1092,7 @@ def ask(db: Session, user, question: str) -> dict:
         return _card(lang, L(lang, "Claude is still on your earlier questions; ask again in a moment.",
                              "Claude abhi aapke pichhle sawalon par hai; thodi der mein phir poochiye.",
                              "Claude अभी आपके पिछले सवालों पर है; थोड़ी देर में फिर पूछिए।"), intent="busy")
-    prompt, tokens = build_prompt(db, clean, lang)
+    prompt, tokens = build_prompt(db, clean, lang, user)
     row = ChatQuestion(id=uuid.uuid4().hex[:16], user_id=uid, status="waiting", lang=lang, question=clean,
                        prompt=prompt, cache_key=key, context_tokens=tokens)
     db.add(row)
@@ -1054,14 +1114,17 @@ def status(db: Session, user, qid: str) -> Optional[dict]:
         return {"id": row.id, "status": "failed",
                 "card": _card(row.lang, why or L(row.lang, "Claude could not answer this time.", "Claude is baar jawab nahi de paya.",
                                                  "Claude इस बार जवाब नहीं दे पाया।"),
-                              items=_fallback_items(dci.get(), row.question), intent="claude_failed")}
+                              items=_fallback_items(dci.get(), row.question),
+                              links=_look_links(dci.get(), row.question, user), intent="claude_failed")}
     return {"id": row.id, "status": row.status}
 
 
-def _fail(row, why: str) -> None:
+def _fail(row, why: str, reason: str = "", subtype: str = "") -> None:
+    """A question Claude did not answer, with the person's reason and, for the logs and the owner,
+    the machine one (reason: e.g. cli_exit_1, error_max_turns, not_json; subtype: the CLI's own)."""
     row.status = "failed"
     row.prompt = None
-    row.answer = {"why": why}
+    row.answer = {"why": why, **({"reason": reason} if reason else {}), **({"subtype": subtype} if subtype else {})}
 
 
 def _tidy(db: Session) -> None:
@@ -1076,12 +1139,12 @@ def _tidy(db: Session) -> None:
             db.delete(row)
             changed = True
         elif row.status == "asking" and now - updated > ASK_TIMEOUT:
-            _fail(row, "Claude took too long to answer.")
+            _fail(row, "Claude took too long to answer.", "timeout")
             changed = True
         elif row.status == "waiting" and now - created > timedelta(seconds=45):
             alive = bridge_alive(db) if alive is None else alive
             if not alive or now - created > ASK_TIMEOUT:
-                _fail(row, "Claude is not reachable right now (the server's Claude bridge is not running).")
+                _fail(row, "Claude is not reachable right now (the server's Claude bridge is not running).", "no_bridge")
                 changed = True
     if changed:
         db.commit()
@@ -1100,7 +1163,7 @@ def pending(db: Session) -> List[dict]:
     out = []
     for row in rows:
         if not claude_status(db)["available"]:
-            _fail(row, "Today's Claude budget for the chat is used up.")
+            _fail(row, "Today's Claude budget for the chat is used up.", "budget")
             continue
         row.status = "asking"
         out.append({"id": row.id, "prompt": row.prompt or ""})
@@ -1124,25 +1187,111 @@ def wait_pending(db: Session, wait: float, step: float = 1.0) -> List[dict]:
     db.rollback()
     return out
 
-def _parse(claude_output: str) -> dict:
-    text = claude_output or ""
+def _outer(claude_output: str) -> Optional[dict]:
+    """The CLI's own result object (`--output-format json`), also when it came as stream lines
+    (the last line with "type": "result"), or None."""
+    text = (claude_output or "").strip()
+    if not text:
+        return None
     try:
-        outer = json.loads(text)
-        if isinstance(outer, dict) and isinstance(outer.get("result"), str):
-            text = outer["result"]
-        elif isinstance(outer, dict) and "answer" in outer:
-            return outer
+        o = json.loads(text)
+        if isinstance(o, dict):
+            return o
+        if isinstance(o, list):   # some CLI versions print the whole event list
+            res = [e for e in o if isinstance(e, dict) and e.get("type") == "result"]
+            return res[-1] if res else None
     except ValueError:
         pass
-    m = re.search(r"\{.*\}", text, re.S)
-    if m:
+    for line in reversed(text.splitlines()):
         try:
-            inner = json.loads(m.group(0))
-            if isinstance(inner, dict) and isinstance(inner.get("answer"), str):
-                return inner
+            o = json.loads(line)
         except ValueError:
-            pass
+            continue
+        if isinstance(o, dict) and o.get("type") == "result":
+            return o
+    return None
+
+
+def _first_answer_object(text: str) -> Optional[dict]:
+    """The first balanced {...} in the text that parses and holds a string "answer" (Claude may
+    wrap it in a ```json fence or a sentence)."""
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        depth, in_str, esc = 0, False, False
+        for j in range(i, len(text)):
+            c = text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_str = False
+                continue
+            if c == '"':
+                in_str = True
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        o = json.loads(text[i:j + 1])
+                    except ValueError:
+                        break
+                    if isinstance(o, dict) and isinstance(o.get("answer"), str):
+                        return o
+                    break
+    return None
+
+
+def _parse(claude_output: str) -> dict:
+    """Claude's {"answer", "action"} from what the CLI printed: its result object with the reply
+    as `result` (clean JSON, fenced JSON, JSON in prose, or plain prose), stream lines, or the
+    reply itself."""
+    text = claude_output or ""
+    outer = _outer(text)
+    if isinstance(outer, dict):
+        if isinstance(outer.get("result"), str):
+            text = outer["result"]
+        elif isinstance(outer.get("answer"), str):
+            return outer
+    found = _first_answer_object(text)
+    if found is not None:
+        return found
+    text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text.strip())
     return {"answer": text.strip(), "action": None}
+
+
+def diagnose(claude_output: str) -> Tuple[Optional[str], str]:
+    """Why the CLI did not answer, or (None, subtype) when it did: (reason, subtype). The reason is
+    a short code for the row and the bridge's log (never the prompt or the answer)."""
+    text = (claude_output or "").strip()
+    if not text:
+        return "empty", ""
+    outer = _outer(text)
+    if outer is None:
+        return None, ""          # plain text: Claude's reply itself (an older bridge, or a test)
+    subtype = str(outer.get("subtype") or "")[:40]
+    if outer.get("is_error") or (subtype and subtype != "success"):
+        if subtype and subtype != "success":
+            return subtype, subtype              # error_max_turns, error_during_execution, cli_exit_1 ...
+        r = str(outer.get("result") or "").lower()
+        if re.search(r"log ?in|logged|auth|credential|oauth|api key", r):
+            return "not_logged_in", subtype
+        if re.search(r"rate|limit|quota|overloaded|usage", r):
+            return "rate_limited", subtype
+        return "cli_error", subtype
+    return None, subtype or "success"
+
+
+_WHY = {  # the person's reason, by the machine one
+    "error_max_turns": "Claude tried to use a tool instead of answering.",
+    "not_logged_in": "The server's Claude login has expired.",
+    "rate_limited": "Claude's usage limit is reached for now.",
+    "timeout": "Claude took too long to answer.",
+}
 
 
 def validate(raw: dict) -> dict:
@@ -1169,27 +1318,34 @@ def validate(raw: dict) -> dict:
 
 
 def ingest(db: Session, qid: str, claude_output: str) -> dict:
-    """For the bridge: Claude's reply to one question. Recorded against the budget, checked, kept
-    for the person to read (and in the cache), the prompt cleared."""
+    """For the bridge: Claude's reply to one question. Recorded against the budget when it reached
+    the model, checked, kept for the person to read (and in the cache), the prompt cleared. A
+    failure keeps its reason on the row ({"why", "reason", "subtype"}) and in the result, which the
+    bridge logs: {"ok", "id", "reason"?, "subtype"?}."""
     from src.models.chat import ChatQuestion
     from src.services import claude_budget
-    claude_budget.record(db, BUDGET_KIND, claude_output)
+    reason, subtype = diagnose(claude_output)
+    outer = _outer(claude_output)
+    try:
+        # Only a call that reached the model costs budget: a CLI that is not found or not logged in
+        # used no tokens, and counting it would lock the chat out after 15 such failures.
+        if reason is None or (isinstance(outer, dict) and (outer.get("usage") or outer.get("total_cost_usd"))):
+            claude_budget.record(db, BUDGET_KIND, claude_output)
+    except Exception:
+        db.rollback()
     row = db.query(ChatQuestion).filter(ChatQuestion.id == qid).first()
     if row is None:
-        return {"ok": False, "why": "no such question"}
+        return {"ok": False, "id": qid, "reason": "no_such_question"}
     try:
-        outer = json.loads(claude_output or "{}")
-        failed = isinstance(outer, dict) and outer.get("is_error")
-    except ValueError:
-        failed = False
-    try:
-        if failed:
-            raise ValueError("Claude CLI reported an error")
+        if reason is not None:
+            raise ValueError(reason)
         answer = validate(_parse(claude_output))
-    except ValueError as e:
-        _fail(row, "Claude could not answer this time.")
+    except Exception as e:
+        db.rollback()
+        code = reason or ("no_answer" if str(e) == "no answer" else "invalid")
+        _fail(row, _WHY.get(code, "Claude could not answer this time."), code, subtype)
         db.commit()
-        return {"ok": False, "why": str(e)}
+        return {"ok": False, "id": qid, "reason": code, **({"subtype": subtype} if subtype else {})}
     row.status = "answered"
     row.answer = answer
     row.prompt = None
@@ -1199,7 +1355,7 @@ def ingest(db: Session, qid: str, claude_output: str) -> dict:
         cache = dict(list(cache.items())[-CACHE_MAX:])
     db.commit()
     _put_setting(db, CACHE_KEY, json.dumps(cache, ensure_ascii=False))
-    return {"ok": True, "id": qid}
+    return {"ok": True, "id": qid, "subtype": subtype or "success"}
 
 
 # --- The confirmed action -----------------------------------------------------------------
@@ -1231,6 +1387,7 @@ def summary(db: Session, user) -> dict:
     idx = dci.get()
     allowed, why = may_switch(user)
     return {"counts": idx["counts"], "version": idx["version"], "claude": claude_status(db),
+            "today": dcl.today_tiles(db, user),
             "can_switch": allowed, "why_not": why, "suggestions": SUGGESTIONS}
 
 

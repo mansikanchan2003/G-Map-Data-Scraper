@@ -498,7 +498,104 @@ body, aside, header, .bg-slate-900, .bg-slate-950, .bg-slate-800 {
 }
 @keyframes disha-shim { to { transform: translateX(100%); } }
 
+/* --- 25 Dec 2026 redesign: glass panel, bubbles, chips, status, progress, markdown --- */
+.disha-panel {
+  background: color-mix(in srgb, var(--color-slate-950) 96%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+}
+@media (min-width: 640px) {
+  .disha-panel { border: 1px solid color-mix(in srgb, var(--color-slate-600) 45%, transparent); }
+}
+.disha-bubble { background: color-mix(in srgb, var(--color-slate-900) 94%, transparent); }
+.disha-composer-wrap {
+  background: color-mix(in srgb, var(--color-slate-950) 70%, transparent);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.disha-composer { background: var(--color-slate-900); }
+.disha-composer:focus-within { box-shadow: 0 0 0 3px rgb(14 165 233 / 0.15); }
+:root[data-theme="light"] .disha-composer:focus-within { box-shadow: 0 0 0 3px rgb(9 64 83 / 0.12); }
+
+/* Tappable questions: soft chips that light up with the brand gradient edge. */
+.disha-chip {
+  background: var(--color-slate-900);
+  color: var(--color-slate-200);
+  border: 1px solid var(--color-slate-700);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 6px -3px rgb(0 0 0 / 0.4);
+  transition: border-color 150ms ease, transform 150ms ease, color 150ms ease, background 150ms ease;
+}
+.disha-chip:hover {
+  color: var(--color-slate-50);
+  border-color: transparent;
+  background:
+    linear-gradient(var(--color-slate-900), var(--color-slate-900)) padding-box,
+    linear-gradient(120deg, #0ea5e9, #6366f1, #a855f7) border-box;
+  transform: translateY(-1px);
+}
+:root[data-theme="light"] .disha-chip { box-shadow: 0 1px 2px rgb(12 37 49 / 0.08), 0 4px 10px -6px rgb(12 37 49 / 0.18); }
+.disha-grp-sky { background: linear-gradient(135deg, #0284c7, #22d3ee); }
+.disha-grp-violet { background: linear-gradient(135deg, #6d28d9, #c026d3); }
+.disha-grp-emerald { background: linear-gradient(135deg, #047857, #34d399); }
+
+/* Status colours (the header is dark in both themes, so these are fixed). */
+.disha-tone-dot-emerald { background: #34d399; }
+.disha-tone-dot-amber { background: #fbbf24; }
+.disha-tone-dot-rose { background: #fb7185; }
+.disha-tone-dot-slate { background: #94a3b8; }
+.disha-pill-emerald { background: rgb(52 211 153 / 0.16); color: #ecfdf5; border-color: rgb(110 231 183 / 0.35); }
+.disha-pill-amber { background: rgb(251 191 36 / 0.2); color: #fffbeb; border-color: rgb(252 211 77 / 0.45); }
+.disha-pill-rose { background: rgb(244 63 94 / 0.25); color: #fff1f2; border-color: rgb(253 164 175 / 0.45); }
+.disha-pill-slate { background: rgb(255 255 255 / 0.1); color: rgb(255 255 255 / 0.85); border-color: rgb(255 255 255 / 0.2); }
+.disha-hero-bolt { color: #fcd34d; }
+
+/* The launcher pulses softly until opened, or while an answer waits. */
+.disha-launcher-pulse::after {
+  content: ''; position: absolute; inset: -3px; border-radius: 9999px; pointer-events: none;
+  border: 2px solid rgb(129 140 248 / 0.7); animation: disha-glow 2.2s ease-out infinite;
+}
+
+/* Welcome hero */
+.disha-hero { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 18px 40px -20px rgb(79 70 229 / 0.8) !important; }
+.disha-hero-glow {
+  position: absolute; width: 220px; height: 220px; right: -70px; top: -90px; border-radius: 9999px; pointer-events: none;
+  background: radial-gradient(circle, rgb(34 211 238 / 0.45), transparent 65%);
+  animation: disha-float 7s ease-in-out infinite;
+}
+@keyframes disha-float { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-30px, 25px); } }
+
+/* Claude's wait */
+.disha-claude-wait { background: linear-gradient(160deg, color-mix(in srgb, var(--color-violet-950) 85%, transparent), color-mix(in srgb, var(--color-slate-900) 92%, transparent)); }
+.disha-progress {
+  background: linear-gradient(90deg, #8b5cf6, #d946ef, #22d3ee);
+  background-size: 200% 100%;
+  animation: disha-sheen 2.4s linear infinite;
+}
+.disha-spin { animation: spin 1s linear infinite; }
+.disha-dot { background: linear-gradient(135deg, #38bdf8, #a78bfa); }
+
+/* Stat tiles */
+.disha-stat { background: linear-gradient(135deg, color-mix(in srgb, var(--color-sky-950) 70%, var(--color-slate-900)), var(--color-slate-900)); }
+.disha-gauge-arc { transition: stroke-dasharray 700ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+
+/* Markdown */
+.disha-md strong { color: var(--color-slate-50); }
+.disha-code-inline { padding: 0.05rem 0.3rem; border-radius: 0.3rem; background: var(--color-slate-800); color: var(--color-sky-300); font-size: 0.85em; font-family: var(--font-mono); }
+.disha-codeblock { background: var(--color-slate-950); }
+.disha-link { color: var(--color-sky-300); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--color-sky-400) 45%, transparent); text-underline-offset: 2px; }
+.disha-link:hover { text-decoration-color: currentColor; }
+.disha-bullet { background: linear-gradient(135deg, #38bdf8, #8b5cf6); }
+.disha-step { background: linear-gradient(135deg, #0284c7, #6366f1); }
+.disha-kbd { display: inline-block; padding: 0 0.3rem; border-radius: 0.25rem; border: 1px solid var(--color-slate-700); background: var(--color-slate-900); font-family: var(--font-mono); font-size: 9.5px; line-height: 1.5; color: var(--color-slate-400); }
+
+/* Visible keyboard focus everywhere in the chat (and on the launcher). */
+.disha-chat :is(button, a, input, [tabindex]):focus-visible,
+.disha-launcher:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.disha-chat .disha-chat-head button:focus-visible { outline-color: #fff; }
+:root[data-theme="light"] .disha-chat :is(button, a, input, [tabindex]):focus-visible { outline-color: #094053; }
+
 @media (prefers-reduced-motion: reduce) {
-  .disha-launcher, .disha-dot, .disha-wave, .disha-live, .disha-spin-slow, .disha-msg-in, .disha-shimmer::after, .disha-mic-on::before { animation: none; }
-  .disha-panel, .disha-panel-closed { transition: none; }
+  .disha-launcher, .disha-dot, .disha-wave, .disha-live, .disha-spin-slow, .disha-spin, .disha-msg-in, .disha-shimmer::after, .disha-mic-on::before,
+  .disha-launcher-pulse::after, .disha-hero-glow, .disha-progress { animation: none; }
+  .disha-panel, .disha-panel-closed, .disha-chip, .disha-gauge-arc, .disha-progress { transition: none; }
+  .disha-chip:hover { transform: none; }
 }

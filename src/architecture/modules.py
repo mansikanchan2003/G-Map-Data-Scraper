@@ -30,7 +30,7 @@ MODULES: Dict[str, List[str]] = {
         "services/agent_desk",
         # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
         # and DISHA's share of the Claude CLI plan, which every Claude user in the app keeps to.
-        "services/disha_chat_index", "services/disha_chat", "services/claude_budget", "routers/chat", "models/chat",
+        "services/disha_chat_index", "services/disha_chat", "services/disha_chat_live", "services/claude_budget", "routers/chat", "models/chat",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",
         "models/work_queue",

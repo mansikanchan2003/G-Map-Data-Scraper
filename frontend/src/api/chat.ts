@@ -65,6 +65,8 @@ export interface ClaudeState {
 
 export interface ChatSummary {
   counts: Record<string, number>;
+  /** Today's (IST) numbers for the welcome tiles; null where this account cannot open that screen. */
+  today?: Partial<Record<'leads' | 'leads_yesterday' | 'replied' | 'replied_yesterday' | 'sent' | 'sent_yesterday' | 'attention', number | null>>;
   version: string;
   claude: ClaudeState;
   can_switch: boolean;
@@ -93,10 +95,13 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
  * figures already there; refreshSummary() fetches it again after Claude answers. */
 let summaryCache: ChatSummary | null = null;
 let summaryInFlight: Promise<ChatSummary> | null = null;
+let summaryAt = 0;
 export const cachedSummary = () => summaryCache;
+/** How old the cached summary is, in ms (its "today" numbers go stale). */
+export const summaryAge = () => Date.now() - summaryAt;
 export const chatSummary = (fresh = false): Promise<ChatSummary> => {
   if (!fresh && summaryInFlight) return summaryInFlight;
-  summaryInFlight = call<ChatSummary>('/summary').then(s => { summaryCache = s; return s; })
+  summaryInFlight = call<ChatSummary>('/summary').then(s => { summaryCache = s; summaryAt = Date.now(); return s; })
     .finally(() => { summaryInFlight = null; });
   return summaryInFlight;
 };

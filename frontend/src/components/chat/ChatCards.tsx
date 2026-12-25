@@ -8,10 +8,11 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { NavTab } from '../Header';
-import type { ChatAgent, ChatCard, ChatItem, ChatScreen, ChatStat, ChatWorkerGroup, SwitchAction } from '../../api/chat';
+import { Inline, Markdown } from './Markdown';
+import type { ChatAgent, ChatCard, ChatLink, ChatItem, ChatScreen, ChatStat, ChatWorkerGroup, SwitchAction } from '../../api/chat';
 
-export const Icon = ({ name, className = '' }: { name: string; className?: string }) =>
-  <span className={`material-symbols-outlined ${className}`} aria-hidden="true">{name}</span>;
+import { Icon } from './Icon';
+export { Icon };
 
 /** Gradient tiles with a white icon: the same in both themes, like the Dispositions headers. */
 const TILES = [
@@ -61,31 +62,11 @@ export function StatePill({ on, small }: { on: boolean; small?: boolean }) {
   );
 }
 
-/** **bold** and `code`, nothing else: answers are shown as text, never as HTML. */
-export function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map((part, i) => {
-        if (part.startsWith('**') && part.endsWith('**'))
-          return <strong key={i} className="font-semibold text-slate-50">{part.slice(2, -2)}</strong>;
-        if (part.startsWith('`') && part.endsWith('`'))
-          return <code key={i} className="px-1 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px]">{part.slice(1, -1)}</code>;
-        return <span key={i}>{part}</span>;
-      })}
-    </>
-  );
-}
-
+/** The answer text: rendered as markdown (chat/Markdown), never as HTML. */
 export function Text({ text }: { text: string }) {
-  return (
-    <div className="space-y-1.5 leading-relaxed">
-      {text.split('\n').filter(l => l.trim()).map((line, i) =>
-        /^\s*[-•]\s+/.test(line)
-          ? <div key={i} className="flex gap-1.5"><span className="text-sky-400">•</span><span><Inline text={line.replace(/^\s*[-•]\s+/, '')} /></span></div>
-          : <p key={i}><Inline text={line} /></p>)}
-    </div>
-  );
+  return <Markdown text={text} />;
 }
+export { Inline };
 
 function More({ total, shown, open, onToggle }: { total: number; shown: number; open: boolean; onToggle: () => void }) {
   if (total <= shown) return null;
@@ -93,35 +74,49 @@ function More({ total, shown, open, onToggle }: { total: number; shown: number; 
     <button onClick={onToggle}
       className="w-full mt-1.5 inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11.5px] font-semibold text-sky-300 hover:bg-slate-800/70 cursor-pointer">
       <Icon name={open ? 'expand_less' : 'expand_more'} className="text-[16px]" />
-      {open ? 'Kam dikhao' : `Sab ${total} dikhao`}
+      {open ? 'Show less' : `Show all ${total}`}
     </button>
   );
 }
 
-/** A big figure with its icon: "54 tables", "18 agents (17 ON · 1 OFF)". */
+/** A ring gauge: the share that is ON, with the figure in the middle. */
+export function Gauge({ value, total, label }: { value: number; total: number; label: string }) {
+  const pct = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
+  const r = 22, c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 56 56" className="h-16 w-16 shrink-0 -rotate-90" role="img" aria-label={`${Math.round(pct * 100)}% ${label}`}>
+      <defs>
+        <linearGradient id="disha-gauge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#34d399" /><stop offset="100%" stopColor="#0ea5e9" />
+        </linearGradient>
+      </defs>
+      <circle cx="28" cy="28" r={r} fill="none" strokeWidth="6" className="stroke-slate-800" />
+      <circle cx="28" cy="28" r={r} fill="none" strokeWidth="6" stroke="url(#disha-gauge)" strokeLinecap="round"
+        strokeDasharray={`${c * pct} ${c}`} className="disha-gauge-arc" />
+      <text x="28" y="28" transform="rotate(90 28 28)" textAnchor="middle" dominantBaseline="central"
+        className="fill-slate-50 font-bold tabular-nums" style={{ fontSize: 12 }}>{Math.round(pct * 100)}%</text>
+    </svg>
+  );
+}
+
+/** A big figure with its icon: "54 tables", "18 agents (17 ON · 1 OFF)" with a gauge. */
 export function StatHero({ stat }: { stat: ChatStat }) {
   const split = typeof stat.on === 'number' && typeof stat.off === 'number' && stat.value > 0;
+  const value = typeof stat.value === 'number' ? stat.value : Number(stat.value) || 0;
   return (
-    <div className="mt-2.5 rounded-xl border border-slate-700/70 bg-slate-950/60 p-3 flex items-center gap-3">
-      <Tile icon={stat.icon || 'insights'} seed={stat.label} size="h-11 w-11" text="text-[22px]" />
+    <div className="disha-stat mt-2.5 rounded-xl border border-slate-700/70 p-3 flex items-center gap-3">
+      <Tile icon={stat.icon || 'insights'} seed={stat.label || 'stat'} size="h-11 w-11" text="text-[22px]" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-[26px] leading-none font-bold tabular-nums text-slate-50 font-heading">{stat.value.toLocaleString('en-IN')}</span>
-          <span className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">{stat.label}</span>
-        </div>
+        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 truncate">{stat.label}</div>
+        <div className="text-[28px] leading-none font-bold tabular-nums text-slate-50 font-heading disha-num">{value.toLocaleString('en-IN')}</div>
         {split && (
-          <>
-            <div className="mt-2 h-2 rounded-full overflow-hidden flex bg-slate-800" role="img" aria-label={`${stat.on} on, ${stat.off} off`}>
-              <div className="bg-emerald-500 h-full" style={{ width: `${(stat.on! / stat.value) * 100}%` }} />
-              <div className="bg-rose-500 h-full" style={{ width: `${(stat.off! / stat.value) * 100}%` }} />
-            </div>
-            <div className="mt-1 flex gap-3 text-[11px] text-slate-400">
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />ON <b className="tabular-nums text-slate-200">{stat.on}</b></span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />OFF <b className="tabular-nums text-slate-200">{stat.off}</b></span>
-            </div>
-          </>
+          <div className="mt-1.5 flex gap-3 text-[11px] text-slate-400">
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />ON <b className="tabular-nums text-slate-200">{stat.on}</b></span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />OFF <b className="tabular-nums text-slate-200">{stat.off}</b></span>
+          </div>
         )}
       </div>
+      {split && <Gauge value={stat.on!} total={stat.value} label="on" />}
     </div>
   );
 }
@@ -135,7 +130,7 @@ export function AgentGrid({ agents, onAsk }: { agents: ChatAgent[]; onAsk: (q: s
       <ul className="grid gap-2">
         {list.map(a => (
           <li key={a.key}>
-            <button onClick={() => onAsk(`${a.label} kya karta hai?`)} title={`${a.label}: aur jaaniye`}
+            <button onClick={() => onAsk(`What does ${a.label} do?`)} title={`${a.label}: tell me more`}
               className="w-full text-left rounded-xl border border-slate-700/70 bg-slate-900 p-2.5 flex items-start gap-2.5 hover:border-sky-500/50 transition-colors cursor-pointer group">
               <Tile icon={agentIcon(a.key)} seed={a.key} />
               <span className="min-w-0 flex-1">
@@ -172,8 +167,8 @@ export function AgentDetail({ agent }: { agent: NonNullable<ChatCard['agent']> }
         <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${agent.on ? 'bg-emerald-400/90 text-emerald-950' : 'bg-white/85 text-rose-700'}`}>{agent.on ? 'ON' : 'OFF'}</span>
       </div>
       <div className="p-3 space-y-2 text-[12px]">
-        <Row icon="toggle_on" tint="text-emerald-300" label="ON par" text={agent.on_means} />
-        <Row icon="toggle_off" tint="text-rose-300" label="OFF par" text={agent.off_means} />
+        <Row icon="toggle_on" tint="text-emerald-300" label="When ON" text={agent.on_means} />
+        <Row icon="toggle_off" tint="text-rose-300" label="When OFF" text={agent.off_means} />
         {agent.workers.length > 0 && (
           <div>
             <div className="text-[10.5px] uppercase tracking-wider text-slate-500 mb-1">Workers</div>
@@ -219,8 +214,8 @@ export function WorkerGroups({ groups, onAsk }: { groups: ChatWorkerGroup[]; onA
             </div>
             <div className="flex flex-wrap gap-1">{g.workers.map(w => <WorkerChip key={w} name={w} />)}</div>
             {g.switch && (
-              <button onClick={() => onAsk(`${g.label} kya karta hai?`)} className="mt-1.5 text-[11px] text-sky-300 hover:underline cursor-pointer">
-                {g.label} ke baare mein →
+              <button onClick={() => onAsk(`What does ${g.label} do?`)} className="mt-1.5 text-[11px] text-sky-300 hover:underline cursor-pointer">
+                More about {g.label} →
               </button>
             )}
           </div>
@@ -259,7 +254,7 @@ export function TableList({ rows }: { rows: (string | number)[][] }) {
       {rows.length > 6 && (
         <div className="relative mb-2">
           <Icon name="search" className="absolute left-2 top-1/2 -translate-y-1/2 text-[15px] text-slate-500" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Table dhoondho…"
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a table…"
             className="w-full h-8 pl-7 pr-2 rounded-lg bg-slate-950 border border-slate-700 text-[12px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-500/60" />
         </div>
       )}
@@ -279,7 +274,7 @@ export function TableList({ rows }: { rows: (string | number)[][] }) {
             </div>
           </li>
         ))}
-        {!list.length && <li className="text-center text-[12px] text-slate-500 py-3">Koi table nahi mili.</li>}
+        {!list.length && <li className="text-center text-[12px] text-slate-500 py-3">No table matches.</li>}
       </ul>
       {!q && <More total={rows.length} shown={6} open={all} onToggle={() => setAll(!all)} />}
     </div>
@@ -291,7 +286,7 @@ export function ResultList({ items, onNavigate }: { items: (ChatItem & { meta?: 
   return (
     <ul className="mt-2.5 grid gap-1.5">
       {items.map((it, i) => {
-        const k = KIND[it.kind || 'table'] || KIND.file;
+        const k = KIND[it.kind || 'table'] || { icon: 'category', label: human(it.kind || 'item') };
         return (
           <li key={`${it.title}-${i}`}
             className={`rounded-xl border p-2.5 ${i === 0 ? 'border-sky-500/40 bg-sky-950/40' : 'border-slate-700/70 bg-slate-900'}`}>
@@ -310,7 +305,7 @@ export function ResultList({ items, onNavigate }: { items: (ChatItem & { meta?: 
                   {it.tab && (
                     <button onClick={() => onNavigate(it.tab as NavTab)}
                       className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-sky-300 hover:bg-sky-950 cursor-pointer">
-                      <Icon name="open_in_new" className="text-[12px]" />Kholo
+                      <Icon name="open_in_new" className="text-[12px]" />Open
                     </button>
                   )}
                 </div>
@@ -352,7 +347,7 @@ export function ScreenCard({ screen, onNavigate }: { screen: ChatScreen; onNavig
         <p className="text-[12.5px] text-slate-300 leading-relaxed">{screen.about}</p>
         <button onClick={() => onNavigate(screen.id)}
           className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-semibold text-white disha-cta cursor-pointer">
-          <Icon name="open_in_new" className="text-[16px]" />{screen.label} kholo
+          <Icon name="open_in_new" className="text-[16px]" />Open {screen.label}
         </button>
       </div>
     </div>
@@ -381,13 +376,13 @@ export function SwitchConfirm({ action, done, busy, onConfirm, onCancel }: {
         {done ? (
           <p className={`mt-2.5 flex items-center justify-center gap-1 text-[12px] font-semibold ${done === 'confirmed' ? 'text-emerald-300' : 'text-slate-400'}`}>
             <Icon name={done === 'confirmed' ? 'check_circle' : 'block'} className="text-[16px]" />
-            {done === 'confirmed' ? 'Ho gaya. Agent quality → Controls mein bhi dikhega.' : 'Cancel kiya. Kuch nahi badla.'}
+            {done === 'confirmed' ? 'Done. You will see it in Agent quality → Controls too.' : 'Cancelled. Nothing changed.'}
           </p>
         ) : action.allowed ? (
           <div className="mt-3 flex gap-2">
             <button disabled={busy} onClick={onConfirm}
               className={`flex-1 rounded-lg py-2 text-[12.5px] font-bold text-white shadow-sm disabled:opacity-60 cursor-pointer ${on ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-amber-600 hover:bg-amber-500'}`}>
-              {busy ? <span className="inline-block h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin align-middle" /> : `Haan, ${on ? 'ON' : 'OFF'} karo`}
+              {busy ? <span className="inline-block h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin align-middle" /> : `Yes, turn ${on ? 'ON' : 'OFF'}`}
             </button>
             <button disabled={busy} onClick={onCancel}
               className="flex-1 rounded-lg py-2 text-[12.5px] font-semibold border border-slate-600 text-slate-300 hover:bg-slate-800 cursor-pointer">
@@ -417,12 +412,12 @@ export function PlainTable({ table }: { table: NonNullable<ChatCard['table']> })
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i} className="border-t border-slate-800 align-top">
+              <tr key={i} className="border-t border-slate-800 align-top odd:bg-slate-950/30 hover:bg-slate-800/40">
                 {r.map((v, j) => {
                   const s = String(v);
                   return (
                     <td key={j} className={`px-2.5 py-1.5 ${j === 0 ? 'text-slate-100 font-medium' : 'text-slate-400'} ${typeof v === 'number' ? 'tabular-nums text-right' : ''}`}>
-                      {s === 'ON' || s === 'OFF' ? <StatePill on={s === 'ON'} small /> : s}
+                      {s === 'ON' || s === 'OFF' ? <StatePill on={s === 'ON'} small /> : /^https?:\/\//.test(s) ? <a href={s} target="_blank" rel="noopener noreferrer" className="disha-link break-all">{s}</a> : s}
                     </td>
                   );
                 })}
@@ -452,7 +447,108 @@ export function TierBadge({ card }: { card: ChatCard }) {
   );
 }
 
-/** The whole answer: text, then its card, then the action, links and follow-up questions. */
+/** Card fields this file knows; anything else a newer server sends is drawn by Extras. */
+const KNOWN = new Set(['tier', 'lang', 'text', 'table', 'items', 'links', 'sources', 'action', 'suggestions', 'intent', 'ms', 'cached',
+  'pending', 'context_tokens', 'claude', 'stat', 'agents', 'groups', 'agent', 'screen', 'id', 'status', 'question', 'error',
+  // metadata the answer text already states, and failure diagnostics meant for the server log
+  'live', 'reason', 'subtype']);
+
+const isPlain = (v: unknown): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v);
+const labelOf = (o: Record<string, unknown>) => String(o.label ?? o.title ?? o.name ?? o.key ?? '');
+
+/** Fields a newer server adds to a card: numbers as stat tiles, words as facts, lists as chips or rows. */
+export function Extras({ card }: { card: ChatCard }) {
+  const extra = Object.entries(card as unknown as Record<string, unknown>)
+    .filter(([k, v]) => !KNOWN.has(k) && v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
+  if (!extra.length) return null;
+  const nums: [string, number][] = [];
+  const facts: [string, string][] = [];
+  const chips: [string, string[]][] = [];
+  const rows: [string, Record<string, unknown>[]][] = [];
+  for (const [k, v] of extra.slice(0, 8)) {
+    if (typeof v === 'number') nums.push([k, v]);
+    else if (isPlain(v)) facts.push([k, String(v)]);
+    else if (Array.isArray(v) && v.every(isPlain)) chips.push([k, v.map(String)]);
+    else if (Array.isArray(v) && v.every(x => x && typeof x === 'object')) rows.push([k, v as Record<string, unknown>[]]);
+    else if (v && typeof v === 'object') {
+      for (const [k2, v2] of Object.entries(v as Record<string, unknown>).slice(0, 6)) {
+        if (typeof v2 === 'number') nums.push([k2, v2]);
+        else if (isPlain(v2)) facts.push([k2, String(v2)]);
+      }
+    }
+  }
+  return (
+    <div className="mt-2.5 space-y-2">
+      {nums.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+          {nums.slice(0, 6).map(([k, v], i) => (
+            <div key={k} className="disha-stat rounded-xl border border-slate-700/70 px-2.5 py-2">
+              <div className="text-[9.5px] uppercase tracking-wider text-slate-500 truncate">{human(k)}</div>
+              <div className={`text-[18px] font-bold tabular-nums leading-tight font-heading ${['text-sky-300', 'text-violet-300', 'text-emerald-300', 'text-amber-300'][i % 4]}`}>{v.toLocaleString('en-IN')}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {facts.length > 0 && (
+        <div className="rounded-xl border border-slate-700/70 bg-slate-900 divide-y divide-slate-800">
+          {facts.map(([k, v]) => (
+            <div key={k} className="px-3 py-1.5 flex gap-3 text-[12px]">
+              <span className="text-slate-500 shrink-0">{human(k)}</span>
+              <span className="ml-auto text-right text-slate-200 min-w-0 break-words"><Inline text={v} /></span>
+            </div>
+          ))}
+        </div>
+      )}
+      {chips.map(([k, list]) => (
+        <div key={k}>
+          <div className="text-[10.5px] uppercase tracking-wider text-slate-500 mb-1">{human(k)}</div>
+          <div className="flex flex-wrap gap-1">
+            {list.slice(0, 20).map(c => <span key={c} className="rounded-full border border-sky-800/60 bg-sky-950 px-2 py-0.5 text-[11px] text-sky-200">{c}</span>)}
+          </div>
+        </div>
+      ))}
+      {rows.map(([k, list]) => (
+        <div key={k}>
+          <div className="text-[10.5px] uppercase tracking-wider text-slate-500 mb-1">{human(k)}</div>
+          <ul className="grid gap-1.5">
+            {list.slice(0, 8).map((o, i) => {
+              const value = Object.entries(o).find(([kk, vv]) => typeof vv === 'number' && !['id'].includes(kk));
+              const sub = o.sub ?? o.about ?? o.does ?? o.description;
+              return (
+                <li key={i} className="rounded-xl border border-slate-700/70 bg-slate-900 px-2.5 py-2 flex items-center gap-2.5">
+                  <Tile icon={typeof o.icon === 'string' ? o.icon : 'label'} seed={labelOf(o) || k} size="h-7 w-7" text="text-[15px]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-semibold text-slate-100 truncate">{labelOf(o) || `${human(k)} ${i + 1}`}</div>
+                    {isPlain(sub) && <div className="text-[11px] text-slate-400 line-clamp-2">{String(sub)}</div>}
+                  </div>
+                  {value && <span className="text-[13px] font-bold tabular-nums text-sky-300">{(value[1] as number).toLocaleString('en-IN')}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Quick replies under an answer: the follow-ups the card offers. */
+export function FollowUps({ items, onAsk }: { items: string[]; onAsk: (q: string) => void }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Suggested follow-up questions">
+      {items.slice(0, 6).map(s => (
+        <button key={s} onClick={() => onAsk(s)}
+          className="disha-chip inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium cursor-pointer">
+          <Icon name="subdirectory_arrow_right" className="text-[14px]" />{s}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The whole answer: text, then its card, then the action and links. Follow-ups and the source
+ * label are drawn by the bubble around it (DishaChat). */
 export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onCancel }: {
   card: ChatCard; done?: 'confirmed' | 'cancelled'; busy: boolean;
   onNavigate: (tab: NavTab) => void; onAsk: (q: string) => void; onConfirm: () => void; onCancel: () => void;
@@ -470,40 +566,41 @@ export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onC
   else if (items.length) body = <FactList items={items} />;
   else if (card.table?.rows.length) body = <PlainTable table={card.table} />;
   const screenLink = card.screen?.id;
-  const links = (card.links || []).filter(l => l.tab !== screenLink);
+  const links = (card.links || []).filter(l => l && l.tab !== screenLink) as (ChatLink & { url?: string })[];
 
   return (
     <div>
-      <Text text={card.text} />
+      {card.text && <Text text={card.text} />}
       {card.stat && !card.agent && <StatHero stat={card.stat} />}
       {body}
+      <Extras card={card} />
       {action && <SwitchConfirm action={action} done={done} busy={busy} onConfirm={onConfirm} onCancel={onCancel} />}
       {links.length > 0 && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {links.map(l => (
-            <button key={l.tab} onClick={() => onNavigate(l.tab)}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold text-white disha-cta cursor-pointer">
-              <Icon name={l.icon || 'open_in_new'} className="text-[15px]" />{l.label} kholo
-            </button>
-          ))}
+          {links.map((l, i) => {
+            const cls = 'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-semibold text-white disha-cta cursor-pointer';
+            const url = l.url && /^(https?:\/\/|\/)/i.test(l.url) ? l.url : null;
+            return url ? (
+              <a key={`${url}-${i}`} href={url} target="_blank" rel="noopener noreferrer" className={cls}>
+                <Icon name={l.icon || 'open_in_new'} className="text-[15px]" />{l.label || 'Open link'}
+              </a>
+            ) : l.tab ? (
+              <button key={`${l.tab}-${i}`} onClick={() => onNavigate(l.tab)} className={cls}>
+                <Icon name={l.icon || 'open_in_new'} className="text-[15px]" />Open {l.label}
+              </button>
+            ) : null;
+          })}
         </div>
       )}
-      {card.suggestions && card.suggestions.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {card.suggestions.map(s => (
-            <button key={s} onClick={() => onAsk(s)}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950/60 px-2.5 py-1 text-[11.5px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200 cursor-pointer">
-              <Icon name="north_east" className="text-[12px] text-slate-500" />{s}
-            </button>
-          ))}
+      {card.sources && card.sources.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+          <Icon name="source" className="text-[12px]" />
+          {card.sources.slice(0, 3).map(s => s.startsWith('live: ')
+            ? <span key={s} title="Counted from DISHA's database just now" className="inline-flex items-center gap-1 text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />Live from DISHA's database</span>
+            : <span key={s} title={s} className="max-w-[170px] truncate font-mono">{s}</span>)}
         </div>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <TierBadge card={card} />
-        {card.sources && card.sources.slice(0, 2).map(s => (
-          <span key={s} title={s} className="max-w-[180px] truncate text-[10px] font-mono text-slate-500">{s}</span>
-        ))}
-      </div>
     </div>
   );
 }
