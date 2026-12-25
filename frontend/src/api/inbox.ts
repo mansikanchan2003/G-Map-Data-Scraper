@@ -226,6 +226,28 @@ export interface ConversationDetail extends ConversationSummary {
   ticket_id: string | null;
   /** On the do-not-message list: no campaign, reminder or follow-up reaches them. */
   opted_out?: OptOut | null;
+  /** Reached by DISHA's campaigns: only their chat files can be filed as documents. */
+  campaign_contact?: boolean;
+  /** This person's own document rows (SBI or ESAF), for "File as…". */
+  document_rows?: DocumentRow[];
+}
+
+export interface DocumentRow {
+  key: string;
+  label: string;
+  required: boolean;
+  /** Already on file (an upload, DigiLocker, or a filed chat photo). */
+  done: boolean;
+}
+
+/** What the chat document reader (or a team member) made of a photo or PDF: payload.document. */
+export interface ChatDocumentMark {
+  key: string | null;
+  label?: string | null;
+  kept?: boolean;
+  by_hand?: boolean;
+  by?: string | null;
+  error?: string;
 }
 
 export interface BotSettings {
@@ -322,6 +344,13 @@ export const sendInboxMessage = (phone: string, message: string, suggested?: str
   call<ThreadMessage>(`/conversations/${digits(phone)}/messages`, {
     method: 'POST', body: JSON.stringify({ message, suggested }),
   });
+
+/** "File as…": file a photo or PDF from the chat under one of the person's document rows. */
+export const fileChatDocument = (phone: string, messageId: string, docType: string) =>
+  call<{ document: ChatDocumentMark; message: ThreadMessage }>(
+    `/conversations/${digits(phone)}/messages/${encodeURIComponent(messageId)}/document`, {
+      method: 'POST', body: JSON.stringify({ doc_type: docType }),
+    });
 
 export const markConversationRead = (phone: string) =>
   call<{ status: string }>(`/conversations/${digits(phone)}/read`, { method: 'POST' });

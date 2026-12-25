@@ -44,7 +44,38 @@ DEV = {
     "लीड": "lead", "कुल": "total", "स्टेट": "state", "स्टेट्स": "states", "बिजनेस": "business",
     "भेजे": "bheje", "भेजा": "bheja", "भेजी": "bheji", "भेजीं": "bheji", "गए": "gaye", "गये": "gaye", "कल": "kal",
     "डिलीवर": "delivered",
+    # 25 Dec 2026, the accuracy battery: "पिछला कैंपेन कैसा रहा", "अब तक", "ध्यान", states by name.
+    "पिछला": "pichla", "पिछले": "pichhle", "पिछली": "pichli", "कैसा": "kaisa", "कैसी": "kaisi", "रहा": "raha",
+    "ध्यान": "attention", "अब": "ab", "अभी": "abhi", "तक": "tak", "दिन": "din", "पढ़े": "read", "पढ़ा": "read",
+    "पढ़ी": "read", "फेल": "failed", "फ़ेल": "failed", "मिलीं": "mili", "दुकानें": "dukaan", "आधार": "aadhaar",
+    "मास्क": "mask", "पंजाब": "punjab", "गुजरात": "gujarat", "हरियाणा": "haryana", "चंडीगढ़": "chandigarh",
+    "राजस्थान": "rajasthan", "दिल्ली": "delhi", "महाराष्ट्र": "maharashtra", "बिहार": "bihar",
+    "अहमदाबाद": "ahmedabad", "सूरत": "surat", "वडोदरा": "vadodara", "राजकोट": "rajkot", "लुधियाना": "ludhiana",
+    "अमृतसर": "amritsar", "जालंधर": "jalandhar", "पटियाला": "patiala", "मोहाली": "mohali",
+    "क्वालीफाई": "qualify", "क्वालिफाई": "qualify",
+    # 25 Dec 2026, the generated battery: "कितने टेम्पलेट पेंडिंग हैं?".
+    "पेंडिंग": "pending", "पेन्डिंग": "pending", "डिलीवर्ड": "delivered",
 }
+
+# Indian states by the words a question names them with (a district is looked up in the data).
+STATES: Dict[str, str] = {
+    "gujarat": "Gujarat", "punjab": "Punjab", "haryana": "Haryana", "chandigarh": "Chandigarh",
+    "rajasthan": "Rajasthan", "delhi": "Delhi", "maharashtra": "Maharashtra", "uttar pradesh": "Uttar Pradesh",
+    "madhya pradesh": "Madhya Pradesh", "bihar": "Bihar", "goa": "Goa", "kerala": "Kerala", "karnataka": "Karnataka",
+    "tamil nadu": "Tamil Nadu", "telangana": "Telangana", "andhra pradesh": "Andhra Pradesh", "odisha": "Odisha",
+    "west bengal": "West Bengal", "assam": "Assam", "jharkhand": "Jharkhand", "chhattisgarh": "Chhattisgarh",
+    "uttarakhand": "Uttarakhand", "himachal pradesh": "Himachal Pradesh", "himachal": "Himachal Pradesh",
+    "jammu": "Jammu and Kashmir", "kashmir": "Jammu and Kashmir",
+}
+
+
+def state_named(ws: List[str]) -> Optional[str]:
+    """The state a question names ("Punjab mein", "पंजाब में", "in uttar pradesh"), or None."""
+    text = " " + " ".join(ws) + " "
+    for words_, name in sorted(STATES.items(), key=lambda kv: -len(kv[0])):
+        if f" {words_} " in text:
+            return name
+    return None
 
 LIVE_COUNT = {"kitne", "kitni", "kitna", "kitney", "count", "total", "number", "numbers", "tally"}
 TIME = {"today", "aaj", "week", "hafte", "hafta", "weekly", "month", "mahine", "mahina", "yesterday", "now",
@@ -69,7 +100,10 @@ _TYPO_ALIASES = {"leds": "leads", "led": "lead", "lede": "lead", "leeds": "leads
                  "repl": "reply", "templete": "template", "templet": "template", "budjet": "budget",
                  "qualifed": "qualified", "qualifid": "qualified", "scrapping": "scraping", "skraping": "scraping",
                  "aaj": "aaj", "aj": "aaj", "hfte": "hafte", "campain": "campaign", "campaing": "campaign",
-                 "kampain": "campaign"}
+                 "kampain": "campaign", "documnets": "documents", "documnet": "document", "dokument": "document",
+                 "aye": "aaye", "ayi": "aayi", "atka": "stuck", "atki": "stuck", "atke": "stuck", "phasa": "stuck",
+                 "fasa": "stuck", "aadhar": "aadhaar", "adhar": "aadhaar", "adhaar": "aadhaar", "msg": "message",
+                 "msgs": "messages", "qualifies": "qualify", "qualifying": "qualify"}
 
 
 def fix(ws: List[str], vocab: Set[str], known: Set[str] = frozenset()) -> List[str]:
@@ -238,9 +272,12 @@ def _replies(db):
     from src.models.inbox import WhatsAppMessage as M
     out = _by_window(db, M.created_at, M.direction == INBOUND)
     w = _windows()
-    for name in ("today", "week", "month"):
+    spans = {"today": (w["today"], None), "yesterday": (w["yesterday"], w["today"]), "week": (w["week"], None),
+             "month": (w["month"], None), "total": (None, None)}
+    for name, (a, b) in spans.items():
         out[f"people_{name}"] = int(db.query(func.count(func.distinct(M.phone))).filter(
-            M.direction == INBOUND, M.created_at >= w[name]).scalar() or 0)
+            M.direction == INBOUND, *([M.created_at >= a] if a is not None else []),
+            *([M.created_at < b] if b is not None else [])).scalar() or 0)
     return out
 
 
@@ -253,15 +290,30 @@ def _attention(db):
 
 
 def _scraping(db):
+    from sqlalchemy import case
     from src.models import Business, Job
     w = _windows()
-    total = int(db.query(func.count()).select_from(Business).scalar() or 0)
-    states = db.query(Business.state, func.count()).group_by(Business.state).order_by(func.count().desc()).all()
+    names = ("today", "yesterday", "week", "month")
+    # One pass over businesses: every state's and district's count, in all and by window.
+    rows = db.query(Business.state, Business.district, func.count(),
+                    *[func.sum(case((Business.discovered_at >= w[n], 1), else_=0)) for n in names]
+                    ).group_by(Business.state, Business.district).all()
+    spans = ("total",) + names
+    zero = lambda: dict.fromkeys(spans, 0)
+    out, by_state, districts = zero(), {}, {}
+    for state, district, *ns in rows:
+        ns = [int(x or 0) for x in ns]
+        ns[2] -= ns[1]   # yesterday's IST day only
+        st = by_state.setdefault(state or "Unknown", zero())
+        di = districts.setdefault((district or "").strip().lower(), {"name": (district or "").strip(), **zero()})
+        for span, n in zip(spans, ns):
+            out[span] += n
+            st[span] += n
+            di[span] += n
+    districts.pop("", None)
     jobs = dict((st or "?", int(n)) for st, n in db.query(Job.status, func.count()).group_by(Job.status).all())
-    out = {"total": total, "by_state": [[s or "Unknown", int(n)] for s, n in states],
-           "today": int(db.query(func.count()).select_from(Business).filter(Business.discovered_at >= w["today"]).scalar() or 0),
-           "week": int(db.query(func.count()).select_from(Business).filter(Business.discovered_at >= w["week"]).scalar() or 0),
-           "jobs": jobs}
+    out.update({"by_state": sorted([[s, c["total"]] for s, c in by_state.items()], key=lambda r: -r[1]),
+                "state_spans": by_state, "districts": districts, "jobs": jobs})
     try:
         from src.models.autopilot import DiscoveryRound as RD
         last = db.query(RD).order_by(RD.created_at.desc()).first()
@@ -279,11 +331,11 @@ def _sent(db):
     from src.models.whatsapp import WhatsAppCampaignRecipient as R
     w = _windows()
     spans = {"today": (w["today"], None), "yesterday": (w["yesterday"], w["today"]),
-             "week": (w["week"], None), "month": (w["month"], None)}
+             "week": (w["week"], None), "month": (w["month"], None), "total": (None, None)}
 
     def n(col, a, b, *extra):
         return int(db.query(func.count()).select_from(R).filter(
-            col >= a, *([col < b] if b is not None else []), *extra).scalar() or 0)
+            col >= a if a is not None else col.isnot(None), *([col < b] if b is not None else []), *extra).scalar() or 0)
 
     return {name: {"sent": n(R.sent_at, a, b), "delivered": n(R.sent_at, a, b, R.delivered_at.isnot(None)),
                    "read": n(R.sent_at, a, b, R.read_at.isnot(None)), "failed": n(R.failed_at, a, b)}
@@ -362,12 +414,13 @@ def today_tiles(db: Session, user) -> Dict[str, Optional[int]]:
 
 NOUNS: List[Tuple[str, Set[str]]] = [
     # In this order: the first that matches wins ("qualified leads" are not "leads").
-    ("qualified", {"qualified", "strongly"}),
+    ("qualified", {"qualified", "strongly", "qualify"}),
     ("claude", {"claude"}),
     ("documents", {"document", "documents", "dastavej", "upload", "uploads", "uploaded", "jama", "submitted", "submit"}),
     ("applications", {"application", "applications", "applied", "applicant", "applicants", "aavedan", "form", "kiosk"}),
     ("attention", {"attention", "handover", "escalated", "escalation", "takeover", "waiting", "unanswered", "unread"}),
-    ("replies", {"reply", "replies", "replied", "jawab", "inbound", "responded", "response", "responses", "received", "came"}),
+    ("replies", {"reply", "replies", "replied", "jawab", "inbound", "responded", "response", "responses", "received", "came",
+                 "receive", "incoming", "wrote"}),
     ("templates", {"template", "templates"}),
     # Messages that went out, by when (whatsapp_campaign_recipients.sent_at), as the Daily Brief counts them.
     ("sent", {"sent", "send", "bheje", "bheja", "bheji", "bhejte", "bhejna", "delivered", "delivery", "deliver"}),
@@ -377,6 +430,9 @@ NOUNS: List[Tuple[str, Set[str]]] = [
                   "discovery", "state", "states", "district", "districts", "autopilot", "batch", "batches"}),
     ("workers", {"worker", "workers", "queue", "queues", "stuck", "backlog", "outbox", "inbound"}),
 ]
+# Words that name a metric only when no other noun does: "how many leads came in" is leads, "templates waiting
+# for approval" are templates; "how many came in today" / "chats waiting" still are replies / attention.
+WEAK_NOUN_WORDS = {"came", "received", "receive", "incoming", "wrote", "waiting"}
 VOCAB = set().union(*(n for _, n in NOUNS)) | LIVE_COUNT | TIME | STATUS | {"approved", "rejected", "pending"}
 
 
@@ -384,16 +440,22 @@ def wants_live(ws: List[str], question: str) -> Optional[str]:
     """The metric a question asks the live number of, or None."""
     q = _stemset(ws)
     counting = bool(q & LIVE_COUNT) or ({"how", "many"} <= q) or ({"how", "much"} <= q)
-    timed = bool(q & TIME)
+    timed = bool(q & TIME) or _window_asked(q, " ".join(ws)) is not None
     status = bool(q & STATUS) or ({"how", "did"} <= q) or ({"how", "is"} <= q and bool(q & {"doing", "going"}))
     # "Which chats need attention?" asks for the list the Inbox keeps, not for why or how.
     status = status or (bool(q & {"attention", "handover", "escalated", "unanswered"})
                         and bool(q & {"which", "who", "need", "kaun", "kaunsi", "konsi", "kis", "kisko"})
                         and not q & {"why", "kyun", "kyu", "kyon", "how", "kaise"})
+    # "businesses in haryana" asks for a number without saying "how many".
+    counting = counting or (bool(q & SCRAPING_NOUNS) and state_named(ws) is not None and not q & (WHY | HOW | {"how"}))
     if not (counting or timed or status):
         return None
+    howto = not (counting or status) and bool(q & ({"how"} | HOW))
+    strong = {m for m, n in NOUNS if (q & n) - WEAK_NOUN_WORDS}
+    if "waiting" in q and q & {"reply", "replies", "jawab", "response", "responses", "answer"}:
+        strong.add("attention")   # "waiting for a reply" is a chat that needs attention
     for metric, nouns in NOUNS:
-        if q & nouns:
+        if q & nouns and (not strong or metric in strong):
             if q & CODE and not (metric == "workers" and q & {"health", "healthy", "stuck", "queue", "backlog"}):
                 return None
             if metric == "workers" and not (q & {"health", "healthy", "stuck", "queue", "backlog", "pending", "status",
@@ -407,22 +469,84 @@ def wants_live(ws: List[str], question: str) -> Optional[str]:
                 return None
             # "How did the last campaign do?" / "kitne campaign bheje" are the campaign card; "How do I send…" is a how-to.
             if metric == "sent" and ((q & {"campaign", "campaigns", "broadcast"} and not q & {"message", "messages", "msg", "msgs"})
-                                     or (not (counting or status) and q & ({"how"} | HOW))):
+                                     or howto):
                 continue
+            # "How many campaign messages went out?" counts the messages; "the last campaign's messages" is the campaign.
+            if metric == "campaigns" and q & {"message", "messages", "msg", "msgs"} and not _asks_last(q):
+                return "sent"
             return metric
+    # "aaj kitne messages gaye", "how many messages failed": messages with no other noun are the
+    # campaign messages that went out; "kitne message aaye" are the ones that came in.
+    if q & {"message", "messages"} and not (q & CODE or howto):
+        return "replies" if q & {"aaye", "aayi", "aaya", "aate", "aati", "mile", "mila", "mili"} else "sent"
     return None
 
 
-def _window_asked(q: Set[str]) -> Optional[str]:
-    if q & {"yesterday"} or ("kal" in q and q & {"the", "thi", "tha", "hue", "hui", "hua", "aaye", "aayi", "mile", "kiye",
-                                                 "gaye", "gaya", "gayi", "bheje", "bheja", "bheji"}):
+SCRAPING_NOUNS = next(n for m, n in NOUNS if m == "scraping")
+# Which figure of the campaign messages a question asks for, the first that matches.
+SENT_FIELDS = (("failed", {"fail", "failed", "failing", "failure", "failures", "undelivered", "error", "errors", "bounced"}),
+               ("read", {"read", "padhe", "padha", "padhi", "seen", "opened"}),
+               ("delivered", {"deliver", "delivered", "delivery", "pahunche", "pahuncha", "pahunchi"}))
+TEMPLATE_FIELDS = (("rejected", {"reject", "rejected", "rejection", "declined"}),
+                   ("pending", {"pending", "waiting", "submitted", "review", "baki", "bache", "atke"}),
+                   ("approved", {"approve", "approved", "active", "live"}))
+# "how many campaigns" counts campaigns; "the last campaign" / "campaign results" is the last one's result.
+LAST_WORDS = {"last", "latest", "pichla", "pichhla", "pichhle", "previous", "recent", "result", "results", "perform",
+              "performance", "performed", "kaisa", "kaisi", "raha", "rahi", "gaya", "reach", "reached", "status", "did"}
+
+
+# Words the typo fixer must leave alone ("messages" is not "messaged", "approve" is not "approved").
+VOCAB |= set().union(*(w for _, w in SENT_FIELDS + TEMPLATE_FIELDS)) | LAST_WORDS | {
+    "message", "messages", "approve", "submit", "create", "mask", "masking", "people", "person"}
+
+
+# "last 7 days", "pichhle hafte": the word "last" belongs to the span, not to "the last campaign".
+SPAN_WORDS = {"week", "weeks", "month", "months", "day", "days", "din", "hafte", "hafta", "mahine", "mahina", "7", "30",
+              "seven", "thirty", "saat", "tees"}
+
+
+def _asks_last(q: Set[str]) -> bool:
+    hit = q & LAST_WORDS
+    if hit and q & SPAN_WORDS:
+        hit -= {"last", "latest", "pichla", "pichhla", "pichhle", "pichle", "previous", "recent", "past"}
+    return bool(hit)
+
+
+def _field(q: Set[str], fields) -> Optional[str]:
+    return next((name for name, ws_ in fields if q & ws_), None)
+
+
+# Spans said in words ("last 7 days", "pichhle 30 din", "ab tak", "so far"), on the question's
+# words (Devanagari already romanised: "अब तक" is "ab tak").
+_WEEK_RX = re.compile(r"\b(7|seven|saat)\s+(days?|din)\b|\blast\s+week\b|\bpichh?le\s+hafte\b")
+_MONTH_RX = re.compile(r"\b(30|thirty|tees)\s+(days?|din)\b|\blast\s+month\b|\bpichh?le\s+mahine\b")
+_TOTAL_RX = re.compile(r"\b(total|overall|kul|ever|so\s+far|till\s+now|until\s+now|up\s+to\s+now|to\s+date|all\s+time|in\s+all|"
+                       r"(aaj|ab|abhi)\s+tak|shuru\s+se)\b")
+
+
+KAL_PAST = {"the", "thi", "tha", "hue", "hui", "hua", "aaye", "aayi", "mile", "kiye", "gaye", "gaya", "gayi", "bheje",
+            "bheja", "bheji", "kiya", "aaya"}
+# "kal" is also tomorrow: a question that looks ahead is not about yesterday's numbers.
+KAL_AHEAD = {"tomorrow", "hoga", "hogi", "honge", "hoge", "karenge", "karega", "karegi", "karunga", "karungi", "bhejenge",
+             "bhejega", "bhejegi", "bhejunga", "bhejungi", "bhejna", "bhejni", "karna", "karni", "jayega", "jayegi", "jayenge",
+             "jaega", "jaegi", "jaenge", "aayega", "aayegi", "aayenge", "milega", "milegi", "milenge", "will", "plan", "schedule"}
+
+
+def _window_asked(q: Set[str], text: str = "", counting: bool = False) -> Optional[str]:
+    """The span a question asks about: today and yesterday by the IST day, week = the last 7 days,
+    month = the last 30 days, total = everything so far; None when it names none. In a question already
+    known to ask for a live number (counting), a bare "kal" is yesterday: "kal kitne qualified leads?"."""
+    text = f" {text} "
+    if q & {"yesterday"} or ("kal" in q and (q & KAL_PAST or (counting and not q & KAL_AHEAD))):
         return "yesterday"
-    if q & {"today", "aaj", "tonight", "morning"}:
+    if q & {"today", "aaj", "tonight", "morning"} and not re.search(r"\baaj\s+tak\b", text):
         return "today"
-    if q & {"week", "hafte", "hafta", "weekly"}:
+    if q & {"week", "hafte", "hafta", "weekly"} or _WEEK_RX.search(text):
         return "week"
-    if q & {"month", "mahine", "mahina"}:
+    if q & {"month", "mahine", "mahina"} or _MONTH_RX.search(text):
         return "month"
+    if _TOTAL_RX.search(text):
+        return "total"
     return None
 
 
@@ -437,7 +561,29 @@ def _as_of() -> str:
 
 
 WINDOW_WORDS = {"today": ("today", "aaj", "आज"), "yesterday": ("yesterday", "kal", "कल"), "week": ("in the last 7 days", "pichhle 7 din mein", "पिछले 7 दिन में"),
-                "month": ("in the last 30 days", "pichhle 30 din mein", "पिछले 30 दिन में")}
+                "month": ("in the last 30 days", "pichhle 30 din mein", "पिछले 30 दिन में"),
+                "total": ("in all, so far", "ab tak kul", "अब तक कुल")}
+# The numbers a state name cannot narrow here (they are counted for all states together).
+BY_ALL_STATES = {"leads", "documents", "applications", "qualified", "replies", "sent", "campaigns", "attention"}
+
+
+def _place(d: dict, ws: List[str]) -> Optional[dict]:
+    """The state or district a scraping question names, with its counts by window."""
+    st = state_named(ws)
+    if st:
+        out = {"kind": "state", "name": st, **dict.fromkeys(("total", "today", "yesterday", "week", "month"), 0)}
+        for s, spans in d.get("state_spans", {}).items():
+            if (s or "").strip().lower() == st.lower():
+                for k in ("total", "today", "yesterday", "week", "month"):
+                    out[k] += spans[k]
+        return out
+    districts = d.get("districts") or {}
+    for n in (3, 2, 1):
+        for i in range(len(ws) - n + 1):
+            gram = " ".join(ws[i:i + n])
+            if len(gram) >= 4 and gram in districts and gram not in VOCAB:
+                return {"kind": "district", **districts[gram]}
+    return None
 
 
 def live_card(db: Session, metric: str, ws: List[str], lang: str, user, question: str = "") -> Optional[dict]:
@@ -459,10 +605,17 @@ def live_card(db: Session, metric: str, ws: List[str], lang: str, user, question
                                 f"ये नंबर अभी नहीं पढ़ पाई। ये **{link['label'] if link else tab}** पर हैं।"),
                         links=[link] if link else [], intent=f"live_{metric}", live={"metric": metric, "error": True})
     q = _stemset(ws)
-    win = _window_asked(q)
+    win = _window_asked(q, " ".join(ws), counting=True)
+    if metric == "scraping":
+        data = dict(data, place=_place(data, ws))
     builder = _CARDS[metric]
     text, stat, table, extra_links = builder(data, lang, win, q, question)
     text = text[:1].upper() + text[1:]   # Hinglish answers open with "aaj" / "pichhle 7 din"
+    state = state_named(ws) if metric in BY_ALL_STATES else None
+    if state:   # "Punjab mein kitne leads": say plainly that the number is not Punjab's own
+        text += " " + L(lang, f"(This is for all states together: this answer does not split it by state, so it is not {state}'s own number.)",
+                        f"(Ye sab states ka milakar hai: ye jawab state-wise nahi baantta, isliye ye sirf {state} ka number nahi hai.)",
+                        f"(यह सभी राज्यों का मिलाकर है: यह जवाब राज्य के हिसाब से नहीं बाँटता, इसलिए यह सिर्फ़ {state} का नंबर नहीं है।)")
     links = [l for l in [link] + [dc._tab_link(idx, t) for t in extra_links] if l]
     links = [l for i, l in enumerate(links) if l["tab"] not in [x["tab"] for x in links[:i]]]
     text += " " + L(lang, f"_(as of {_as_of()})_", f"_({_as_of()} tak)_", f"_({_as_of()} तक)_")
@@ -532,19 +685,33 @@ def _c_applications(d, lang, win, q, question):
 
 def _c_qualified(d, lang, win, q, question):
     from src.services.disha_chat import L
+    if "strongly" in q:
+        s, t = d["strongly"], d["total"]
+        text = L(lang, f"**{_fmt(s)} {'lead is' if s == 1 else 'leads are'} strongly qualified**, of {_fmt(t)} qualified in all.",
+                 f"**{_fmt(s)} {'lead' if s == 1 else 'leads'} strongly qualified {'hai' if s == 1 else 'hain'}**, kul {_fmt(t)} qualified mein se.",
+                 f"**{_fmt(s)} लीड strongly qualified {'है' if s == 1 else 'हैं'}**, कुल {_fmt(t)} क्वालिफाइड में से।")
+        return text, {"value": s, "label": "strongly qualified leads", "icon": "verified"}, _window_table(d), []
     text, n = _windowed(d, lang, win, "qualified leads", "qualified leads", "क्वालिफाइड लीड")
     text += " " + L(lang, f"{_fmt(d['strongly'])} of all are strongly qualified.", f"Kul mein se {_fmt(d['strongly'])} strongly qualified hain.",
                     f"कुल में से {_fmt(d['strongly'])} strongly qualified हैं।")
-    return text, {"value": n if win else d["total"], "label": "qualified leads", "icon": "verified"}, _window_table(d), []
+    return text, {"value": n if win else d["total"], "label": "qualified leads" + (f" {win}" if win else ""), "icon": "verified"}, \
+        _window_table(d), []
 
 
 def _c_templates(d, lang, win, q, question):
     from src.services.disha_chat import L
-    text = L(lang, f"**{_fmt(d['approved'])} templates are approved**, {_fmt(d['pending'])} waiting for Meta, {_fmt(d['rejected'])} rejected ({_fmt(d['total'])} in all).",
-             f"**{_fmt(d['approved'])} templates approved hain**, {_fmt(d['pending'])} Meta ke paas pending, {_fmt(d['rejected'])} rejected (kul {_fmt(d['total'])}).",
-             f"**{_fmt(d['approved'])} टेम्पलेट अप्रूव हैं**, {_fmt(d['pending'])} Meta के पास बाकी, {_fmt(d['rejected'])} रिजेक्ट (कुल {_fmt(d['total'])})।")
+    f = _field(q, TEMPLATE_FIELDS) or "approved"   # the status asked about leads the answer
+    words = {"approved": ("approved", "approved", "अप्रूव"), "pending": ("waiting for Meta", "Meta ke paas pending", "Meta के पास बाकी"),
+             "rejected": ("rejected", "rejected", "रिजेक्ट")}
+    n = d[f]
+    head = L(lang, f"**{_fmt(n)} {'template is' if n == 1 else 'templates are'} {words[f][0]}**",
+             f"**{_fmt(n)} {'template' if n == 1 else 'templates'} {words[f][1]} {'hai' if n == 1 else 'hain'}**",
+             f"**{_fmt(n)} टेम्पलेट {words[f][2]} {'है' if n == 1 else 'हैं'}**")
+    i = {"en": 0, "hinglish": 1, "hi": 2}.get(lang, 0)
+    rest = ", ".join(f"{_fmt(d[k])} {words[k][i]}" for k in ("approved", "pending", "rejected") if k != f)
+    text = head + L(lang, f"; {rest} ({_fmt(d['total'])} in all).", f"; {rest} (kul {_fmt(d['total'])}).", f"; {rest} (कुल {_fmt(d['total'])})।")
     table = {"columns": ["Status", "Templates"], "rows": sorted([[k, v] for k, v in d["by_status"].items()], key=lambda r: -r[1])}
-    return text, {"value": d["approved"], "label": "approved templates", "icon": "fact_check"}, table, ["whatsapp-studio"]
+    return text, {"value": n, "label": f"{f} templates", "icon": "fact_check"}, table, ["whatsapp-studio"]
 
 
 def _c_sent(d, lang, win, q, question):
@@ -554,6 +721,27 @@ def _c_sent(d, lang, win, q, question):
     s, dl, rd, fl = (d[w][k] for k in ("sent", "delivered", "read", "failed"))
     y = d["yesterday"]["sent"]
     one, one_f, one_y = s == 1, fl == 1, y == 1
+    f = _field(q, SENT_FIELDS)
+    if f is None and q & {"not", "couldn", "couldnt", "cannot", "cant", "nahi", "nahin"} and \
+            q & {"sent", "send", "go", "went", "gaye", "gaya", "gayi", "ja", "bheje", "bheja", "bheji", "delivered"} and \
+            not q & {"yet", "pending", "queue", "queued", "baki", "bache", "abhi"}:
+        f = "failed"   # "messages that could not be sent", "kitne messages nahi gaye"
+    if f == "failed":
+        en = f"**{_fmt(fl)} campaign {'message' if one_f else 'messages'} could not be sent** {words[0]} ({_fmt(s)} went out)."
+        hing = f"{words[1]} **{_fmt(fl)} campaign {'message nahi ja paaya' if one_f else 'messages nahi ja paaye'}** ({_fmt(s)} gaye)."
+        hi = f"{words[2]} **{_fmt(fl)} कैंपेन मैसेज नहीं जा {'पाया' if one_f else 'पाए'}** ({_fmt(s)} गए)।"
+    elif f in ("read", "delivered") and s:
+        n, other = (rd, dl) if f == "read" else (dl, rd)
+        en = (f"**{_fmt(n)} of the {_fmt(s)} campaign messages** sent {words[0]} {'were read' if f == 'read' else 'were delivered'} "
+              f"({_fmt(other)} {'delivered' if f == 'read' else 'read'} so far).")
+        hing = (f"{words[1]} gaye {_fmt(s)} campaign messages mein se **{_fmt(n)} {'read' if f == 'read' else 'deliver'} hue** "
+                f"(abhi tak {_fmt(other)} {'delivered' if f == 'read' else 'read'}).")
+        hi = (f"{words[2]} गए {_fmt(s)} कैंपेन मैसेज में से **{_fmt(n)} {'पढ़े गए' if f == 'read' else 'पहुँचे'}** "
+              f"(अब तक {_fmt(other)} {'पहुँचे' if f == 'read' else 'पढ़े गए'})।")
+    if f == "failed" or (f in ("read", "delivered") and s):
+        stat = {"value": d[w][f], "label": f"messages {f} " + {"today": "today", "yesterday": "yesterday", "week": "in 7 days",
+                                                               "month": "in 30 days", "total": "in all"}[w], "icon": "send"}
+        return L(lang, en, hing, hi), stat, _sent_table(d), ["whatsapp-campaign"]
     if s:
         en = f"**{_fmt(s)} campaign {'message' if one else 'messages'} went out** {words[0]}: {_fmt(dl)} delivered, {_fmt(rd)} read so far."
         hing = f"{words[1]} **{_fmt(s)} campaign {'message gaya' if one else 'messages gaye'}**: abhi tak {_fmt(dl)} delivered, {_fmt(rd)} read."
@@ -570,19 +758,35 @@ def _c_sent(d, lang, win, q, question):
         en += f" Yesterday: {_fmt(y)} sent."
         hing += f" Kal: {_fmt(y)} {'gaya' if one_y else 'gaye'}."
         hi += f" कल: {_fmt(y)} {'गया' if one_y else 'गए'}।"
-    table = {"columns": ["Period", "Sent", "Delivered", "Read", "Failed"],
-             "rows": [[label, d[k]["sent"], d[k]["delivered"], d[k]["read"], d[k]["failed"]]
-                      for k, label in (("today", "Today (IST)"), ("yesterday", "Yesterday"), ("week", "Last 7 days"),
-                                       ("month", "Last 30 days"))]}
     stat_label = {"today": "messages sent today", "yesterday": "messages sent yesterday",
-                  "week": "messages sent in 7 days", "month": "messages sent in 30 days"}[w]
-    return L(lang, en, hing, hi), {"value": s, "label": stat_label, "icon": "send"}, table, ["whatsapp-campaign"]
+                  "week": "messages sent in 7 days", "month": "messages sent in 30 days", "total": "messages sent in all"}[w]
+    return L(lang, en, hing, hi), {"value": s, "label": stat_label, "icon": "send"}, _sent_table(d), ["whatsapp-campaign"]
+
+
+def _sent_table(d):
+    return {"columns": ["Period", "Sent", "Delivered", "Read", "Failed"],
+            "rows": [[label, d[k]["sent"], d[k]["delivered"], d[k]["read"], d[k]["failed"]]
+                     for k, label in (("today", "Today (IST)"), ("yesterday", "Yesterday"), ("week", "Last 7 days"),
+                                      ("month", "Last 30 days"), ("total", "All time")) if k in d]}
 
 
 def _c_campaigns(d, lang, win, q, question):
     from src.services.disha_chat import L
     last = d.get("last")
     c = d["campaigns"]
+    if (q & LIVE_COUNT or {"how", "many"} <= q) and not _asks_last(q):   # "how many campaigns (this month)"
+        w = win or "total"
+        n = c[w]
+        en, hing, hi = WINDOW_WORDS[w]
+        text = L(lang, f"**{_fmt(n)} {'campaign' if n == 1 else 'campaigns'}** {en} (counted by when each was created, any status): "
+                       f"{_fmt(c['week'])} in the last 7 days, {_fmt(c['month'])} in the last 30 days, {_fmt(c['total'])} in all.",
+                 f"{hing} **{_fmt(n)} {'campaign' if n == 1 else 'campaigns'}** (banne ki tareekh se, har status): "
+                 f"pichhle 7 din mein {_fmt(c['week'])}, 30 din mein {_fmt(c['month'])}, kul {_fmt(c['total'])}.",
+                 f"{hi} **{_fmt(n)} कैंपेन** (बनने की तारीख़ से, हर स्टेटस): पिछले 7 दिन में {_fmt(c['week'])}, 30 दिन में "
+                 f"{_fmt(c['month'])}, कुल {_fmt(c['total'])}।")
+        return text, {"value": n, "label": "campaigns" + {"total": " in all", "week": " in 7 days", "month": " in 30 days",
+                                                         "today": " today", "yesterday": " yesterday"}[w], "icon": "campaign"}, \
+            _window_table(c), ["whatsapp-campaign", "whatsapp-insights"]
     if not last:
         return L(lang, "No campaign has been sent yet.", "Abhi tak koi campaign nahi bheja gaya.", "अभी तक कोई कैंपेन नहीं भेजा गया।"), \
             {"value": 0, "label": "campaigns", "icon": "campaign"}, None, ["whatsapp-campaign"]
@@ -607,20 +811,35 @@ def _c_campaigns(d, lang, win, q, question):
 
 def _c_replies(d, lang, win, q, question):
     from src.services.disha_chat import L
-    w = win if win in ("today", "week", "month") else "today"
+    w = win if win in WINDOW_WORDS else "today"
     words = WINDOW_WORDS[w]
     n, m = d[f"people_{w}"], d[w]
     one_p, one_m = n == 1, m == 1   # "1 person" / "1 message", not "1 people" / "1 messages"
+    # "how many messages did we receive": the messages, not the people who sent them.
+    messages = bool(q & {"message", "messages"}) and not q & {"people", "person", "log", "logon", "logo", "log", "users",
+                                                             "contacts", "customers", "kaun", "who"}
+    if messages:
+        text = L(lang, f"**{_fmt(m)} WhatsApp {'message' if one_m else 'messages'} came in** {words[0]} "
+                       f"(from {_fmt(n)} {'person' if one_p else 'people'}).",
+                 f"{words[1]} **{_fmt(m)} WhatsApp {'message aaya' if one_m else 'messages aaye'}** "
+                 f"({_fmt(n)} {'person' if one_p else 'logon'} se).",
+                 f"{words[2]} **{_fmt(m)} WhatsApp मैसेज {'आया' if one_m else 'आए'}** ({_fmt(n)} {'व्यक्ति' if one_p else 'लोगों'} से)।")
+        return text, {"value": m, "label": f"messages in {w}", "icon": "forum"}, _replies_table(d), ["whatsapp-insights"]
     text = L(lang, f"**{_fmt(n)} {'person' if one_p else 'people'} wrote to us on WhatsApp** {words[0]} "
                    f"({_fmt(m)} {'message' if one_m else 'messages'} in).",
              f"{words[1]} **{_fmt(n)} {'person' if one_p else 'logon'} ne WhatsApp par reply kiya** "
              f"({_fmt(m)} {'message aaya' if one_m else 'messages aaye'}).",
              f"{words[2]} **{_fmt(n)} {'व्यक्ति' if one_p else 'लोगों'} ने WhatsApp पर जवाब दिया** "
              f"({_fmt(m)} {'मैसेज आया' if one_m else 'मैसेज आए'})।")
-    table = {"columns": ["Period", "People who wrote", "Messages in"],
-             "rows": [["Today (IST)", d["people_today"], d["today"]], ["Last 7 days", d["people_week"], d["week"]],
-                      ["Last 30 days", d["people_month"], d["month"]]]}
-    return text, {"value": d[f"people_{w}"], "label": f"people replied {w}", "icon": "forum"}, table, ["whatsapp-insights"]
+    return text, {"value": d[f"people_{w}"], "label": f"people replied {w}", "icon": "forum"}, _replies_table(d), ["whatsapp-insights"]
+
+
+def _replies_table(d):
+    return {"columns": ["Period", "People who wrote", "Messages in"],
+            "rows": [[label, d[f"people_{k}"], d[k]] for k, label in (("today", "Today (IST)"), ("yesterday", "Yesterday (IST)"),
+                                                                      ("week", "Last 7 days"), ("month", "Last 30 days"),
+                                                                      ("total", "All time"))
+                     if k in d and f"people_{k}" in d]}
 
 
 def _c_attention(d, lang, win, q, question):
@@ -639,13 +858,28 @@ def _c_attention(d, lang, win, q, question):
 
 def _c_scraping(d, lang, win, q, question):
     from src.services.disha_chat import L
-    asked = [s for s, n in d["by_state"] if s and s.lower() in question.lower()]
+    place = d.get("place")
     top = ", ".join(f"{s} {_fmt(n)}" for s, n in d["by_state"][:5]) or "-"
-    if asked:
-        n = next(n for s, n in d["by_state"] if s == asked[0])
-        text = L(lang, f"**{_fmt(n)} businesses** found in **{asked[0]}** ({_fmt(d['total'])} in all states).",
-                 f"**{asked[0]}** mein **{_fmt(n)} businesses** mile (sab states mein kul {_fmt(d['total'])}).",
-                 f"**{asked[0]}** में **{_fmt(n)} बिजनेस** मिले (सभी राज्यों में कुल {_fmt(d['total'])})।")
+    if place:
+        w = win or "total"
+        n, name = place[w], place["name"]
+        en, hing, hi = ("so far", "ab tak", "अब तक") if w == "total" else WINDOW_WORDS[w]
+        if n or w != "total":
+            text = L(lang, f"**{_fmt(n)} {'business' if n == 1 else 'businesses'}** found in **{name}** {en} "
+                           f"({_fmt(place['total'])} there in all; {_fmt(d['total'])} in all places).",
+                     f"**{name}** mein {hing} **{_fmt(n)} businesses** mile (wahan kul {_fmt(place['total'])}; sab jagah kul {_fmt(d['total'])}).",
+                     f"**{name}** में {hi} **{_fmt(n)} बिजनेस** मिले (वहाँ कुल {_fmt(place['total'])}; सब जगह कुल {_fmt(d['total'])})।")
+        else:
+            text = L(lang, f"**No businesses found in {name} yet** ({_fmt(d['total'])} in all places).",
+                     f"**{name} mein abhi tak koi business nahi mila** (sab jagah kul {_fmt(d['total'])}).",
+                     f"**{name} में अभी तक कोई बिजनेस नहीं मिला** (सब जगह कुल {_fmt(d['total'])})।")
+        value = n
+    elif win and win != "total":
+        n = d[win]
+        en, hing, hi = WINDOW_WORDS[win]
+        text = L(lang, f"**{_fmt(n)} {'business' if n == 1 else 'businesses'}** found {en} ({_fmt(d['total'])} in all). By state: {top}.",
+                 f"{hing} **{_fmt(n)} businesses** mile (kul {_fmt(d['total'])}). State-wise: {top}.",
+                 f"{hi} **{_fmt(n)} बिजनेस** मिले (कुल {_fmt(d['total'])})। राज्यवार: {top}।")
         value = n
     else:
         text = L(lang, f"**{_fmt(d['total'])} businesses** found so far ({_fmt(d['today'])} today, {_fmt(d['week'])} in 7 days). By state: {top}.",
@@ -818,12 +1052,16 @@ def wants_define(ws: List[str], question: str) -> Optional[Tuple[str, List[str],
     text = (question or "").lower()
     cue = bool(q & {"matlab", "meaning", "means", "define", "definition", "samjhao", "farak", "fark", "difference", "differ"}) or \
         bool(re.search(r"\bwhat\s+(is|are|does|do)\s+(an?\s+)?|\bwhat's\b|\bcounts?\s+as\b|\bkya\s+(hai|hain|hota|hoti|hote|kar)|"
-                       r"\bkya\s+kya\b|\bwhat\s+can\b|\bkaun\s+sa\s+role\b|क्या\s+(है|हैं|होता|होती)", text))
+                       r"\bkya\s+kya\b|\bwhat\s+can\b|\bkaun\s+sa\s+role\b|क्या\s+(है|हैं|होता|होती)|"
+                       r"\bkise\s+(kehte|kahte|kahete|bolte)\b|किसे\s+(कहते|बोलते)|"
+                       r"\bhow\s+(is|are)\s+(an?\s+|the\s+)?[a-z]+\s+(counted|calculated|defined|measured)\b", text))
     if not cue or q & CODE - {"agent", "agents"}:
         return None
     for term, names, tabs, texts in GLOSSARY:
         if q & names:
-            if term == "lead" and not re.search(r"\b(lead|leads)\s+(kya|ka\s+matlab|means?)|what\s+(is|are)\s+(an?\s+)?leads?\b|counts?\s+as\s+an?\s+lead|लीड\s+क्या", text):
+            if term == "lead" and not re.search(r"\b(lead|leads)\s+(kya|ka\s+matlab|means?|kise)|what\s+(is|are)\s+(an?\s+)?leads?\b|"
+                                                r"counts?\s+as\s+an?\s+lead|how\s+(is|are)\s+(an?\s+|the\s+)?leads?\s+"
+                                                r"(counted|calculated|defined|measured)|लीड\s+(क्या|किसे)", text):
                 continue
             if term == "csp" and "kiosk" in q and "csp" not in q and not re.search(r"kiosk\s+(kya|ka matlab)|what\s+is\s+an?\s+kiosk", text):
                 continue
@@ -911,17 +1149,60 @@ def why_card(db: Session, found, lang: str, user) -> dict:
                     intent="why", sources=["glossary"])
 
 
-SEE_TOPICS: List[Tuple[Set[str], Set[str], str, Dict[str, str]]] = [
-    # (the subject's words, words that must also be there (any; empty: none needed), screen, text)
+SEE_TOPICS: List[tuple] = [
+    # (the subject's words, words that must also be there (any; empty: none needed), screen, text,
+    #  optionally: words that rule it out, and words that ask "can I" for it besides "how" and "where")
     ({"plan", "plans"}, {"growth", "goal", "weekly", "week"}, "whatsapp-insights", {
          "en": "The growth plan is on **Campaign Insights**, in its **Plan** tab: the goal, where we stand, what to do next, and \"After AutoGMap\" (the Kiosk form and TARA).",
          "hinglish": "Growth plan **Campaign Insights** ke **Plan** tab mein hai: goal, hum kahan hain, aage kya karna hai, aur \"After AutoGMap\" (Kiosk form aur TARA).",
          "hi": "ग्रोथ प्लान **Campaign Insights** के **Plan** टैब में है: लक्ष्य, हम कहाँ हैं, आगे क्या करना है, और \"After AutoGMap\" (Kiosk फ़ॉर्म और TARA)।"}),
+    # Filing a photo or PDF from a chat as one of the person's documents (the Inbox's "File as…", 25 Dec 2026).
+    ({"file", "save", "attach", "mark"}, {"photo", "photos", "image", "images", "pdf", "document", "documents", "doc", "docs",
+                                          "dastavej", "aadhaar", "pan", "tasveer", "photu", "attachment"}, "whatsapp-inbox", {
+         "en": "Open the person's chat in the **Inbox**. Under a photo or PDF they sent, press **File as…** and pick the document "
+               "(PAN Card, Aadhaar…): it is filed with their documents, as if the reader had placed it. Rows already on file are "
+               "greyed out. This works for campaign contacts' files, and view-only accounts don't see the button.",
+         "hinglish": "**Inbox** mein us vyakti ki chat kholiye. Unki bheji photo ya PDF ke neeche **File as…** dabaiye aur document "
+                     "chuniye (PAN Card, Aadhaar…): wo unke documents mein file ho jaata hai, jaise reader ne kiya ho. Jo documents "
+                     "pehle se file hain wo grey dikhte hain. Ye campaign contacts ki files ke liye hai, aur view-only accounts ko ye "
+                     "button nahi dikhta.",
+         "hi": "**Inbox** में उस व्यक्ति की चैट खोलें। उनकी भेजी फ़ोटो या PDF के नीचे **File as…** दबाएँ और डॉक्यूमेंट चुनें "
+               "(PAN Card, आधार…): वह उनके डॉक्यूमेंट में फ़ाइल हो जाता है, जैसे रीडर ने किया हो। जो डॉक्यूमेंट पहले से फ़ाइल हैं वे "
+               "ग्रे दिखते हैं। यह कैंपेन कॉन्टैक्ट की फ़ाइलों के लिए है, और view-only अकाउंट को यह बटन नहीं दिखता।"},
+     {"kitne", "kitni", "kitna", "many", "count", "total", "read", "unread", "seen", "campaign", "campaigns", "template",
+      "templates", "code", "function", "module", "defined", "handle", "handles", "table", "api", "route"},
+     {"can", "sakte", "sakti", "sakta", "possible", "allowed"}),   # "Can I save a WhatsApp photo as their Aadhaar?"
     ({"document", "documents", "docs", "dastavej", "file", "files"}, {"lead", "leads", "applicant", "uska", "unke", "kisi", "someone", "person"},
      "applications", {
          "en": "Open **Applications**, pick the lead and open their documents: the files are kept in DISHA's own database and open view-only.",
          "hinglish": "**Applications** kholiye, lead chuniye aur unke documents kholiye: files DISHA ke apne database mein hain aur view-only khulti hain.",
          "hi": "**Applications** खोलें, लीड चुनें और उनके डॉक्यूमेंट खोलें: फ़ाइलें DISHA के अपने डेटाबेस में हैं।"}),
+    # "How do I approve / make a template?" is done in Template Studio; "where do I see which one was approved" is next.
+    ({"template", "templates"}, {"approve", "submit", "create", "make", "banao", "banaye", "banana", "bana", "banau", "likho",
+                                 "write", "new", "naya", "nayi"}, "whatsapp-studio", {
+         "en": "Template drafts are written, approved and submitted to Meta in **Template Studio** (DISHA's approval gate first). "
+               "Each template's Meta status then shows on WhatsApp Templates.",
+         "hinglish": "Template drafts **Template Studio** mein likhe, approve aur Meta ko submit kiye jaate hain (pehle DISHA ka approval gate). "
+                     "Phir har template ka Meta status WhatsApp Templates par dikhta hai.",
+         "hi": "टेम्पलेट ड्राफ्ट **Template Studio** में लिखे, approve और Meta को submit किए जाते हैं (पहले DISHA का approval gate)। "
+               "फिर हर टेम्पलेट का Meta स्टेटस WhatsApp Templates पर दिखता है।"},
+     {"hua", "hue", "hui", "kaunsa", "kaunse", "konsa", "konse", "which", "dekhu", "dekhe", "dekhna", "dekhun", "kahan", "kaha",
+      "kahaan", "where", "status", "see", "view", "list", "kidhar"}),
+    # Where the chats are read: the Inbox.
+    ({"reply", "replies", "jawab", "chat", "chats", "conversation", "conversations"},
+     {"where", "kahan", "kaha", "kahaan", "kidhar", "see", "dekhu", "dekhe", "dekhna", "dekhun", "dikhte", "dikhta", "dikhti", "view",
+      "read", "padhu", "milte", "milega"}, "whatsapp-inbox", {
+         "en": "Replies and every WhatsApp chat are in the **Inbox**: each chat shows what the person wrote and what the bot answered.",
+         "hinglish": "Replies aur har WhatsApp chat **Inbox** mein hain: har chat mein vyakti ne kya likha aur bot ne kya jawab diya, dono dikhte hain.",
+         "hi": "जवाब और हर WhatsApp चैट **Inbox** में हैं: हर चैट में व्यक्ति ने क्या लिखा और बॉट ने क्या जवाब दिया, दोनों दिखते हैं।"},
+     {"code", "function", "module", "defined", "handle", "handles", "table", "api", "route"}),   # "where is the chat code" asks about the code
+    # Masking an Aadhaar is done on the applicant's documents.
+    ({"aadhaar"}, {"mask", "masking", "masked", "hide", "blur", "chhupao", "chupao", "chhupana", "chupana", "dhako"}, "applications", {
+         "en": "Open **Applications**, open the applicant's documents and press **Mask Aadhaar** on their Aadhaar. Admin and manager "
+               "accounts see this button.",
+         "hinglish": "**Applications** kholiye, applicant ke documents kholiye aur unke Aadhaar par **Mask Aadhaar** dabaiye. Ye button "
+                     "admin aur manager accounts ko dikhta hai.",
+         "hi": "**Applications** खोलें, आवेदक के डॉक्यूमेंट खोलें और उनके आधार पर **Mask Aadhaar** दबाएँ। यह बटन एडमिन और मैनेजर को दिखता है।"}),
     ({"template", "templates"}, {"approve", "approved", "reject", "rejected", "status"}, "whatsapp-templates", {
          "en": "**WhatsApp Templates** shows every template with its Meta status (approved, pending, rejected) and a preview.",
          "hinglish": "**WhatsApp Templates** par har template uske Meta status (approved, pending, rejected) aur preview ke saath hai.",
@@ -941,10 +1222,12 @@ SEE_TOPICS: List[Tuple[Set[str], Set[str], str, Dict[str, str]]] = [
 
 def wants_see(ws: List[str]) -> Optional[tuple]:
     q = _stemset(ws)
-    if not (q & (WHERE | HOW | {"how", "see", "view", "open", "dekh", "check"})) or q & LIVE_COUNT or {"how", "many"} <= q:
+    if q & LIVE_COUNT or {"how", "many"} <= q:
         return None
-    for subject, also, tab, texts in SEE_TOPICS:
-        if q & subject and (not also or q & also):
+    cued = bool(q & (WHERE | HOW | {"how", "see", "view", "open", "dekh", "check"}))
+    for subject, also, tab, texts, *extra in SEE_TOPICS:
+        avoid, cues = (list(extra) + [set(), set()])[:2]
+        if (cued or q & cues) and q & subject and (not also or q & also) and not q & avoid:
             return tab, texts
     return None
 

@@ -61,6 +61,15 @@ def start() -> None:
     if roles.runs("inbound_processing") and _switch("WHATSAPP_INBOUND_TASK_THREAD"):
         from src.services import inbound_tasks
         inbound_tasks.start()
+    # Chat photos and PDFs the document reader missed, read once in a thread of their own
+    # (services/chat_documents.catch_up): OCR never holds up the start. In the process that
+    # reads the chat's files, so it runs once, not in every container.
+    if roles.runs("inbound_processing"):
+        try:
+            from src.services import chat_documents
+            chat_documents.catch_up_in_background()
+        except Exception as e:
+            logger.error(f"Could not start reading the chat's missed documents: {e}")
     # Campaign Insights' slow parts, worked out ahead (insights_cache, 19 Nov 2026).
     # In the API: the answers are kept in its memory.
     if roles.runs("insights_cache"):

@@ -10,7 +10,10 @@ its own name ("Aadhaar Card.jpg"), kept on our server like an upload (never in
 Google Drive, 11 Dec 2026), and counts towards the upload page. Once every required document is in, the
 person is thanked and the bot stops asking (onboarding_bot.documents_submitted),
 and the admin and Kavya get the documents report. A file it cannot place is left
-for a person to look at.
+for a person to look at, and the team can file it under a document type by hand
+in the Inbox (file_by_hand, 25 Dec 2026). Files the reader never got to (the
+switch was off, or the person became a campaign contact later) are read by
+catch_up: at start-up, after each message from that person, and from the CLI.
 """
 import logging
 import os
@@ -18,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -33,9 +37,12 @@ NAMES = {
     "bank": "Bank Proof", "edu_12": "12th Certificate", "edu_higher": "Graduation Certificate",
     "edu_other": "Education Certificate", "police": "Police Verification", "cibil": "CIBIL Report",
     "photo": "Photo", "esaf_bank": "Bank Proof", "esaf_edu": "Education Certificate",
-    "esaf_shop_photo": "Photo at the Shop",
+    "esaf_shop_photo": "Photo at the Shop", "iibf": "IIBF Certificate",
 }
 OCR_SECONDS = 60
+# A file older than this that the reader cannot place is not flagged for the team (catch_up):
+# it still shows "File as..." in the Inbox.
+FLAG_WITHIN_DAYS = 3
 PAN_RE = re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")
 AADHAAR_RE = re.compile(r"\b[2-9][0-9]{3}\s?[0-9]{4}\s?[0-9]{4}\b")
 
@@ -143,10 +150,11 @@ def _file(db: Session, conv: WhatsAppConversation, key: str, src: str, mime: str
                                replace=False)
 
 
-def process(db: Session, msg: WhatsAppMessage, read=ocr) -> Optional[str]:
+def process(db: Session, msg: WhatsAppMessage, read=ocr, flag: bool = True) -> Optional[str]:
     """
     Recognise and file one photo or PDF from the chat. Returns the document's key
     when it was filed. Only for campaign contacts, only files we have downloaded.
+    flag=False: a file it cannot place is not flagged for a person (old files, catch_up).
     """
     payload = dict(msg.payload or {})
     path = payload.get("stored")
@@ -171,7 +179,9 @@ def process(db: Session, msg: WhatsAppMessage, read=ocr) -> Optional[str]:
     key = classify(text, hint, is_image=msg.kind == "image")
     if key is None:
         msg.payload = {**payload, "document": {"key": None}}
-        bot.flag(conv, "Sent a file in the chat that the bot could not recognise as a document: please look at it.")
+        if flag:
+            bot.flag(conv, "Sent a file in the chat that the bot could not recognise as a document: "
+                           "please look at it.")
         db.commit()
         return None
     key = _normalize_document_key(conv, msg, key)
@@ -201,19 +211,194 @@ def _all_in(db: Session, conv: WhatsAppConversation) -> None:
         documents_report.send(conv.phone, bot.public_base_url())
 
 
+def label(key: Optional[str]) -> Optional[str]:
+    """What a filed document is called in the chat's chip: its filed name, else the upload page's row."""
+    if not key:
+        return None
+    return NAMES.get(key) or bot.DOCUMENT_LABELS.get(key) or key
+
+
+def is_campaign_contact(db: Session, conv: Optional[WhatsAppConversation]) -> bool:
+    """A contact one of DISHA's campaigns reached: the only chats whose files DISHA reads or files."""
+    if conv is None:
+        return False
+    if (conv.bot_data or {}).get("campaign"):
+        return True
+    from src.services import inbox
+    return inbox.from_campaign(db, conv.phone)
+
+
+class AlreadyOnFile(ValueError):
+    """That document row is already filled (the Inbox answers 409)."""
+
+
+def file_by_hand(db: Session, msg: WhatsAppMessage, key: str, by: str) -> dict:
+    """
+    A team member files a photo or PDF from the chat under one of the person's
+    document rows (the Inbox's "File as..."), as the reader would have. Raises
+    ValueError with a message for the team when it cannot be filed; returns the
+    message's new payload["document"].
+    """
+    from src.services import inbox
+    payload = dict(msg.payload or {})
+    if msg.direction != "IN" or msg.kind not in ("image", "document"):
+        raise ValueError("Only a photo or a document the person sent can be filed.")
+    if inbox.unsafe_reason(payload):
+        raise ValueError("This file was blocked as unsafe, so it cannot be filed.")
+    path = payload.get("stored")
+    if not path or not os.path.isfile(path):
+        raise ValueError("This file is not held on our server, so it cannot be filed.")
+    conv = db.get(WhatsAppConversation, msg.phone)
+    if not is_campaign_contact(db, conv):
+        raise ValueError("Documents are filed only for contacts DISHA's campaigns reached.")
+    rows = {d["key"]: d for d in bot.documents_for(conv)}
+    if key not in rows:
+        raise ValueError("That is not one of this person's documents.")
+    before = payload.get("document") or {}
+    if before.get("key") and before.get("kept"):
+        raise AlreadyOnFile(f"This file is already filed as {label(before['key'])}.")
+    have = {d for (d,) in db.query(OnboardingDocument.doc_type).filter(OnboardingDocument.phone == conv.phone)}
+    if key in bot.rows_done(have):
+        raise AlreadyOnFile(f"They already have {label(key)} on file.")
+    mime = (payload.get("mime_type") or "").split(";")[0].strip()
+    _file(db, conv, key, path, mime or "application/octet-stream")
+    document = {"key": key, "label": label(key), "kept": True, "by_hand": True, "by": by}
+    msg.payload = {**payload, "document": document}
+    db.commit()
+    logger.info(f"chat_documents event=FILED_BY_HAND phone=...{conv.phone[-4:]} key={key}")
+    _all_in(db, conv)
+    return document
+
+
+def _waiting(db: Session, phone: Optional[str] = None) -> list:
+    """Photos and PDFs of campaign contacts that we hold and the reader never read."""
+    query = db.query(WhatsAppMessage).filter(WhatsAppMessage.direction == "IN",
+                                             WhatsAppMessage.kind.in_(("image", "document")))
+    if phone:
+        query = query.filter(WhatsAppMessage.phone == phone)
+    campaign = {}
+    out = []
+    for msg in query.order_by(WhatsAppMessage.created_at.asc()).all():
+        payload = msg.payload if isinstance(msg.payload, dict) else {}
+        if not payload.get("stored") or payload.get("document"):
+            continue
+        if msg.phone not in campaign:
+            conv = db.get(WhatsAppConversation, msg.phone)
+            campaign[msg.phone] = bool(conv is not None and (conv.bot_data or {}).get("campaign"))
+        if campaign[msg.phone]:
+            out.append(msg)
+    return out
+
+
+def catch_up(db: Session, read=ocr, phone: Optional[str] = None, now: Optional[datetime] = None) -> dict:
+    """
+    Read every file the reader missed (the switch was off, the media came late, or
+    the person became a campaign contact only later), by the same rules as process.
+    A file older than FLAG_WITHIN_DAYS that it cannot place is not flagged.
+    """
+    counts = {"read": 0, "filed": 0, "not_recognised": 0}
+    from src.services import agent_controls
+    if not agent_controls.is_on(db, "chat_documents"):
+        return counts
+    at = now or datetime.now(timezone.utc)
+    for msg in _waiting(db, phone):
+        created = msg.created_at
+        if created is not None and created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        recent = created is None or at - created <= timedelta(days=FLAG_WITHIN_DAYS)
+        try:
+            key = process(db, msg, read=read, flag=recent)
+        except Exception:
+            db.rollback()
+            logger.exception(f"chat_documents event=CATCH_UP_FAILED message_id={msg.message_id}")
+            continue
+        doc = (msg.payload or {}).get("document") if isinstance(msg.payload, dict) else None
+        if not doc:
+            continue
+        counts["read"] += 1
+        if key:
+            counts["filed"] += 1
+        elif doc.get("key") is None:
+            counts["not_recognised"] += 1
+    if counts["read"] or not phone:
+        who = f" phone=...{phone[-4:]}" if phone else ""
+        logger.info(f"chat_documents event=CATCH_UP{who} read={counts['read']} filed={counts['filed']} "
+                    f"not_recognised={counts['not_recognised']}")
+    return counts
+
+
+def catch_up_in_background() -> None:
+    """Once at start-up, in its own thread and session, so OCR never holds the start up."""
+    import threading
+
+    def run():
+        from src.database import SessionLocal
+        db = SessionLocal()
+        try:
+            catch_up(db)
+        except Exception:
+            logger.exception("chat_documents event=CATCH_UP_FAILED")
+        finally:
+            db.close()
+
+    threading.Thread(target=run, name="chat-documents-catch-up", daemon=True).start()
+
+
 def process_in_background(message_ids: list) -> None:
-    """After the media is downloaded, in its own session."""
+    """
+    After the media is downloaded, in its own session. Then the person's earlier
+    files the reader missed (catch_up for that phone): someone who became a
+    campaign contact only now has the documents they sent before read too.
+    """
     from src.database import SessionLocal
     db = SessionLocal()
     try:
+        phones = []
         for message_id in message_ids:
             msg = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == message_id).first()
             if msg is None:
                 continue
+            if msg.phone not in phones:
+                phones.append(msg.phone)
             try:
                 process(db, msg)
             except Exception:
                 db.rollback()
                 logger.exception(f"chat_documents event=FAILED message_id={message_id}")
+        for phone in phones:
+            try:
+                catch_up(db, phone=phone)
+            except Exception:
+                db.rollback()
+                logger.exception("chat_documents event=CATCH_UP_FAILED")
     finally:
         db.close()
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="Read the chat's photos and PDFs that the document reader missed")
+    ap.add_argument("--catch-up", action="store_true", help="count the files waiting (required)")
+    ap.add_argument("--run", action="store_true", help="read them; without it, only count them")
+    args = ap.parse_args(argv)
+    if not args.catch_up:
+        ap.print_help()
+        return 2
+    from src.database import SessionLocal
+    db = SessionLocal()
+    try:
+        left = _waiting(db)
+        people = len({m.phone for m in left})
+        print(f"{len(left)} file(s) of {people} campaign contact(s) were never read.")
+        if not args.run:
+            print("Add --run to read them (and file the ones recognised).")
+            return 0
+        out = catch_up(db)
+        print(f"Read: {out['read']}. Filed: {out['filed']}. Not recognised: {out['not_recognised']}.")
+        return 0
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

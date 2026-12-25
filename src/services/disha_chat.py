@@ -191,9 +191,12 @@ SYNONYMS = {
     "call": ["calls", "recording"], "poster": ["studio", "image"], "branch": ["sbi"], "audit": ["audit"],
     "setting": ["app_settings", "setting"], "goal": ["growth", "goal"], "click": ["click", "link"],
 }
+MASK_WORDS = {"mask", "masking", "masked", "hide", "blur", "chhupao", "chupao", "chhupana", "chupana", "dhako"}
+# Filing a chat photo or PDF as a document (the Inbox's "File as…"): "save it as their Aadhaar" is not the agent.
+FILE_WORDS = {"file", "save", "attach", "store", "mark"}
 # Things that change data and are done on their own screens, not from the chat (v1).
 WRITE_HOWTO: List[Tuple[set, set, str, Dict[str, str]]] = [
-    ({"campaign", "campaigns"}, {"send", "bhejo", "bhej", "bhejein", "bheje", "bhejna", "bhejte", "launch", "chalao", "create", "banao", "new", "start", "shuru", "naya", "banaye"}, "whatsapp-campaign",
+    ({"campaign", "campaigns"}, {"send", "bhejo", "bhej", "bhejein", "bheje", "bhejna", "bhejte", "launch", "chalao", "create", "banao", "new", "start", "shuru", "naya", "banaye", "bheju", "bhejun", "bhejoon", "bhejen", "chalau", "chalaun", "chalayein", "chalana"}, "whatsapp-campaign",
      {"en": "Campaigns are launched on WhatsApp Campaign: pick the template and audience, preview, then Launch. Large ones wait for a second person's approval.",
       "hinglish": "Campaign WhatsApp Campaign tab se bhejte hain: template aur audience chuno, preview dekho, phir Launch. Bade campaign ko doosre vyakti ki approval chahiye.",
       "hi": "कैंपेन WhatsApp Campaign टैब से भेजे जाते हैं: टेम्पलेट और ऑडियंस चुनें, प्रीव्यू देखें, फिर Launch करें।"}),
@@ -746,6 +749,9 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     #    and "how do I see", and live numbers from the database ("aaj kitne leads aaye").
     lw = dcl.fix(ws, dcl.VOCAB, KNOWN)
     named_agent = _label_named(idx, ws, switches) if switches and one else False
+    if named_agent and "aadhaar" in lw and set(lw) & (MASK_WORDS | FILE_WORDS) and \
+            not set(lw) & {"agent", "fetch", "digilocker", "switch"}:
+        named_agent = False   # "how do I mask / file an Aadhaar" is about the documents, not the Aadhaar Fetch agent
     found = dcl.wants_define(lw, question)
     if found and not named_agent:
         return dcl.define_card(db, found, lang, user)

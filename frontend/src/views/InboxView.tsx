@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ATTENTION_CHANGED, fetchBotSettings, fetchFaqAnswers, teachTheBot, type FaqAnswer, fetchChatSummary, fetchTickets, fetchConversation, fetchConversations, markConversationRead, setAttention, sendInboxMedia,
   saveBotSettings, sendInboxMessage, sendClaudeDraft, discardClaudeDraft, documentUrl, mediaUrl, putOnOptOut, takeOffOptOut, blockNumber, erasePerson,
-  fetchUncertainInboundTasks, fetchUncertainOutboundIntents, reviewUncertainInboundTask,
+  fetchUncertainInboundTasks, fetchUncertainOutboundIntents, reviewUncertainInboundTask, fileChatDocument,
+  type ChatDocumentMark, type DocumentRow,
   type UncertainInboundTask, type UncertainOutboundIntent, type InboundReviewAction,
   type BotSettings, type ChatSummary, type ConversationDetail, type Ticket, type ConversationSummary, type ThreadMessage,
 } from '../api/inbox';
@@ -191,7 +192,141 @@ const Media: React.FC<{ m: ThreadMessage }> = ({ m }) => {
   );
 };
 
-const Bubble: React.FC<{ m: ThreadMessage }> = ({ m }) => {
+/** What a photo or PDF's chip needs: whose chat, their document rows, and who is looking. */
+interface DocContext {
+  phone: string;
+  rows: DocumentRow[];
+  readOnly: boolean;
+  onFiled: (label: string) => void;
+}
+
+/**
+ * Under a photo or PDF a campaign contact sent: what the document reader made
+ * of it, and "File as…" for a team member when it could not place it (25 Dec 2026).
+ */
+const DocumentChip: React.FC<{ m: ThreadMessage; ctx: DocContext }> = ({ m, ctx }) => {
+  const p = m.payload || {};
+  const mark: ChatDocumentMark | undefined = p.document || undefined;
+  const [open, setOpen] = useState(false);
+  const [upward, setUpward] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [open]);
+
+  if (m.direction !== 'IN' || !['image', 'document'].includes(m.kind) || p.blocked) return null;
+  const filed = !!(mark?.key && mark.kept);
+  const canFile = !ctx.readOnly && !!p.available && !filed && ctx.rows.length > 0;
+  if (!mark && !canFile) return null;
+
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Open towards the side with room: the newest messages sit at the bottom of the thread.
+    setUpward(e.currentTarget.getBoundingClientRect().top > 340);
+    setError(null);
+    setOpen(o => !o);
+  };
+
+  const file = async (row: DocumentRow) => {
+    setBusy(row.key);
+    setError(null);
+    try {
+      const res = await fileChatDocument(ctx.phone, m.id, row.key);
+      setOpen(false);
+      ctx.onFiled(res.document.label || row.label);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pill = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-sm';
+  let status: React.ReactNode = null;
+  if (filed) {
+    status = (
+      <span title={mark?.by_hand ? `Filed by hand${mark.by ? ` by ${mark.by}` : ''}` : 'Recognised and filed by the document reader'}
+        className={`${pill} border-emerald-800 bg-gradient-to-r from-emerald-950 to-emerald-900/70 text-emerald-300`}>
+        <span className="material-symbols-outlined text-[14px]">task_alt</span>
+        Filed as {mark?.label || mark?.key}
+        {mark?.by_hand && <span className="font-normal text-emerald-400/90">· by hand</span>}
+      </span>
+    );
+  } else if (mark?.key) {
+    status = (
+      <span title="The reader recognised it, but this document was already on file: the first one stays."
+        className={`${pill} border-slate-700 bg-slate-800/70 text-slate-300`}>
+        <span className="material-symbols-outlined text-[14px]">library_add_check</span>
+        {mark.label || mark.key} already on file
+      </span>
+    );
+  } else if (mark) {
+    status = (
+      <span className={`${pill} border-amber-800 bg-gradient-to-r from-amber-950 to-amber-900/70 text-amber-300`}>
+        <span className="material-symbols-outlined text-[14px]">{mark.error ? 'report' : 'help'}</span>
+        {mark.error ? 'Couldn’t read this file' : 'Not recognised as a document'}
+      </span>
+    );
+  }
+
+  return (
+    <div ref={box} className="relative flex flex-wrap items-center gap-1.5 mt-0.5">
+      {status}
+      {canFile && (
+        <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open}
+          className={mark
+            ? `${pill} border-sky-800 bg-sky-950/70 text-sky-300 hover:bg-sky-900/70 transition-colors`
+            : 'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] text-slate-500 hover:text-sky-300 hover:bg-sky-950/60 transition-colors'}>
+          <span className="material-symbols-outlined text-[14px]">note_add</span>File as…
+        </button>
+      )}
+      {open && (
+        <div role="menu"
+          className={`absolute left-0 z-30 w-72 max-w-[80vw] rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden ${upward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}>
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800 bg-gradient-to-r from-sky-950 to-slate-900">
+            <span className="material-symbols-outlined text-[18px] text-sky-400">folder_shared</span>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-100">File this {m.kind === 'image' ? 'photo' : 'file'} as</div>
+              <div className="text-[10px] text-slate-500">It joins their documents, like an upload</div>
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto py-1">
+            {ctx.rows.map(row => (
+              <button key={row.key} type="button" role="menuitem" disabled={row.done || !!busy}
+                onClick={() => file(row)}
+                title={row.done ? 'Already on file' : row.label}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                  row.done ? 'text-slate-500 cursor-not-allowed' : 'text-slate-200 hover:bg-sky-950/70 hover:text-sky-200'}`}>
+                <span className={`material-symbols-outlined text-[16px] ${row.done ? 'text-emerald-400' : 'text-slate-500'}`}>
+                  {busy === row.key ? 'progress_activity' : row.done ? 'check_circle' : 'radio_button_unchecked'}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                {row.required && !row.done && (
+                  <span className="shrink-0 rounded-full border border-amber-800 bg-amber-950 px-1.5 text-[9px] font-bold uppercase tracking-wide text-amber-300">Required</span>
+                )}
+                {row.done && <span className="shrink-0 text-[10px] text-emerald-400">On file</span>}
+              </button>
+            ))}
+          </div>
+          {error && (
+            <div className="flex items-start gap-1.5 px-3 py-2 border-t border-rose-900 bg-rose-950/70 text-[11px] text-rose-300">
+              <span className="material-symbols-outlined text-[14px]">error</span>{error}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const Bubble: React.FC<{ m: ThreadMessage; doc?: DocContext }> = ({ m, doc }) => {
   const out = m.direction === 'OUT';
   const tapped = m.direction === 'IN' && (m.kind === 'button' || m.kind === 'interactive');
 
@@ -236,6 +371,7 @@ const Bubble: React.FC<{ m: ThreadMessage }> = ({ m }) => {
         ) : MEDIA_KINDS.includes(m.kind) ? (
           <div className="flex flex-col gap-1.5">
             <Media m={m} />
+            {doc && <DocumentChip m={m} ctx={doc} />}
             {m.kind === 'audio' && m.payload?.transcript && (
               <div className="text-sm text-slate-200 whitespace-pre-wrap break-words select-text border-l-2 border-sky-700 pl-2">
                 <span className="block text-[10px] text-sky-400 font-semibold mb-0.5">
@@ -1193,8 +1329,45 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
     return out;
   }, [detail?.messages]);
 
+  // "File as…" under a campaign contact's photos and PDFs; a short success toast after.
+  const [docToast, setDocToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!docToast) return;
+    const t = setTimeout(() => setDocToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [docToast]);
+  const docContext = useMemo<DocContext | undefined>(() => {
+    if (!detail || !selected || !(detail.campaign_contact ?? detail.bot_data?.campaign)) return undefined;
+    return {
+      phone: selected,
+      rows: detail.document_rows ?? [],
+      readOnly,
+      onFiled: (label: string) => {
+        setDocToast(`Filed as ${label}`);
+        loadThread(selected);
+        loadList();
+      },
+    };
+  }, [detail, selected, readOnly, loadThread, loadList]);
+
   return (
     <div className="flex-1 flex min-h-0 overflow-hidden">
+      {docToast && (
+        <div role="status" aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl border border-emerald-800 bg-gradient-to-r from-emerald-950 to-slate-900 px-4 py-3 shadow-2xl">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-900 text-emerald-300">
+            <span className="material-symbols-outlined text-[20px]">task_alt</span>
+          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-emerald-200">{docToast}</div>
+            <div className="text-[11px] text-slate-400">Added to their documents</div>
+          </div>
+          <button type="button" onClick={() => setDocToast(null)} aria-label="Dismiss"
+            className="ml-1 text-slate-500 hover:text-slate-300">
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+      )}
       {/* Conversation list */}
       <aside className={`${selected ? 'hidden md:flex' : 'flex'} w-full md:w-80 lg:w-96 shrink-0 flex-col border-r border-slate-800 bg-slate-900/40 min-h-0`}>
         <div className="p-3 border-b border-slate-800 flex flex-col gap-2">
@@ -1421,7 +1594,7 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
                       <div className="flex justify-center my-1">
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">{g.day}</span>
                       </div>
-                      {g.items.map(m => <Bubble key={m.id} m={m} />)}
+                      {g.items.map(m => <Bubble key={m.id} m={m} doc={docContext} />)}
                     </div>
                   ))}
                 </div>

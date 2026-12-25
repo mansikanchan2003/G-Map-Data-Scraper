@@ -141,6 +141,14 @@ class ConversationDetail(ConversationSummary):
     ticket_id: Optional[str] = None
     # On the do-not-message list (services/opt_out): why, by whom, when.
     opted_out: Optional[dict] = None
+    # A contact DISHA's campaigns reached: only their chat files may be filed as documents.
+    campaign_contact: bool = False
+    # This person's own document rows, for "File as...": {key, label, required, done}.
+    document_rows: List[dict] = []
+
+
+class FileDocumentRequest(BaseModel):
+    doc_type: str = Field(..., min_length=1, max_length=40)
 
 
 class SendRequest(BaseModel):
@@ -410,6 +418,11 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
     summary["last_message"] = last.body if last else None
     summary["last_direction"] = last.direction if last else None
 
+    from src.services import chat_documents
+    done = onboarding_bot.rows_done(f.doc_type for f in files)
+    document_rows = [{"key": d["key"], "label": d["label"], "required": bool(d["required"]),
+                      "done": d["key"] in done} for d in onboarding_bot.documents_for(conv)]
+
     token_live = conv.upload_token and inbox.aware(conv.upload_token_expires_at) and \
         inbox.aware(conv.upload_token_expires_at) > inbox.now()
     return ConversationDetail(
@@ -423,6 +436,8 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
         drive_folder_url=conv.drive_folder_url,
         ticket_id=(lambda t: t.ticket_id if t else None)(tickets.open_ticket(db, conv.phone)) if conv.needs_attention else None,
         opted_out=opt_out.as_dict(opt_out.entry(db, conv.phone)),
+        campaign_contact=bool((conv.bot_data or {}).get("campaign")) or bool(summary.get("from_campaign")),
+        document_rows=document_rows,
         messages=messages,
         document_files=[DocumentInfo(
             document_id=f.document_id, doc_type=f.doc_type, label=labels.get(f.doc_type, f.doc_type),
@@ -433,6 +448,36 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
             masked_by_auto=f.masked_by == "auto",
         ) for f in files],
     )
+
+
+@router.post("/conversations/{digits}/messages/{message_id}/document")
+def file_chat_document(digits: str, message_id: str, payload: FileDocumentRequest, request: Request,
+                       db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """
+    "File as...": a photo or PDF the person sent in the chat, filed by a team member
+    under one of their document rows (services/chat_documents.file_by_hand).
+    """
+    from src.services import audit, chat_documents
+    conv = _get_conversation(db, digits)
+    msg = (db.query(WhatsAppMessage)
+           .filter(WhatsAppMessage.message_id == message_id, WhatsAppMessage.phone == conv.phone).first())
+    if msg is None:
+        raise HTTPException(status_code=404, detail="No such message in this conversation")
+    try:
+        document = chat_documents.file_by_hand(db, msg, payload.doc_type, getattr(user, "email", None) or "team")
+    except chat_documents.AlreadyOnFile as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    audit.note(request, document=document["key"], filed_by_hand=True)
+    db.refresh(msg)
+    return {"document": document,
+            "message": ThreadMessage(
+                id=msg.message_id, direction=msg.direction, kind=msg.kind, body=msg.body,
+                payload=_public_payload(msg), status=msg.status, error_reason=msg.error_reason,
+                sent_by=msg.sent_by, created_at=inbox.aware(msg.created_at)).model_dump(mode="json")}
 
 
 @router.get("/conversations/{digits}/inbound-tasks/uncertain")

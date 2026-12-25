@@ -5994,3 +5994,224 @@ def test_release_review_role_rules(client, db, monkeypatch, who, status):
     assert response.status_code == status, response.text
     db.refresh(task)
     assert task.status == ("RELEASED" if status == 200 else "UNCERTAIN")
+
+
+# --- 25 Dec 2026: "File as..." by hand, and reading the files the reader missed ------------------
+
+OTHER = "+919000000077"
+
+
+def _other_file(db, tmp_path, campaign=False, name="other.jpg"):
+    """A photo from a number no campaign reached (another team's chat), held on our server."""
+    path = tmp_path / name
+    path.write_bytes(b"\xff\xd8\xff" + b"0" * 100)
+    if db.get(WhatsAppConversation, OTHER) is None:
+        db.add(WhatsAppConversation(phone=OTHER, bot_data={"campaign": True} if campaign else {}))
+    msg = WhatsAppMessage(message_id=f"wamid.other{next(_seq)}", phone=OTHER, direction="IN", kind="image",
+                          body="[Photo]", payload={"stored": str(path), "mime_type": "image/jpeg"})
+    db.add(msg)
+    db.commit()
+    return msg
+
+
+def test_a_team_member_files_a_chat_photo_by_hand(db, tmp_path):
+    from src.services import chat_documents
+    tap_campaign(db)
+    msg = _chat_file(db, tmp_path, "blurry.jpg")
+    assert chat_documents.process(db, msg, read=lambda p, m: "a long blur of words that names nothing we know") is None
+    assert msg.payload["document"] == {"key": None}
+    doc = chat_documents.file_by_hand(db, msg, "pan", "kavya@eko.co.in")
+    assert doc == {"key": "pan", "label": "PAN Card", "kept": True, "by_hand": True, "by": "kavya@eko.co.in"}
+    db.refresh(msg)
+    assert msg.payload["document"]["by_hand"] is True and msg.payload["stored"]
+    filed = db.query(OnboardingDocument).filter_by(phone=PHONE).one()
+    assert (filed.doc_type, filed.original_name) == ("pan", "PAN Card.jpg")
+    assert conv(db).documents_submitted_at is None
+
+
+def test_filing_by_hand_refuses_what_it_must(db, tmp_path):
+    from src.services import chat_documents
+    tap_campaign(db)
+    text = inbound(db, "text", text={"body": "hello"})
+    with pytest.raises(ValueError, match="photo or a document"):
+        chat_documents.file_by_hand(db, text, "pan", "x")
+    not_held = inbound(db, "image", image={"id": "media-gone", "mime_type": "image/jpeg"})
+    with pytest.raises(ValueError, match="not held"):
+        chat_documents.file_by_hand(db, not_held, "pan", "x")
+    risky = _chat_file(db, tmp_path, "virus.jpg")
+    risky.payload = {**risky.payload, "blocked": "EXE files can carry malware"}
+    db.commit()
+    with pytest.raises(ValueError, match="unsafe"):
+        chat_documents.file_by_hand(db, risky, "pan", "x")
+    msg = _chat_file(db, tmp_path, "a.jpg")
+    with pytest.raises(ValueError, match="not one of this person's documents"):
+        chat_documents.file_by_hand(db, msg, "esaf_bank", "x")      # an ESAF row, for an SBI applicant
+    chat_documents.file_by_hand(db, msg, "aadhaar", "x")
+    with pytest.raises(chat_documents.AlreadyOnFile, match="already filed as Aadhaar Card"):
+        chat_documents.file_by_hand(db, msg, "pan", "x")
+    second = _chat_file(db, tmp_path, "b.jpg")
+    with pytest.raises(chat_documents.AlreadyOnFile, match="They already have Aadhaar Card on file"):
+        chat_documents.file_by_hand(db, second, "aadhaar", "x")
+    with pytest.raises(ValueError, match="campaigns reached"):
+        chat_documents.file_by_hand(db, _other_file(db, tmp_path), "pan", "x")
+    assert db.query(OnboardingDocument).count() == 1
+
+
+def test_a_digilocker_document_fills_its_row_for_filing_by_hand(db, tmp_path):
+    from src.services import chat_documents
+    tap_campaign(db)
+    document_store.save(db, PHONE, "pan_digilocker", b"%PDF-1.4", "pan.pdf", "application/pdf")
+    db.commit()
+    with pytest.raises(chat_documents.AlreadyOnFile, match="PAN Card on file"):
+        chat_documents.file_by_hand(db, _chat_file(db, tmp_path), "pan", "x")
+
+
+def test_filing_by_hand_uses_esaf_rows_and_completing_them_thanks_once(db, tmp_path, monkeypatch):
+    from src.services import chat_documents
+    tap_campaign(db)
+    c = conv(db)
+    c.bot_data = {**(c.bot_data or {}), "esaf": True}
+    db.commit()
+    thanked = []
+    real = onboarding_bot.documents_submitted
+    monkeypatch.setattr(onboarding_bot, "documents_submitted",
+                        lambda db_, conv_: thanked.append(conv_.phone) or real(db_, conv_))
+    with pytest.raises(ValueError, match="not one of this person's documents"):
+        chat_documents.file_by_hand(db, _chat_file(db, tmp_path, "x.jpg"), "bank", "x")
+    keys = [d["key"] for d in onboarding_bot.required_for(conv(db))]
+    assert "esaf_bank" in keys and "esaf_shop_photo" in keys
+    for i, key in enumerate(keys):
+        doc = chat_documents.file_by_hand(db, _chat_file(db, tmp_path, f"{i}.jpg"), key, "x")
+        assert doc["key"] == key
+    assert thanked == [PHONE] and conv(db).documents_submitted_at is not None
+    assert db.query(OnboardingDocument).filter_by(doc_type="esaf_bank").one().original_name == "Bank Proof.jpg"
+    # Checking again does not thank them twice.
+    chat_documents._all_in(db, conv(db))
+    assert thanked == [PHONE]
+
+
+def test_the_inbox_files_a_chat_document_and_shows_the_rows(db, client, tmp_path):
+    from src.services import chat_documents
+    tap_campaign(db)
+    msg = _chat_file(db, tmp_path, "c.jpg")
+    chat_documents.process(db, msg, read=lambda p, m: "nothing to see in this long sentence of words here")
+    detail = client.get(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}").json()
+    assert detail["campaign_contact"] is True
+    rows = {r["key"]: r for r in detail["document_rows"]}
+    assert rows["pan"] == {"key": "pan", "label": onboarding_bot.DOCUMENT_LABELS["pan"], "required": True,
+                           "done": False}
+    shown = next(m for m in detail["messages"] if m["id"] == msg.message_id)
+    assert shown["payload"]["document"] == {"key": None} and shown["payload"]["available"] is True
+
+    url = f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages/{msg.message_id}/document"
+    r = client.post(url, json={"doc_type": "pan"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["document"]["key"] == "pan" and body["message"]["payload"]["document"]["kept"] is True
+    assert "stored" not in body["message"]["payload"]
+    again = client.post(url, json={"doc_type": "aadhaar"})
+    assert again.status_code == 409 and "already filed" in again.json()["detail"]
+    detail = client.get(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}").json()
+    assert {r["key"]: r for r in detail["document_rows"]}["pan"]["done"] is True
+    assert [f["doc_type"] for f in detail["document_files"]] == ["pan"]
+    missing = client.post(f"/api/v1/inbox/conversations/{PHONE.lstrip('+')}/messages/wamid.nope/document",
+                          json={"doc_type": "pan"})
+    assert missing.status_code == 404
+
+
+def test_the_inbox_refuses_to_file_for_a_contact_no_campaign_reached(db, client, tmp_path):
+    msg = _other_file(db, tmp_path)
+    r = client.post(f"/api/v1/inbox/conversations/{OTHER.lstrip('+')}/messages/{msg.message_id}/document",
+                    json={"doc_type": "pan"})
+    assert r.status_code == 400 and "campaigns reached" in r.json()["detail"]
+    assert db.query(OnboardingDocument).count() == 0
+    assert client.get(f"/api/v1/inbox/conversations/{OTHER.lstrip('+')}").json()["campaign_contact"] is False
+
+
+def _sent_days_ago(db, msg, days):
+    msg.created_at = inbox.now() - timedelta(days=days)
+    db.commit()
+
+
+def test_catch_up_reads_the_files_the_reader_missed(db, tmp_path):
+    import os
+    from src.services import agent_controls, chat_documents
+    tap_campaign(db)
+    texts = {"pan.jpg": "INCOME TAX DEPARTMENT ABCDE1234F", "old_bill.jpg": "Invoice total amount payable thank you",
+             "done.jpg": "GOVERNMENT OF INDIA 2345 6789 0123 Aadhaar", "other.jpg": "INCOME TAX DEPARTMENT"}
+    reads = []
+
+    def read(path, mime):
+        reads.append(os.path.basename(path))
+        return texts[os.path.basename(path)]
+
+    # Missed while the switch was off; one already read; one from another team's chat.
+    agent_controls.set_agent(db, "chat_documents", False, "admin@x")
+    pan = _chat_file(db, tmp_path, "pan.jpg")
+    old_bill = _chat_file(db, tmp_path, "old_bill.jpg")
+    _sent_days_ago(db, old_bill, 10)
+    done = _chat_file(db, tmp_path, "done.jpg")
+    done.payload = {**done.payload, "document": {"key": "aadhaar", "label": "Aadhaar Card", "kept": True}}
+    db.commit()
+    other = _other_file(db, tmp_path)
+    assert chat_documents.catch_up(db, read=read) == {"read": 0, "filed": 0, "not_recognised": 0}
+    assert reads == []
+
+    agent_controls.set_agent(db, "chat_documents", True, "admin@x")
+    assert [m.message_id for m in chat_documents._waiting(db)] == [old_bill.message_id, pan.message_id]
+    assert chat_documents.catch_up(db, read=read) == {"read": 2, "filed": 1, "not_recognised": 1}
+    assert sorted(reads) == ["old_bill.jpg", "pan.jpg"]
+    db.refresh(old_bill)
+    assert old_bill.payload["document"] == {"key": None}
+    assert not conv(db).needs_attention                          # an old file is not flagged
+    assert db.query(OnboardingDocument).filter_by(phone=PHONE).one().doc_type == "pan"
+    db.refresh(other)
+    assert "document" not in other.payload
+    # Nothing is read twice.
+    assert chat_documents.catch_up(db, read=read)["read"] == 0 and len(reads) == 2
+
+
+def test_catch_up_flags_a_recent_file_it_cannot_place(db, tmp_path):
+    from src.services import chat_documents
+    tap_campaign(db)
+    _chat_file(db, tmp_path, "bill.jpg")
+    out = chat_documents.catch_up(db, read=lambda p, m: "Invoice total amount payable thank you for shopping")
+    assert out == {"read": 1, "filed": 0, "not_recognised": 1}
+    assert conv(db).needs_attention and "could not recognise" in conv(db).attention_reason
+
+
+def test_catch_up_for_one_person_and_after_each_message(db, tmp_path, monkeypatch):
+    from src.services import chat_documents
+    tap_campaign(db)
+    mine = _chat_file(db, tmp_path, "mine.jpg")
+    other = _other_file(db, tmp_path, campaign=True)
+    read = lambda p, m: "INCOME TAX DEPARTMENT ABCDE1234F"   # noqa: E731
+    assert chat_documents.catch_up(db, read=read, phone=OTHER) == {"read": 1, "filed": 1, "not_recognised": 0}
+    db.refresh(mine)
+    assert "document" not in mine.payload
+    db.refresh(other)
+    assert other.payload["document"]["key"] == "pan"
+
+    # The pipeline's step reads the person's earlier files too, right after their new message.
+    calls = []
+    monkeypatch.setattr(chat_documents, "catch_up", lambda db_, phone=None, **kw: calls.append(phone) or {})
+    monkeypatch.setattr(chat_documents, "process", lambda db_, msg, **kw: None)
+    from src import database
+    monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+    latest = say(db, "sent you my PAN")
+    chat_documents.process_in_background([latest.message_id])
+    assert calls == [PHONE]
+
+
+def test_the_catch_up_command_only_counts_without_run(db, tmp_path, monkeypatch, capsys):
+    from src import database
+    from src.services import chat_documents
+    tap_campaign(db)
+    _chat_file(db, tmp_path, "x.jpg")
+    monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(chat_documents, "catch_up", lambda db_: pytest.fail("must not read without --run"))
+    assert chat_documents.main(["--catch-up"]) == 0
+    assert "1 file(s) of 1 campaign contact(s) were never read." in capsys.readouterr().out
+    monkeypatch.setattr(chat_documents, "catch_up", lambda db_: {"read": 1, "filed": 1, "not_recognised": 0})
+    assert chat_documents.main(["--catch-up", "--run"]) == 0
+    assert "Read: 1. Filed: 1. Not recognised: 0." in capsys.readouterr().out
