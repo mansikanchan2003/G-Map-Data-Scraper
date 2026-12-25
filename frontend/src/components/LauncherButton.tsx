@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 
 /**
  * A small coloured button that opens a popup (22 Dec 2026, the user: the
- * Applications tab was too busy). Leads, Who to call today and Test recordings
- * sit side by side as these, above the list.
+ * Applications tab was too busy). Lead Priority, Drop-off Rescuer (25 Dec 2026),
+ * Leads, Who to call today and Test recordings sit side by side as these, above the list.
  */
 export const LauncherButton: React.FC<{
   onClick: () => void;
@@ -27,3 +27,26 @@ export const LauncherButton: React.FC<{
     <span className="material-symbols-outlined shrink-0 text-[18px] text-white/60 group-hover:text-white" aria-hidden="true">open_in_new</span>
   </button>
 );
+
+/**
+ * The popup a launcher opens (25 Dec 2026): a dark backdrop; Esc, the close button
+ * or a click outside closes it. The content leaves room at its top right for the button.
+ */
+export const LauncherPopup: React.FC<{ onClose: () => void; width?: string; label: string; children: React.ReactNode }> = ({ onClose, width = 'max-w-6xl', label, children }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
+      onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={label} className={`relative w-full ${width} my-auto`} onClick={e => e.stopPropagation()}>
+        <button onClick={onClose} title="Close (Esc)" aria-label="Close"
+          className="absolute top-3 right-3 z-10 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center">
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span></button>
+        {children}
+      </div>
+    </div>
+  );
+};

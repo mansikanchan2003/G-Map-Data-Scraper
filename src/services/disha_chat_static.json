@@ -529,6 +529,17 @@
    ]
   },
   {
+   "doc": "Page numbers under a list (25 Dec 2026, the user: the Applications list, 10 a page).",
+   "file": "frontend/src/components/Pager.tsx",
+   "name": "Pager",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
    "doc": "Which image prompts have worked. The agent reads the same record before it",
    "file": "frontend/src/components/PhotoPromptRecord.tsx",
    "name": "PhotoPromptRecord",

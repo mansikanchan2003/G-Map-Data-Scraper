@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { approveRescue, rejectRescue, type Rescue, type RescueView } from '../api/agentDesk';
 import { formatDateTime } from '../utils/datetime';
-import { AgentBanner, EmptyRun, Icon, OutcomePill, useDesk } from './AgentDeskBits';
+import { AGENT_ICON, AgentBanner, EmptyRun, GRADIENT, Icon, OutcomePill, useDesk } from './AgentDeskBits';
+import { LauncherButton, LauncherPopup } from './LauncherButton';
 
 /**
  * Drop-off Rescuer (24 Dec 2026): leads stuck at one step for days, each with the nudge
  * or call that might bring them back. Nothing goes until a person approves it; an approved
  * nudge becomes a follow-up the Follow-up Planner sends with all its checks (Action Queue).
+ *
+ * On Applications it is a small button that opens the card in a popup (25 Dec 2026, the
+ * user: keep it minimised like Leads and Who to call today).
  */
 
 const STEPS = ['Language', 'PIN code', 'Education', 'Franchise choice', 'Investment', 'Documents', 'Document upload', 'ESAF registration (payment)'];
@@ -64,12 +68,11 @@ const Proposal: React.FC<{ p: Rescue; canAct: boolean; busy: boolean; note?: str
   );
 };
 
-export const DropoffRescuerCard: React.FC = () => {
-  const { view, setView } = useDesk<RescueView>('dropoff_rescuer');
+/** The card, given the agent's view (the card and the button share one). */
+const DropoffRescuerPanel: React.FC<{ view: RescueView; setView: (v: RescueView) => void; inPopup?: boolean }> = ({ view, setView, inPopup }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [step, setStep] = useState<string | null>(null);
-  if (!view) return null;
   const props = view.result?.proposals || [];
   const waiting = props.filter(p => !p.outcome || p.outcome === 'pending');
   const byStep = STEPS.map(s => ({ s, n: props.filter(p => p.step_label === s).length })).filter(x => x.n);
@@ -99,7 +102,7 @@ export const DropoffRescuerCard: React.FC = () => {
           { label: 'Nudges', value: props.filter(p => p.action === 'nudge').length },
           { label: 'Calls', value: props.filter(p => p.action === 'call').length },
         ] : []}
-        onRan={v => setView(v as RescueView)} />
+        onRan={v => setView(v as RescueView)} roomForClose={inPopup} />
       {!view.result ? <EmptyRun view={view} what="proposals" /> : !props.length ? (
         <div className="px-4 py-5 text-[13px] text-emerald-300 flex items-center gap-2"><Icon name="verified" className="text-[18px]" />Nobody is stuck long enough to rescue this morning.</div>
       ) : (
@@ -129,5 +132,39 @@ export const DropoffRescuerCard: React.FC = () => {
         </div>
       )}
     </section>
+  );
+};
+
+/** The Drop-off Rescuer as a small button above the Applications list; the card opens in a popup. */
+export const DropoffRescuerLauncher: React.FC = () => {
+  const { view, setView, error } = useDesk<RescueView>('dropoff_rescuer');
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  if (error) return null;
+  const props = view?.result?.proposals || [];
+  const waiting = props.filter(p => !p.outcome || p.outcome === 'pending').length;
+  const nudges = props.filter(p => p.action === 'nudge').length;
+  const sub = !view ? 'Leads stuck at a step, and how to bring them back'
+    : !view.enabled ? 'Switched off by the admin'
+    : !view.result ? 'Looks for stuck leads every morning after 7:00 IST'
+    : !props.length ? 'Nobody is stuck this morning'
+    : (
+      <span className="flex items-center gap-1">
+        <span className="px-1.5 rounded-full text-[10.5px] font-bold bg-[#f9ab10] text-[#2e1065]">{waiting} to approve</span>
+        <span className="px-1.5 rounded-full text-[10.5px] font-bold bg-white/20 text-white inline-flex items-center gap-0.5" title={`${nudges} WhatsApp nudges, ${props.length - nudges} calls`}>
+          <Icon name="chat" className="text-[12px]" />{nudges}<Icon name="call" className="text-[12px] ml-1" />{props.length - nudges}</span>
+      </span>
+    );
+  return (
+    <>
+      <LauncherButton onClick={() => setOpen(true)} icon={AGENT_ICON.dropoff_rescuer} iconClass="bg-[#f9ab10] text-[#2e1065]"
+        background={GRADIENT.dropoff_rescuer} title="Drop-off Rescuer"
+        count={!view ? '…' : view.result ? props.length : '—'} sub={sub} />
+      {open && view && (
+        <LauncherPopup onClose={close} label="Drop-off Rescuer">
+          <DropoffRescuerPanel view={view} setView={setView} inPopup />
+        </LauncherPopup>
+      )}
+    </>
   );
 };

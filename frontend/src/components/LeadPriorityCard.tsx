@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { sendVerdict, type PriorityLead, type PriorityView } from '../api/agentDesk';
-import { AgentBanner, EmptyRun, Icon, OutcomePill, Ring, useDesk } from './AgentDeskBits';
+import { AGENT_ICON, AgentBanner, EmptyRun, GRADIENT, Icon, OutcomePill, Ring, useDesk } from './AgentDeskBits';
+import { LauncherButton, LauncherPopup } from './LauncherButton';
 
 /**
  * Lead Priority Agent (24 Dec 2026): who to call first this morning, with a short reason
  * each. "Called" and "Not useful" are the team's verdicts the agent learns from: the
  * factor bars show how often each factor led to a useful call.
+ *
+ * The Dashboard shows the card itself; Applications shows a small button that opens it in
+ * a popup (25 Dec 2026, the user: keep it minimised like Leads and Who to call today).
  */
 
 const INTENT: Record<string, string> = {
@@ -53,12 +57,11 @@ const Row: React.FC<{ l: PriorityLead; canAct: boolean; onVerdict: (l: PriorityL
   );
 };
 
-export const LeadPriorityCard: React.FC<{ limit?: number }> = ({ limit = 8 }) => {
-  const { view, setView } = useDesk<PriorityView>('lead_priority');
+/** The card, given the agent's view (the card and the button share one). */
+const LeadPriorityPanel: React.FC<{ view: PriorityView; setView: (v: PriorityView) => void; limit: number; inPopup?: boolean }> = ({ view, setView, limit, inPopup }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  if (!view) return null;
   const items = view.result?.items || [];
   const shown = all ? items : items.slice(0, limit);
   const done = items.filter(i => i.outcome && i.outcome !== 'pending').length;
@@ -82,7 +85,7 @@ export const LeadPriorityCard: React.FC<{ limit?: number }> = ({ limit = 8 }) =>
           { label: 'Top score', value: items[0]?.score ?? '—' },
           { label: 'Done today', value: `${done}/${items.length}` },
         ] : []}
-        onRan={v => setView(v as PriorityView)} />
+        onRan={v => setView(v as PriorityView)} roomForClose={inPopup} />
       {!view.result ? <EmptyRun view={view} what="ranking" /> : !items.length ? (
         <div className="px-4 py-5 text-[13px] text-slate-400 flex items-center gap-2"><Icon name="inbox" className="text-[18px]" />No lead to rank this morning: nobody wrote in the last 30 days who is still open.</div>
       ) : (
@@ -124,5 +127,43 @@ export const LeadPriorityCard: React.FC<{ limit?: number }> = ({ limit = 8 }) =>
         </div>
       )}
     </section>
+  );
+};
+
+export const LeadPriorityCard: React.FC<{ limit?: number }> = ({ limit = 8 }) => {
+  const { view, setView } = useDesk<PriorityView>('lead_priority');
+  return view ? <LeadPriorityPanel view={view} setView={setView} limit={limit} /> : null;
+};
+
+/** Lead Priority as a small button above the Applications list; the card opens in a popup. */
+export const LeadPriorityLauncher: React.FC = () => {
+  const { view, setView, error } = useDesk<PriorityView>('lead_priority');
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  if (error) return null;
+  const items = view?.result?.items || [];
+  const high = items.filter(i => i.intent === 'high').length;
+  const done = items.filter(i => i.outcome && i.outcome !== 'pending').length;
+  const sub = !view ? 'Who to call first this morning'
+    : !view.enabled ? 'Switched off by the admin'
+    : !view.result ? 'Ranks leads every morning after 7:00 IST'
+    : !items.length ? 'No lead to rank this morning'
+    : (
+      <span className="flex items-center gap-1">
+        <span className="px-1.5 rounded-full text-[10.5px] font-bold bg-[#f9ab10] text-[#3b1320]">High intent {high}</span>
+        <span className="px-1.5 rounded-full text-[10.5px] font-bold bg-white/20 text-white">Done {done}/{items.length}</span>
+      </span>
+    );
+  return (
+    <>
+      <LauncherButton onClick={() => setOpen(true)} icon={AGENT_ICON.lead_priority} iconClass="bg-[#f9ab10] text-[#3b1320]"
+        background={GRADIENT.lead_priority} title="Lead Priority"
+        count={!view ? '…' : view.result ? items.length : '—'} sub={sub} />
+      {open && view && (
+        <LauncherPopup onClose={close} label="Lead Priority">
+          <LeadPriorityPanel view={view} setView={setView} limit={8} inPopup />
+        </LauncherPopup>
+      )}
+    </>
   );
 };

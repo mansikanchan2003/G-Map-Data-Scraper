@@ -13,7 +13,7 @@ export const Icon: React.FC<{ name: string; className?: string; style?: React.CS
 export const GRADIENT: Record<DeskAgent, string> = {
   daily_brief: 'linear-gradient(120deg, #0a3543 0%, #16435a 55%, #1d5a6e 100%)',
   lead_priority: 'linear-gradient(120deg, #3b1320 0%, #6e2135 50%, #a8432f 100%)',
-  dropoff_rescuer: 'linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #4f46e5 100%)',
+  dropoff_rescuer: 'linear-gradient(120deg, #2e1065 0%, #5b21b6 55%, #7c3aed 100%)',
   campaign_planner: 'linear-gradient(120deg, #052e2b 0%, #065f46 55%, #0f766e 100%)',
 };
 export const AGENT_ICON: Record<DeskAgent, string> = {
@@ -37,7 +37,9 @@ interface Tile { label: string; value: React.ReactNode; hint?: string }
 export const AgentBanner: React.FC<{
   agent: DeskAgent; view: DeskView<unknown>; title?: string; subtitle: React.ReactNode; tiles?: Tile[];
   onRan: (v: DeskView<unknown>) => void; compact?: boolean;
-}> = ({ agent, view, title, subtitle, tiles = [], onRan, compact }) => {
+  /** In a popup: room at the top right for its close button. */
+  roomForClose?: boolean;
+}> = ({ agent, view, title, subtitle, tiles = [], onRan, compact, roomForClose }) => {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const run = () => {
@@ -45,7 +47,7 @@ export const AgentBanner: React.FC<{
     runAgent<DeskView<unknown>>(agent).then(onRan).catch(e => setErr(String(e.message || e))).finally(() => setBusy(false));
   };
   return (
-    <div className={`relative overflow-hidden text-white ${compact ? 'px-4 py-3' : 'px-5 py-4'}`} style={{ background: GRADIENT[agent] }}>
+    <div className={`relative overflow-hidden text-white ${compact ? 'px-4 py-3' : 'px-5 py-4'} ${roomForClose ? 'pr-14' : ''}`} style={{ background: GRADIENT[agent] }}>
       <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
       <div className="relative flex flex-wrap items-center gap-3">
         <span className="h-10 w-10 rounded-xl bg-white/15 ring-1 ring-white/20 flex items-center justify-center shrink-0">

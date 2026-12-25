@@ -10,14 +10,15 @@ import {
 import { formatDateTime } from '../utils/datetime';
 import { recorderNumbersExcelUrl } from '../api/inbox';
 import { TestRecordingsCard } from '../components/CallRecordings';
-import { LauncherButton } from '../components/LauncherButton';
+import { LauncherButton, LauncherPopup } from '../components/LauncherButton';
 import { QualifiedLeadsView } from './QualifiedLeadsView';
 import { LeadJourneyView } from './LeadJourneyView';
 import { apiGeneration } from '../lib/prefetch';
 import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
-import { LeadPriorityCard } from '../components/LeadPriorityCard';
-import { DropoffRescuerCard } from '../components/DropoffRescuerCard';
+import { LeadPriorityLauncher } from '../components/LeadPriorityCard';
+import { DropoffRescuerLauncher } from '../components/DropoffRescuerCard';
+import { Pager } from '../components/Pager';
 import { InterestChip, INTEREST } from '../components/InterestChip';
 import { DishaChip, KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
 
@@ -176,6 +177,29 @@ const keptList = (removed: boolean) => {
 };
 
 /** With `demo` (the demo account) the page shows the WhatsApp outreach card (components/EstimatedLeadsCard) in place of the Leads section. */
+/**
+ * Leads behind a small button, the cards in a popup (22 Dec 2026, the user).
+ * Kept outside ApplicationsView (25 Dec): declared inside, every re-render of the view made it
+ * a new component, so its popup closed by itself within seconds.
+ */
+const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) => void }> = ({ leads, onOpen }) => {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <LauncherButton onClick={() => setOpen(true)} icon="star" iconClass="bg-[#f9ab10] text-[#0a3543]"
+        background="linear-gradient(120deg, #0a3543 0%, #16435a 60%, #1d5a6e 100%)"
+        title="Leads" count={leads.length}
+        sub={leads.length ? 'Sent all their documents' : 'No one has submitted documents yet'} />
+      {open && (
+        <LauncherPopup onClose={close} label="Leads">
+          <LeadsBlock leads={leads} onOpen={phone => { setOpen(false); onOpen(phone); }} />
+        </LauncherPopup>
+      )}
+    </>
+  );
+};
+
 export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) => boolean; simple?: boolean; demo?: boolean; canMask?: boolean }> = ({ readOnly, can, simple, demo = false, canMask = false }) => {
   const [items, setItems] = useState<Application[]>(() => keptList(false)?.items ?? []);
   const [stats, setStats] = useState<ApplicationStats | null>(() => keptList(false)?.stats ?? null);
@@ -187,35 +211,6 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
   const [col, setCol] = useState({ who: '', next: '', place: '', programme: '', verdict: '', comment: '', interest: '' });
   const setColumn = (k: keyof typeof col, v: string) => setCol(c => ({ ...c, [k]: v }));
   const [briefFor, setBriefFor] = useState<string | null>(null);
-  /** Leads behind a small button, the cards in a popup (22 Dec 2026, the user). */
-const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) => void }> = ({ leads, onOpen }) => {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
-  return (
-    <>
-      <LauncherButton onClick={() => setOpen(true)} icon="star" iconClass="bg-[#f9ab10] text-[#0a3543]"
-        background="linear-gradient(120deg, #0a3543 0%, #16435a 60%, #1d5a6e 100%)"
-        title="Leads" count={leads.length}
-        sub={leads.length ? 'Sent all their documents' : 'No one has submitted documents yet'} />
-      {open && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
-          onClick={() => setOpen(false)}>
-          <div className="relative w-full max-w-6xl my-auto" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setOpen(false)} title="Close (Esc)"
-              className="absolute top-3 right-3 z-10 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center">
-              <Icon name="close" className="text-[18px]" /></button>
-            <LeadsBlock leads={leads} onOpen={phone => { setOpen(false); onOpen(phone); }} />
-          </div>
-        </div>
-      )}
-    </>
-  );
-};
 
 // The documents viewer (11 Dec 2026), also opened by a link: #applications/docs/<number>.
   const [docsFor, setDocsFor] = useState<string | null>(null);
@@ -272,19 +267,18 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
   // Opens the application at its comment history, with the box ready to type in.
   const [commentFocus, setCommentFocus] = useState<string | null>(null);
   const openComments = (phone: string) => { setOpen(phone); setCommentFocus(phone); };
+  // A row to show once the list has its filters cleared: its page, then the row itself.
+  const [jump, setJump] = useState<string | null>(null);
   const openRow = (phone: string) => {
-    setFilter('all'); setStage(''); setSearch(''); setOpen(phone);
-    const at = items.findIndex(x => x.phone === phone);
-    setTimeout(() => setLimit(l => Math.max(l, at + 1)), 0);
-    setTimeout(() => document.getElementById(`app-${phone}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+    setFilter('all'); setStage(''); setSearch(''); setOpen(phone); setJump(phone);
   };
 
   const stages = useMemo(() => Array.from(new Set(items.map(a => a.stage))).sort(), [items]);
-  // The table draws PAGE rows at a time (22 Dec 2026): with the Kiosk form's leads it has 400+,
-  // and drawing them all at once made the tab slow to open.
-  const PAGE = 50;
-  const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [filter, search, stage, col, showRemoved]);
+  // The table shows PAGE rows a page, with page numbers under it (25 Dec 2026, the user: 10 a
+  // page). With the Kiosk form's leads it has 400+; drawing them all made the tab slow (22 Dec).
+  const PAGE = 10;
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [filter, search, stage, col, showRemoved]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const pick = FILTERS.find(f => f.key === filter)!.pick;
@@ -303,6 +297,23 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
         a.sbi_branch?.branch_name, a.sbi_branch?.branch_code, a.sbi_branch?.ao, a.kiosk?.source, a.kiosk?.stage,
         a.kiosk ? 'kiosk form' : null].some(v => (v || '').toLowerCase().includes(q))));
   }, [items, filter, search, stage, col]);
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const onPage = Math.min(page, pages - 1);
+  // After the reset above (declared first, so it runs first): the page the row is on.
+  useEffect(() => {
+    if (!jump) return;
+    const at = shown.findIndex(a => a.phone === jump);
+    setJump(null);
+    if (at < 0) return;
+    setPage(Math.floor(at / PAGE));
+    setTimeout(() => document.getElementById(`app-${jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  }, [jump, shown]);
+  const listTop = useRef<HTMLElement>(null);
+  const goPage = (p: number) => {
+    setPage(p);
+    const top = listTop.current;
+    if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const nextSteps = useMemo(() => Array.from(new Set(items.map(a => nextStep(a).text))).sort(), [items]);
   const verdicts = useMemo(() => Array.from(new Set(items.map(a => a.verdict))).sort(), [items]);
   const filtering = Object.values(col).some(Boolean) || !!stage;
@@ -389,7 +400,7 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
 
       <div className="px-6 py-4 max-w-[1500px] mx-auto space-y-5">
         {error && <div className="p-3 rounded-lg border border-rose-800/60 bg-rose-950 text-rose-300 text-sm">{error}</div>}
-        {/* A simpler page (22 Dec 2026, the user): one line of help, three small buttons that open
+        {/* A simpler page (22 Dec 2026, the user): one line of help, small buttons that open
             popups, one strip of totals that filter the list, the Kiosk form in its own section, the list. */}
         {simple && !showRemoved && (
           <p className="text-[12.5px] text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -401,14 +412,13 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
 
         {!showRemoved && demo && <EstimatedLeadsCard />}
 
-        {/* DISHA's daily agents (24 Dec 2026): who to call first, and who is stuck at a step. */}
-        {!showRemoved && <LeadPriorityCard />}
-        {!showRemoved && <DropoffRescuerCard />}
-
-        {/* Leads (not on the demo account: its card above stands in), Who to call today (12 Dec 2026)
-            and Test recordings: each a small button, its list in a popup. */}
-        {!showRemoved && (!demo || !readOnly) && (
-          <div className="flex flex-wrap gap-3">
+        {/* Each a small button, its card in a popup: DISHA's daily agents Lead Priority and
+            Drop-off Rescuer (24 Dec 2026; buttons since 25 Dec, the user), Leads (not on the demo
+            account: its card above stands in), Who to call today (12 Dec 2026), Test recordings. */}
+        {!showRemoved && (
+          <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+            <LeadPriorityLauncher />
+            <DropoffRescuerLauncher />
             {!demo && <LeadsLauncher leads={leads} onOpen={openRow} />}
             {!demo && <CallTodayLauncher onOpen={openRow} />}
             {!readOnly && <TestRecordingsCard />}
@@ -446,7 +456,7 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
         )}
 
         {/* The list, with search, stage and export. */}
-        <section className="rounded-xl border border-slate-800 bg-slate-900 shadow-sm overflow-hidden">
+        <section ref={listTop} className="rounded-xl border border-slate-800 bg-slate-900 shadow-sm overflow-hidden scroll-mt-4">
           <div className="p-4 flex flex-wrap items-center gap-2 border-b border-slate-800">
             <div className="relative flex-1 min-w-[220px]">
               <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-slate-500" />
@@ -464,7 +474,8 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
                 <Icon name="perm_phone_msg" className="text-[18px]" /> Call-recorder Excel
               </a>
             )}
-            <span className="text-xs text-slate-500 ml-1">{shown.length} shown</span>
+            <span className="text-xs text-slate-500 ml-1 tabular-nums">{shown.length > PAGE
+              ? `${onPage * PAGE + 1 === Math.min(shown.length, (onPage + 1) * PAGE) ? onPage * PAGE + 1 : `${onPage * PAGE + 1}–${Math.min(shown.length, (onPage + 1) * PAGE)}`} of ${shown.length}` : `${shown.length} shown`}</span>
           </div>
 
           <div className="overflow-x-auto">
@@ -532,7 +543,7 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
                     <Icon name="inbox" className="text-[32px] block mx-auto mb-1 text-slate-600" />
                     {showRemoved ? 'No removed applications.' : 'No applications match.'}
                   </td></tr>
-                ) : shown.slice(0, limit).map(a => (
+                ) : shown.slice(onPage * PAGE, (onPage + 1) * PAGE).map(a => (
                   <React.Fragment key={a.phone}>
                     <tr id={`app-${a.phone}`} className={`align-top transition-colors hover:bg-slate-950/60 ${open === a.phone ? 'bg-slate-950/60' : ''}`}>
                       <td className="px-3 py-3">
@@ -696,19 +707,10 @@ const LeadsLauncher: React.FC<{ leads: Application[]; onOpen: (phone: string) =>
                     )}
                   </React.Fragment>
                 ))}
-                {shown.length > limit && (
-                  <tr><td colSpan={6} className="px-4 py-4 text-center">
-                    <button onClick={() => setLimit(l => l + PAGE)}
-                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-200 text-[12.5px] font-semibold hover:bg-sky-500/25 transition-colors">
-                      <Icon name="expand_more" className="text-[18px]" />Show {Math.min(PAGE, shown.length - limit)} more
-                      <span className="text-sky-300/70 font-normal">· {limit} of {shown.length} shown</span>
-                    </button>
-                    <button onClick={() => setLimit(shown.length)} className="ml-3 text-[12px] font-semibold text-slate-400 hover:text-slate-200 hover:underline">Show all</button>
-                  </td></tr>
-                )}
               </tbody>
             </table>
           </div>
+          <Pager page={onPage} pages={pages} total={shown.length} size={PAGE} onPage={goPage} />
         </section>
       </div>
       {briefFor && <LeadBriefModal phone={briefFor} onClose={() => setBriefFor(null)} />}
