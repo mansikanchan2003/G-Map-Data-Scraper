@@ -321,6 +321,8 @@ def test_a_question_goes_to_claude_through_the_bridge_and_is_cached(client, db):
     got = client.get(f"/api/v1/chat/questions/{qid}").json()
     assert got["status"] == "answered" and got["card"]["tier"] == "claude"
     assert "9876543210" not in got["card"]["text"] and got["card"]["links"][0]["tab"] == "dashboard"
+    # Claude's answer that opens a screen is marked to open it, as an instant "open" answer is.
+    assert got["card"]["intent"] == "open"
     db.expire_all()
     assert db.query(ChatQuestion).get(qid).prompt is None
     assert claude_budget.summary(db)["today_ist"]["by_kind"].get("chat") == 1
@@ -328,6 +330,7 @@ def test_a_question_goes_to_claude_through_the_bridge_and_is_cached(client, db):
     # The same question again costs nothing.
     again = client.post("/api/v1/chat/ask", json={"question": OPEN_Q + " Mail me at someone@eko.co.in"}).json()
     assert again.get("cached") is True and "pending" not in again
+    assert again["intent"] == "open" and again["links"][0]["tab"] == "dashboard"
     assert db.query(ChatQuestion).count() == 1
 
 

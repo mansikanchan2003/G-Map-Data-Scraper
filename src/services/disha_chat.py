@@ -1073,14 +1073,16 @@ def _fallback_items(idx: dict, question: str) -> List[dict]:
 
 def _claude_card(db: Session, user, lang: str, answer: dict, cached: bool = False) -> dict:
     idx = dci.get()
-    action, links = None, []
+    action, links, intent = None, [], "claude"
     a = answer.get("action")
     if isinstance(a, dict):
         if a.get("kind") in ("agent", "context"):
             action = action_card(db, user, a["kind"], a["key"], bool(a.get("on")))
         elif a.get("kind") == "open" and _tab_link(idx, a.get("tab", "")):
             links.append(_tab_link(idx, a["tab"]))
-    card = _card(lang, answer.get("answer", ""), action=action, links=links, intent="claude")
+            # "Open Applications" answered by Claude opens it too, as the instant answer does.
+            intent = "open"
+    card = _card(lang, answer.get("answer", ""), action=action, links=links, intent=intent)
     card.update(tier="claude", cached=cached)
     return card
 

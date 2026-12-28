@@ -248,8 +248,10 @@ function StatusNote({ status, compact }: { status: Status; compact?: boolean }) 
 /** Header pill colours are fixed in CSS (disha-pill-*): the header is dark in both themes. */
 const TONE_PILL: Record<string, string> = { emerald: 'disha-pill-emerald', amber: 'disha-pill-amber', rose: 'disha-pill-rose', slate: 'disha-pill-slate' };
 
-export function DishaChat({ open, onOpenChange, onNavigate }: {
+export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   open: boolean; onOpenChange: (open: boolean) => void; onNavigate: (tab: NavTab) => void;
+  /** Whether this account may open a tab; a tab it may not open gets a note, never a silent nothing. */
+  canOpen?: (tab: NavTab) => boolean;
 }) {
   const [msgs, setMsgs] = useState<Msg[]>(load);
   const [input, setInput] = useState('');
@@ -350,6 +352,7 @@ export function DishaChat({ open, onOpenChange, onNavigate }: {
   // Questions with Claude: ask every 1.5 s until the answer is in; the seconds tick meanwhile.
   const waitingKey = msgs.filter(m => m.pending).map(m => m.pending as string).join(',');
   const voiceRef = useRef<ReturnType<typeof useVoice> | null>(null);
+  const goRef = useRef<(tab: NavTab) => void>(() => {});
   useEffect(() => {
     if (!waitingKey) return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -360,6 +363,8 @@ export function DishaChat({ open, onOpenChange, onNavigate }: {
           if (r.card) {
             setMsgs(ms => ms.map(m => m.pending === qid ? { ...m, pending: undefined, at: Date.now(), text: r.card!.text, card: r.card } : m));
             voiceRef.current?.say(r.card.text);
+            // Claude's "Opening Applications" opens it, as an instant answer does.
+            if (r.card.intent === 'open' && r.card.links?.[0]) goRef.current(r.card.links[0].tab);
             bumpUnread();
             refreshSummary();
           } else if (r.status === 'failed') {
@@ -377,9 +382,15 @@ export function DishaChat({ open, onOpenChange, onNavigate }: {
   }, [waitingKey, refreshSummary, bumpUnread]);
 
   const go = useCallback((tab: NavTab) => {
+    if (canOpen && !canOpen(tab)) {
+      setMsgs(ms => [...ms, { id: newId(), from: 'disha', at: Date.now(),
+        text: 'Your account does not open this screen, so I cannot take you there. An admin can give you access to it.' }]);
+      return;
+    }
     onNavigate(tab);
     if (isPhone()) onOpenChange(false);
-  }, [onNavigate, onOpenChange]);
+  }, [onNavigate, onOpenChange, canOpen]);
+  useEffect(() => { goRef.current = go; }, [go]);
 
   /** The one way a question is sent: typed, tapped or spoken. */
   const ask = useCallback(async (q: string, voice = false) => {

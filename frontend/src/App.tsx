@@ -283,7 +283,7 @@ export default function App() {
       )}
 
       {/* Chat with DISHA: opened from its pill in the top bar (Header), floating under it. */}
-      <DishaChat open={chatOpen} onOpenChange={setChatOpen} onNavigate={tab => handleTabChange(tab)} />
+      <DishaChat open={chatOpen} onOpenChange={setChatOpen} onNavigate={tab => handleTabChange(tab)} canOpen={can} />
 
       <BackendSettingsModal
         isOpen={settingsOpen}
