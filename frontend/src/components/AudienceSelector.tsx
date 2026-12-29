@@ -12,6 +12,7 @@ import {
   type AudiencePlace,
 } from '../api/whatsapp';
 import { GeoMultiSelect, type GeoChoice } from './GeoMultiSelect';
+import { PartnerPicker, type Partner } from './PartnerPicker';
 
 /** Who a campaign goes to (17 Nov 2026): each label is its own audience. */
 const WHO: { key: AudienceType; label: string; note: string; icon: string; on: string }[] = [
@@ -77,6 +78,9 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
   const [summary, setSummary] = useState<AudienceSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [building, setBuilding] = useState<false | 'campaign' | 'template'>(false);
+  // The bank the template is for (29 Dec 2026): picked in the pop-up after "Create a template first".
+  const [partnerOpen, setPartnerOpen] = useState(false);
+  const [picking, setPicking] = useState<Partner | null>(null);
 
   const filters = {
     states,
@@ -179,8 +183,9 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
    * for these businesses and the selection waits in the Template Studio until
    * it is approved, then goes on to the builder with it (the user, 2026-10-22).
    */
-  const handleContinue = async (way: 'campaign' | 'template') => {
+  const handleContinue = async (way: 'campaign' | 'template', partner: Partner = 'sbi') => {
     setBuilding(way);
+    setPicking(partner);
     if (demo && way === 'campaign') {
       // Always one person, the demo number: the server's own contact if it
       // answers, the fixed one if not. Nothing here can keep it shut.
@@ -205,13 +210,15 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
         onCampaign();
         return;
       }
-      const drafts = await writeBusinessDrafts({ rows: preview.contacts, count: 1, source_name: scopeLabel });
-      parkAudience({ contacts: preview.contacts, label: scopeLabel, template_ids: drafts.map(d => d.template_id) });
+      const drafts = await writeBusinessDrafts({ rows: preview.contacts, count: 1, source_name: scopeLabel, partner });
+      parkAudience({ contacts: preview.contacts, label: scopeLabel, template_ids: drafts.map(d => d.template_id), partner });
+      setPartnerOpen(false);
       onTemplateFirst();
     } catch (err: any) {
       alert(err.message);
     } finally {
       setBuilding(false);
+      setPicking(null);
     }
   };
 
@@ -392,7 +399,7 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
           </button>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
-              onClick={() => handleContinue('template')}
+              onClick={() => setPartnerOpen(true)}
               disabled={!!building || (!demo && (!summary || summary.sendable === 0))}
               title="The Template Studio writes a template for these businesses; approve it, then go on to the campaign"
               className="px-4 py-2.5 border border-violet-600 text-violet-300 hover:bg-violet-950 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold rounded transition-colors flex items-center gap-2"
@@ -400,6 +407,9 @@ export const AudienceSelector: React.FC<Props> = ({ isOpen, onClose, onCampaign,
               <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
               {building === 'template' ? 'Starting the template…' : 'Create a template first'}
             </button>
+            <PartnerPicker open={partnerOpen} busy={building === 'template' ? picking : null}
+              onClose={() => { if (!building) setPartnerOpen(false); }}
+              onPick={p => handleContinue('template', p)} />
             <button
               onClick={() => handleContinue('campaign')}
               disabled={!!building || (!demo && (!summary || summary.sendable === 0))}

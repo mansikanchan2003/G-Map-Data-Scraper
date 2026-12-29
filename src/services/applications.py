@@ -37,9 +37,10 @@ ONBOARDING_STEPS = {
     bot.AWAIT_PIN, bot.AWAIT_EDUCATION, bot.AWAIT_FRANCHISE, bot.NOT_ELIGIBLE,
     bot.AWAIT_INVEST, bot.AWAIT_DOCS, bot.AWAIT_UPLOAD, bot.SUBMITTED,
     bot.NOT_SERVED, bot.NOT_INVESTING,
-    bot.ESAF_OFFERED, bot.ESAF_DETAILS, bot.ESAF_INTERESTED, bot.ESAF_DECLINED,
+    bot.ESAF_OFFERED, bot.ESAF_DETAILS, bot.ESAF_INTERESTED, bot.ESAF_DECLINED, bot.ESAF_REGISTRATION,
 }
-QUALIFICATION = {"12": "12th / Diploma", "grad": "Graduate / Post-Grad", "other": "Below 12th"}
+# "10" is ESAF's 10th or 11th pass (29 Dec 2026).
+QUALIFICATION = {"10": "10th / 11th", "12": "12th / Diploma", "grad": "Graduate / Post-Grad", "other": "Below 12th"}
 DOC_LABELS = bot.DOCUMENT_LABELS
 REQUIRED_KEYS = [d["key"] for d in bot.REQUIRED_DOCUMENTS]
 
@@ -97,15 +98,24 @@ def qualify(conv: WhatsAppConversation) -> Dict:
     # Said yes to ESAF's banking agent, which needs no big investment: the investment no
     # longer rules them out, and they are marked as for ESAF (the user, 12 Nov 2026).
     esaf = data.get("esaf") is True
+    # The lead's bank (29 Dec 2026): an ESAF campaign's lead is asked no PIN and needs 10th pass and
+    # the ₹2,100 registration agreed; an HDFC campaign's lead is asked no investment.
+    partner = bot.partner_of(conv)
+    from_esaf_campaign = data.get("partner") == "esaf"
     reasons = []
     if served is False:
         reasons.append(NOT_SBI)
-    if education == "other":
-        reasons.append("Below 12th")
+    if education == "other" and partner != "hdfc":
+        reasons.append("Below 10th" if from_esaf_campaign else "Below 12th")
     if can_invest is False and not esaf:
         reasons.append("Cannot invest ₹3–5 lakh")
-    strong = bool(served) and education in ("12", "grad") and (can_invest is True or esaf)
-    tag = " · ESAF" if esaf else ""
+    if from_esaf_campaign:
+        strong = education in bot.ESAF_PASSES and data.get("registration_ok") is True
+    elif partner == "hdfc":
+        strong = bool(served) and bool(education)
+    else:
+        strong = bool(served) and education in (bot.ESAF_PASSES if esaf else ("12", "grad")) and (can_invest is True or esaf)
+    tag = {"esaf": " · ESAF", "hdfc": " · HDFC"}.get(partner, "")
     return {
         "pin_qualified": served is True,
         "strongly_qualified": strong,
@@ -116,6 +126,7 @@ def qualify(conv: WhatsAppConversation) -> Dict:
         "verdict": "Strongly qualified" + tag if strong else (NOT_SBI if reasons == [NOT_SBI] else "Not qualified" if reasons
                    else ("PIN qualified" + tag if served else "In progress")),
         "esaf": esaf,
+        "partner": partner,
     }
 
 
@@ -428,7 +439,9 @@ def list_applications(db: Session, removed: bool = False, with_kiosk: bool = Fal
             "required_documents_done": all(d["key"] in have for d in bot.required_for(conv)),
             "drive_folder_url": conv.drive_folder_url,
             # Which programme the lead is for (19 Nov 2026): "sbi" ("For SBI") unless they chose ESAF.
-            "programme": "esaf" if (q.get("esaf") or conv.disposition == "int_esaf") else "sbi",
+            # HDFC's since 29 Dec 2026, from its campaign or "Interested in HDFC".
+            "programme": "esaf" if (q.get("esaf") or conv.disposition == "int_esaf")
+                         else "hdfc" if (q.get("partner") == "hdfc" or conv.disposition == "int_hdfc") else "sbi",
             "disposition": conv.disposition,
             # How interested they are: by rules from what they did (interest_rules, 20 Nov 2026).
             "interest": _interest(db, conv, said.get(conv.phone, 0)),

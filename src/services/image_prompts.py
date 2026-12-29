@@ -29,7 +29,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.models.studio import StudioImagePrompt
-from src.services import creative_brief
+from src.services import creative_brief, partner_copy
 
 logger = logging.getLogger("gmap_scraper.image_prompts")
 
@@ -90,7 +90,14 @@ def build(style: str, scene: str, state: Optional[str], phrase: Optional[str] = 
     operator the variant was given (variety.photo_direction), the kiosk as it
     must look, then the text rule.
     """
-    base = " ".join(x for x in (STYLES.get(style, STYLES[DEFAULT_STYLE])(scene, state), direction, CSP_SETTING) if x)
+    bank = partner_copy.current()
+    styled = STYLES.get(style, STYLES[DEFAULT_STYLE])(scene, state)
+    setting = CSP_SETTING
+    if not bank.is_sbi:
+        # Another bank's point (29 Dec 2026): its own name, and no SBI banners on the wall.
+        styled = styled.replace("State Bank of India customer service point", bank.place_phrase)
+        setting = bank.csp_setting
+    base = " ".join(x for x in (styled, direction, setting) if x)
     if not phrase:
         return f"{base} {_NO_TEXT}"
     lang = creative_brief.LANGUAGES[language_code]

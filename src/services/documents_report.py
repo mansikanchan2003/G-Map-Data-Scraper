@@ -14,7 +14,7 @@ from src.services import applications, inbox, pincode_coverage
 from src.services import onboarding_bot as bot
 from src.services.geo_validator import haversine_distance
 
-EDUCATION = {"12": "12th / Diploma", "grad": "Graduate / Post-graduate", "other": "Below 12th"}
+EDUCATION = {"10": "10th / 11th", "12": "12th / Diploma", "grad": "Graduate / Post-graduate", "other": "Below 12th"}
 
 
 def recipients() -> str:

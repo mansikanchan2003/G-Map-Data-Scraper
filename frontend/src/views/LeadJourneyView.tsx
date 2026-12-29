@@ -5,6 +5,18 @@ import { CallPlanCard } from '../components/CallPlan';
 import { AICallsCard } from '../components/AICalls';
 import { CallRecordingsCard } from '../components/CallRecordings';
 import { formatDateTime } from '../utils/datetime';
+import { BankBadge, PARTNERS, PartnerLogo, type Partner } from '../components/PartnerPicker';
+
+// Each bank's journey, as lead_journey.FUNNELS has it (29 Dec 2026): SBI asks the investment,
+// ESAF has no PIN code but the ₹2,100 registration, HDFC goes from education to the documents.
+const JOURNEY_STEPS: Record<Partner, string[]> = {
+  sbi: ['Campaign reached', 'Interested', 'Language', 'PIN code', 'Education', 'Investment', 'Documents ready', 'Documents uploaded', 'Handed to Eko Acquisition'],
+  hdfc: ['Campaign reached', 'Interested', 'Language', 'PIN code', 'Education', 'Documents ready', 'Documents uploaded', 'Handed to Eko Acquisition'],
+  esaf: ['Campaign reached', 'Interested', 'Language', 'Education', 'Registration ₹2,100 agreed', 'Documents ready', 'Documents uploaded', 'Handed to Eko Acquisition'],
+};
+const BAR: Record<Partner, string> = {
+  sbi: 'from-sky-500 to-blue-600', hdfc: 'from-violet-500 to-indigo-600', esaf: 'from-amber-400 to-orange-500',
+};
 
 /**
  * Every lead's journey, laid out so it can be read at a glance (the user,
@@ -236,6 +248,7 @@ export const LeadJourneyView: React.FC<{ onBack: () => void }> = ({ onBack }) =>
   const [where, setWhere] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [bank, setBank] = useState<Partner | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -250,15 +263,22 @@ export const LeadJourneyView: React.FC<{ onBack: () => void }> = ({ onBack }) =>
     (rows || []).forEach(r => m.set(r.where, (m.get(r.where) || 0) + 1));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows]);
+  // Each bank's funnel: how many of its leads reached each step (a lead counts at every step up to its furthest).
+  const journeys = useMemo(() => PARTNERS.map(p => {
+    const mine = (rows || []).filter(r => (r.journey || 'sbi') === p.key);
+    const steps = JOURNEY_STEPS[p.key].map((label, i) => ({ label, n: mine.filter(r => r.furthest >= i).length }));
+    return { p, total: mine.length, steps };
+  }), [rows]);
   const shown = (rows || []).filter(r =>
+    (!bank || (r.journey || 'sbi') === bank) &&
     (filter === 'all' || r.outcome === filter) && (!where || r.where === where) &&
     (!q || `${r.name || ''} ${r.phone} ${r.place || ''} ${r.pincode || ''}`.toLowerCase().includes(q.toLowerCase())));
   const top = Math.max(1, ...byWhere.map(([, n]) => n));
 
   const download = async () => {
     if (!(await noteExport('Lead journeys', shown.length))) return;
-    const head = ['Name', 'Phone', 'Place', 'PIN', 'Outcome', 'Where now', 'Steps done', 'Started', 'Last thing that happened', 'When', 'Last thing we did', 'When'];
-    const lines = shown.map(r => [r.name, r.phone, r.place, r.pincode, OUTCOME[r.outcome]?.label, r.where, `${r.steps_done}/${r.steps_total}`,
+    const head = ['Name', 'Phone', 'Bank', 'Place', 'PIN', 'Outcome', 'Where now', 'Steps done', 'Started', 'Last thing that happened', 'When', 'Last thing we did', 'When'];
+    const lines = shown.map(r => [r.name, r.phone, (r.programme || 'sbi').toUpperCase(), r.place, r.pincode, OUTCOME[r.outcome]?.label, r.where, `${r.steps_done}/${r.steps_total}`,
       r.started_at ? formatDateTime(r.started_at) : '', r.last?.what, r.last?.at ? formatDateTime(r.last.at) : '',
       r.our_last?.text, r.our_last?.at ? formatDateTime(r.our_last.at) : ''].map(csvCell).join(','));
     const blob = new Blob(['﻿' + [head.map(csvCell).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -320,6 +340,41 @@ export const LeadJourneyView: React.FC<{ onBack: () => void }> = ({ onBack }) =>
           })}
         </div>
 
+        {/* Each bank's journey side by side (29 Dec 2026); a card filters the list to that bank. */}
+        <section className="grid gap-3 lg:grid-cols-3">
+          {journeys.map(({ p, total, steps }) => {
+            const on = bank === p.key;
+            const first = Math.max(1, steps[0].n);
+            return (
+              <button key={p.key} onClick={() => setBank(on ? null : p.key)}
+                className={`text-left rounded-xl border bg-slate-900 shadow-sm p-4 transition-all cursor-pointer ${on ? 'border-transparent ring-2 ring-sky-400' : 'border-slate-800 hover:border-slate-700 hover:-translate-y-0.5'}`}>
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2.5">
+                    <PartnerLogo partner={p.key} size="sm" />
+                    <div>
+                      <div className="text-sm font-semibold text-slate-100">{p.short} journey</div>
+                      <div className="text-[11.5px] text-slate-500">{p.tag}</div>
+                    </div>
+                  </div>
+                  <span className="text-2xl font-bold text-slate-100 tabular-nums">{rows ? total : '—'}</span>
+                </div>
+                <ol className="space-y-1.5">
+                  {steps.map((s, i) => (
+                    <li key={s.label} className="flex items-center gap-2 text-[12px]">
+                      <span className="w-4 text-right text-slate-500 tabular-nums">{i + 1}</span>
+                      <span className="w-40 truncate text-slate-300" title={s.label}>{s.label}</span>
+                      <span className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <span className={`block h-full rounded-full bg-gradient-to-r ${BAR[p.key]}`} style={{ width: `${total ? (s.n / first) * 100 : 0}%` }} />
+                      </span>
+                      <span className="w-8 text-right tabular-nums text-slate-300">{s.n}</span>
+                    </li>
+                  ))}
+                </ol>
+              </button>
+            );
+          })}
+        </section>
+
         {/* Where everyone is now: one bar per place in the journey; a bar filters the list. */}
         {byWhere.length > 0 && (
           <section className="rounded-xl border border-slate-800 bg-slate-900 shadow-sm p-5">
@@ -377,7 +432,7 @@ export const LeadJourneyView: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                           <div className="flex items-start gap-3">
                             <span className="h-9 w-9 rounded-full bg-slate-800 text-slate-200 text-[12px] font-bold flex items-center justify-center shrink-0">{initials(r.name || r.phone)}</span>
                             <div className="min-w-0">
-                              <div className="font-semibold text-slate-100 truncate max-w-[220px]">{r.name || r.phone}</div>
+                              <div className="font-semibold text-slate-100 truncate max-w-[220px] flex items-center gap-1.5">{r.name || r.phone}<BankBadge programme={r.programme} /></div>
                               <div className="text-[12px] text-slate-400 tabular-nums">{r.phone}</div>
                               {(r.place || r.pincode) && <div className="text-[11.5px] text-slate-500">{[r.pincode, r.place].filter(Boolean).join(' · ')}</div>}
                             </div>

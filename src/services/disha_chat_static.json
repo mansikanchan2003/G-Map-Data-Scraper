@@ -540,6 +540,18 @@
    ]
   },
   {
+   "doc": "The banks DISHA brings CSPs and agents to (29 Dec 2026): SBI, HDFC Bank and ESAF Small Finance Bank.",
+   "file": "frontend/src/components/PartnerPicker.tsx",
+   "name": "PartnerPicker",
+   "tabs": [
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "InboxView",
+    "LeadJourneyView"
+   ]
+  },
+  {
    "doc": "Which image prompts have worked. The agent reads the same record before it",
    "file": "frontend/src/components/PhotoPromptRecord.tsx",
    "name": "PhotoPromptRecord",

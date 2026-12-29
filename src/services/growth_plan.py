@@ -172,7 +172,7 @@ def funnel(db: Session, people: List[WhatsAppConversation], facts: List[dict]) -
         submitted = c.documents_submitted_at is not None
         if q["pin_qualified"] or submitted:
             count["area_ok"] += 1
-            if data.get("education") in ("12", "grad") or submitted:
+            if data.get("education") in ("10", "12", "grad") or submitted:
                 count["education_ok"] += 1
                 if data.get("can_invest") is True or submitted:
                     count["can_invest"] += 1

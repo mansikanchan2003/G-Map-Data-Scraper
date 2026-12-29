@@ -1044,10 +1044,10 @@ GLOSSARY: List[Tuple[str, Set[str], List[str], Dict[str, str]]] = [
     ("esaf", {"esaf"}, ["applications"], {
         "en": "**ESAF** is the offer for people who cannot make SBI's investment: become a Banking Agent (BC agent) of ESAF Small Finance Bank "
               "through Eko's partner Aceware Fintech. No shop rent, stock or big investment; the ₹2,100 registration is required for everyone, "
-              "and a Micro ATM (₹1,300 + GST) only for those who take one. Only people with 12th or above reach it.",
+              "and a Micro ATM (₹1,300 + GST) only for those who take one. Only people with 10th or above reach it.",
         "hinglish": "**ESAF** un logon ke liye offer hai jo SBI ka investment nahi kar sakte: ESAF Small Finance Bank ka Banking Agent (BC agent) bano, "
                     "Eko ke partner Aceware Fintech ke through. Koi bada investment nahi; ₹2,100 registration sabke liye zaroori, Micro ATM (₹1,300 + GST) "
-                    "sirf lene walon ke liye. Sirf 12th ya usse upar wale yahan tak pahunchte hain.",
+                    "sirf lene walon ke liye. Sirf 10th ya usse upar wale yahan tak pahunchte hain.",
         "hi": "**ESAF** उन लोगों के लिए ऑफ़र है जो SBI का निवेश नहीं कर सकते: Eko के पार्टनर Aceware Fintech के ज़रिए ESAF Small Finance Bank का "
               "बैंकिंग एजेंट (BC agent) बनें। कोई बड़ा निवेश नहीं; ₹2,100 रजिस्ट्रेशन सबके लिए ज़रूरी, Micro ATM (₹1,300 + GST) केवल लेने वालों के लिए।"}),
     ("roles", {"role", "roles", "member", "operator", "manager", "demo", "permission", "permissions"}, ["approvals"], {

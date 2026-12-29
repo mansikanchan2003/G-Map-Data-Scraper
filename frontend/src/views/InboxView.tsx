@@ -13,6 +13,7 @@ import {
 } from '../api/inbox';
 import { DispositionChip, DispositionDialog, HandoverBar, useDispositionOptions } from '../components/Handover';
 import { JourneyTimeline } from '../components/LeadJourney';
+import { BankBadge } from '../components/PartnerPicker';
 
 /**
  * Every conversation with the business number, and the place to answer it.
@@ -892,6 +893,8 @@ const Details: React.FC<{
         ) : conv.bot_step ? (
           <>
             <Row label="Step" value={<BotChip step={conv.bot_step} label={conv.bot_step_label} paused={false} />} />
+            {/* The lead's bank, as onboarding_bot.partner_of reads it (29 Dec 2026). */}
+            <Row label="Bank" value={<BankBadge programme={conv.bot_data?.esaf === true || conv.bot_data?.partner === 'esaf' ? 'esaf' : conv.bot_data?.partner === 'hdfc' ? 'hdfc' : 'sbi'} />} />
             {conv.bot_data?.lang && <Row label="Language" value={LANGUAGE_NAMES[conv.bot_data.lang] || conv.bot_data.lang} />}
             {conv.bot_data?.webinar && (
               <Row label="Personal guidance" value={conv.bot_data.webinar.answer === 'yes'
@@ -904,7 +907,7 @@ const Details: React.FC<{
             )}
             {coverage?.place && <Row label="Area" value={coverage.place} />}
             {conv.bot_data?.education && (
-              <Row label="Education" value={({ '12': '12th/Diploma', grad: 'Graduate/Post-Grad', other: 'Below 12th (not eligible)' } as Record<string, string>)[conv.bot_data.education] || conv.bot_data.education} />
+              <Row label="Education" value={({ '10': '10th/11th', '12': '12th/Diploma', grad: 'Graduate/Post-Grad', other: 'Below 10th/12th' } as Record<string, string>)[conv.bot_data.education] || conv.bot_data.education} />
             )}
             {conv.bot_data?.franchise !== undefined && (
               <Row label="Franchise background" value={conv.bot_data.franchise ? 'Yes' : 'No'} />

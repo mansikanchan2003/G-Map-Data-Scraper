@@ -186,7 +186,7 @@ def _known(conv: WhatsAppConversation) -> List[str]:
     if cov.get("pincode"):
         out.append(f"PIN {cov['pincode']}" + (f" ({place})" if place else "")
                    + ("" if cov.get("served", True) else ": paas mein hamari SBI branch nahi hai"))
-    edu = {"12": "12th pass", "grad": "Graduate", "other": "12th se kam"}.get(data.get("education"))
+    edu = {"10": "10th pass", "12": "12th pass", "grad": "Graduate", "other": "12th se kam"}.get(data.get("education"))
     if edu:
         out.append(f"Padhai: {edu}")
     if data.get("can_invest") is True:
@@ -378,6 +378,7 @@ not a probability: nothing here is a measured chance of applying.
 # How far through the bot's questions, from the lead journey (furthest stage reached).
 STAGE_POINTS = {"docs_ready": (15, "Documents ready bola tha"),
                 "investment": (12, "Investment ke sawaal tak pahunche"),
+                "registration": (12, "ESAF ki ₹2,100 registration ke liye haan bola"),
                 "education": (8, "Education ke sawaal tak pahunche"),
                 "pin": (6, "PIN code bata chuke hain"),
                 "language": (4, "Bhasha chun chuke hain"),

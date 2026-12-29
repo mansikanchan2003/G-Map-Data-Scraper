@@ -28,6 +28,9 @@ MODULES: Dict[str, List[str]] = {
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         # Typed in-process worker contracts the parent agents run their workers through.
         "services/template_workers",
+        # The banks a template, campaign and lead can be for (SBI, HDFC, ESAF; 29 Dec 2026):
+        # read by the Studio, the bot and the CRM alike.
+        "services/bank_partners",
         # The desk DISHA's four daily agents share: their runs, snapshots and verdicts (24 Dec 2026).
         "services/agent_desk",
         # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
@@ -95,7 +98,7 @@ MODULES: Dict[str, List[str]] = {
     ],
     # Writing templates and posters with AI.
     "studio": [
-        "services/template_studio", "services/business_agent", "services/creative_brief",
+        "services/template_studio", "services/business_agent", "services/creative_brief", "services/partner_copy",
         "services/image_prompts", "services/poster_layouts", "services/poster_renderer",
         "services/real_photos", "services/reference_posters", "services/photo_queue", "services/variety",
         "routers/template_studio",

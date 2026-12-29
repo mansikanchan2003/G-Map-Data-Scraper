@@ -101,6 +101,9 @@ def apply(db, conv, found: Optional[Tuple[str, str]], by: str, how: str) -> Opti
     wanted, words = found
     if wanted == handover.programme(conv):
         return None
+    if handover.programme(conv) == "hdfc" and wanted == "sbi":
+        # An HDFC lead's call names banks in passing; only a move to ESAF is a choice (29 Dec 2026).
+        return None
     key = "int_esaf" if wanted == "esaf" else "int_sbi"
     handover.record(db, conv, key, by=by, note=f"{how}: chose {LABEL[wanted]} (“{words[:160]}”)"[:500])
     return key

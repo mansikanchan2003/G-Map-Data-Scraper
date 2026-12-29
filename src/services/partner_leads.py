@@ -90,7 +90,7 @@ def lead(caller: str, a: Dict, expires: int) -> Dict:
         "on_kiosk_form": bool(a.get("kiosk")),
         "name": a.get("name"),
         "phone": a["phone"],
-        "programme": "esaf" if is_esaf(a) else "sbi",
+        "programme": "esaf" if is_esaf(a) else "hdfc" if a.get("programme") == "hdfc" else "sbi",
         "location": {"pincode": a.get("pincode"), "district": a.get("district"), "state": a.get("state"),
                      "tehsil": a.get("tehsil")},
         "nearest_sbi_branch": a.get("sbi_branch") if disha else None,

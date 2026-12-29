@@ -143,7 +143,7 @@ export interface Application {
   /** "CSPs near DCs" (17 Nov 2026): reached as one, or their PIN is near an SBI-allocated CSP centre in a DC's district. */
   near_dc?: boolean;
   /** "sbi" (For SBI) unless they chose ESAF ("esaf": Interested in ESAF), 19 Nov 2026. */
-  programme?: 'sbi' | 'esaf';
+  programme?: 'sbi' | 'hdfc' | 'esaf';
   /** Claude CLI's read of their interest after our nudges went unanswered (19 Nov 2026). */
   interest?: { level: 'high' | 'medium' | 'low' | 'not_interested'; reason?: string | null; at?: string | null } | null;
   disposition?: string | null;
@@ -197,7 +197,7 @@ export interface ApplicationStats {
 
 /** One lead on one page, for the person calling them (the Summary button). */
 export interface LeadBrief {
-  phone: string; name: string | null; programme: 'sbi' | 'esaf';
+  phone: string; name: string | null; programme: 'sbi' | 'hdfc' | 'esaf';
   headline: string | null; in_short: string | null; story: string[];
   facts: { label: string; value: string }[];
   their_questions: string[]; missing_documents: string[];

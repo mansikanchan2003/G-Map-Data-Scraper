@@ -9,7 +9,7 @@ script on the server (scripts/run_claude_answers.sh, every minute) takes the wai
 (`python -m src.services.claude_answers answer`). No login or key of hers is inside the app.
 
 What goes out: the question with names, numbers and emails taken out, the person's language
-and which programme they are in (SBI or ESAF), and Eko's confirmed facts. Nothing else.
+and which programme they are in (SBI, ESAF or HDFC), and Eko's confirmed facts. Nothing else.
 
 An answer is kept only if it is sound: Claude says it can answer, and it keeps Eko's word
 rules (eko_knowledge.vocabulary_problems: never "zero investment", no commission figures...).
@@ -144,7 +144,8 @@ def ask(db: Session, conv, said: str, lang: str, learned_id: Optional[str] = Non
 
 RULES = """RULES (Eko's, never break them):
 - SBI CSP (Kiosk Operator): an investment of ₹3–5 lakh depending on location; the money stays the operator's own, in their e-wallet, used to serve customers. Eko delivers and sets up the devices, trains them, and an SBI branch is attached.
-- ESAF Small Finance Bank's banking agent is for people who cannot invest for SBI: ₹2,100 registration (mandatory); a Micro ATM costs ₹1,300 + GST only if they take one. Say "koi bada investment nahi" (no big investment), never "zero investment". Only for 12th pass or above.
+- ESAF Small Finance Bank's banking agent is for people who cannot invest for SBI: ₹2,100 registration (mandatory); a Micro ATM costs ₹1,300 + GST only if they take one. Say "koi bada investment nahi" (no big investment), never "zero investment". Only for 10th pass or above.
+- HDFC Bank Customer Service Point (CSP), in Himachal Pradesh's villages: never give an investment, fee or earnings figure for HDFC; the team confirms those on a call.
 - Never give commission figures or monthly earnings numbers. Never promise approval, a branch or a date.
 - Never ask for Aadhaar, PAN or bank details in the chat: documents go through the upload link the bot sends.
 - Do not invent facts. If the facts below do not answer it, or it needs a person (a complaint, their own case, money already paid), set can_answer to false."""
@@ -154,7 +155,7 @@ def prompt(item: dict) -> str:
     from src.services import eko_knowledge as ek
     faq = "\n".join(f"- {f['question']} → {f['answer'].get('en') or f['answer'].get('hinglish')}" for f in ek.FAQ)
     lang = item.get("lang") or "hi"
-    return f"""You answer one WhatsApp question for Eko India Financial Services. The person may become an Eko Kiosk Operator and open an SBI Customer Service Point (CSP), or, if they cannot invest, an ESAF Small Finance Bank banking agent. They are in the {"ESAF" if item.get("programme") == "esaf" else "SBI"} flow. Eko's WhatsApp bot could not answer this question, so you answer it.
+    return f"""You answer one WhatsApp question for Eko India Financial Services. The person may become an Eko Kiosk Operator and open an SBI Customer Service Point (CSP), or, if they cannot invest, an ESAF Small Finance Bank banking agent. They are in the { {"esaf": "ESAF", "hdfc": "HDFC Bank CSP"}.get(item.get("programme"), "SBI") } flow. Eko's WhatsApp bot could not answer this question, so you answer it.
 
 {RULES}
 
@@ -472,7 +473,7 @@ def _interest_brief(conv, messages: list) -> str:
         who = "THEM" if m.direction == "IN" else "US"
         lines.append(f"{who}: {bot_coach.redact(text, names)[:240]}")
     step = bot.STEP_LABELS.get(conv.bot_step, conv.bot_step or "not started")
-    return f"""You judge how interested a person is in becoming an Eko Kiosk Operator ({"ESAF banking agent" if handover.programme(conv) == "esaf" else "SBI Customer Service Point"}), from their WhatsApp chat with Eko. We have sent them {nudges_since_reply(messages)} messages since their last reply. Where they stopped in our questions: {step}.
+    return f"""You judge how interested a person is in becoming an Eko Kiosk Operator ({ {"esaf": "ESAF banking agent", "hdfc": "HDFC Bank Customer Service Point"}.get(handover.programme(conv), "SBI Customer Service Point") }), from their WhatsApp chat with Eko. We have sent them {nudges_since_reply(messages)} messages since their last reply. Where they stopped in our questions: {step}.
 
 THE CHAT, oldest first (THEM = the person, US = Eko and its bot; names and numbers removed):
 {chr(10).join(lines)}

@@ -10,7 +10,7 @@ templates are the team's own wording rather than the agent's.
 """
 import logging
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -20,7 +20,7 @@ from src.database import get_db
 from src.models.user import User
 from src.models.whatsapp import WhatsAppTemplate
 from src.routers.auth import current_user
-from src.services import creative_brief, real_photos, template_studio
+from src.services import creative_brief, partner_copy, real_photos, template_studio
 from src.services.gemini_client import GeminiClient
 
 router = APIRouter(prefix="/api/v1/whatsapp/studio", tags=["Template Studio"])
@@ -55,6 +55,8 @@ class GenerateRequest(BaseModel):
     # (see MAX_VARIANTS), rather than refusing the request.
     count: int = Field(1, ge=1, le=10)
     brief: Optional[str] = Field(None, max_length=1000)
+    # The bank the template is for (29 Dec 2026): SBI unless the pop-up chose HDFC or ESAF.
+    partner: Literal["sbi", "hdfc", "esaf"] = "sbi"
 
 
 class DraftEdit(BaseModel):
@@ -257,7 +259,8 @@ def generate(req: GenerateRequest, background: BackgroundTasks, db: Session = De
     if not GeminiClient().is_configured():
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY is not set on the server.")
 
-    rows = template_studio.create_placeholders(db, req.state, min(req.count, template_studio.MAX_VARIANTS), req.brief)
+    rows = template_studio.create_placeholders(db, req.state, min(req.count, template_studio.MAX_VARIANTS), req.brief,
+                                               req.partner)
     background.add_task(
         template_studio.run_generation, [r.template_id for r in rows], req.state, req.brief
     )
@@ -435,6 +438,8 @@ class BusinessDraftRequest(BaseModel):
     language: Optional[str] = None
     link_target: Optional[str] = Field(None, max_length=500)
     source_name: Optional[str] = Field(None, max_length=200)
+    # The bank the template is for (29 Dec 2026): SBI unless the pop-up chose HDFC or ESAF.
+    partner: Literal["sbi", "hdfc", "esaf"] = "sbi"
 
 
 @router.post("/business-drafts", response_model=List[StudioDraft])
@@ -455,16 +460,17 @@ def write_business_drafts(req: BusinessDraftRequest, background: BackgroundTasks
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    language = business_agent.language_for(summary, req.language)
+    # HDFC writes Hindi (its villages are in Himachal); SBI and ESAF the businesses' state's language.
+    language = business_agent.language_for(summary, req.language or partner_copy.get(req.partner).default_language)
     link_target = (req.link_target or sheet_templates.DEFAULT_LINK_TARGET).strip()
     if not link_target.startswith(("http://", "https://")):
         raise HTTPException(status_code=422, detail="The link must be a full web address starting with https://.")
 
     rows = business_agent.create_placeholders(db, summary, min(req.count, business_agent.MAX_VARIANTS), req.brief, language,
-                                              link_target, req.source_name)
+                                              link_target, req.source_name, req.partner)
     background.add_task(business_agent.run_generation, [r.template_id for r in rows])
     logger.info(f"template_studio event=BUSINESS_ROUND by={user.email} rows={summary['rows']} "
-                f"state={summary.get('main_state')} language={language} variants={req.count}")
+                f"state={summary.get('main_state')} language={language} variants={req.count} partner={req.partner}")
     return rows
 
 

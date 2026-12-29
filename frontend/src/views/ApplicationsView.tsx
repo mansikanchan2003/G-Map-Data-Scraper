@@ -130,7 +130,10 @@ const NearDc: React.FC<{ a: Application }> = ({ a }) => (
 );
 
 /** Who the lead is for (19 Nov 2026): For SBI, unless they chose ESAF. */
-const ProgrammeChip: React.FC<{ a: Application }> = ({ a }) => a.programme === 'esaf'
+const ProgrammeChip: React.FC<{ a: Application }> = ({ a }) => a.programme === 'hdfc'
+  ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/40 text-indigo-300 text-[11px] font-semibold whitespace-nowrap"
+      title="HDFC Bank Customer Service Point (Himachal Pradesh)"><Icon name="account_balance" className="text-[13px]" />For HDFC</span>
+  : a.programme === 'esaf'
   ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/40 text-violet-300 text-[11px] font-semibold whitespace-nowrap"
       title="Chose ESAF's banking agent: ₹2,100 registration, no big investment"><Icon name="account_balance_wallet" className="text-[13px]" />Interested in ESAF</span>
   : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-[11px] font-semibold whitespace-nowrap"
@@ -507,8 +510,9 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                   </th>
                   <th className="px-2 py-2 font-normal space-y-1">
                     <select value={col.programme} onChange={e => setColumn('programme', e.target.value)} className={FILTER_INPUT}>
-                      <option value="">SBI and ESAF</option>
+                      <option value="">Every bank</option>
                       <option value="sbi">For SBI</option>
+                      <option value="hdfc">For HDFC</option>
                       <option value="esaf">Interested in ESAF</option>
                     </select>
                     <select value={col.verdict} onChange={e => setColumn('verdict', e.target.value)} className={FILTER_INPUT}>

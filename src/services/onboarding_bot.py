@@ -48,7 +48,7 @@ from sqlalchemy.orm import Session
 from src.models.app_setting import AppSetting
 from src.models.inbox import WhatsAppConversation, WhatsAppMessage
 from src.services import eko_knowledge
-from src.services import bot_messages, campaign_buttons, inbox, pincode_coverage
+from src.services import bank_partners, bot_messages, campaign_buttons, inbox, pincode_coverage
 from src.services.bot_messages import LANGUAGE_NAMES, LANGUAGE_WORDS, MESSAGES, QUESTION_WORDS
 
 logger = logging.getLogger("gmap_scraper.onboarding_bot")
@@ -91,13 +91,16 @@ ESAF_OFFERED = "ESAF_OFFERED"
 ESAF_DETAILS = "ESAF_DETAILS"
 ESAF_INTERESTED = "ESAF_INTERESTED"
 ESAF_DECLINED = "ESAF_DECLINED"
+# A lead an ESAF campaign brought (29 Dec 2026): after education, the ₹2,100 registration
+# (Micro ATM optional) is explained and agreed before the documents.
+ESAF_REGISTRATION = "ESAF_REGISTRATION"
 
 STEP_LABELS = {
     CHOOSE_LANG: "Choosing a language",
     AWAIT_PIN: "Waiting for PIN code",
     AWAIT_EDUCATION: "Asked about education",
     AWAIT_FRANCHISE: "Asked about franchise",
-    NOT_ELIGIBLE: "Below 12th — not eligible",
+    NOT_ELIGIBLE: "Below the education needed — not eligible",
     AWAIT_INVEST: "Asked about investment",
     AWAIT_DOCS: "Asked about documents",
     AWAIT_UPLOAD: "Upload link sent",
@@ -116,6 +119,7 @@ STEP_LABELS = {
     ESAF_DETAILS: "ESAF: details sent",
     ESAF_INTERESTED: "ESAF: interested",
     ESAF_DECLINED: "ESAF: declined",
+    ESAF_REGISTRATION: "ESAF: asked about the ₹2,100 registration",
 }
 
 # Which flow a language choice leads into.
@@ -154,7 +158,19 @@ ESAF_DOCUMENTS = [
      "hint": None, "required": True},
     {"key": "esaf_shop_photo", "label": "Your photo at your shop", "hint": "Turn on location on the camera, if you can",
      "required": True},
-    {"key": "esaf_edu", "label": "Education Certificate, 12th or above (Self Attested)", "hint": None, "required": True},
+    {"key": "esaf_edu", "label": "Education Certificate, 10th or above (Self Attested)", "hint": None, "required": True},
+]
+# HDFC Bank's Customer Service Point (29 Dec 2026): SBI's list without what is SBI's own (an SBI
+# account, IIBF, CIBIL); the bank statement may be from any bank. The team confirms the rest with HDFC.
+HDFC_DOCUMENTS = [
+    {"key": "pan", "label": "PAN Card (Self Attested)", "hint": None, "required": True},
+    {"key": "aadhaar", "label": "Aadhaar Card (Self Attested)", "hint": "Front and back, in one file", "required": True},
+    {"key": "photo", "label": "Passport Size Photo", "hint": None, "required": True},
+    {"key": "edu_12", "label": "Education Certificate (Self Attested)", "hint": None, "required": False},
+    {"key": "hdfc_bank", "label": "Savings/Current Account Statement or Passbook copy (Self Attested)",
+     "hint": None, "required": False},
+    {"key": "police", "label": "Police Verification Certificate (valid) / Application Receipt (Self Attested)",
+     "hint": None, "required": False},
 ]
 
 
@@ -163,8 +179,15 @@ def is_esaf(conv) -> bool:
     return bool(conv is not None and (conv.bot_data or {}).get("esaf") is True)
 
 
+def partner_of(conv) -> str:
+    """The bank the lead is for: "sbi", "hdfc" or "esaf" (bank_partners.of_conversation)."""
+    return bank_partners.of_conversation(conv)
+
+
 def documents_for(conv) -> list:
-    return ESAF_DOCUMENTS if is_esaf(conv) else DOCUMENTS
+    if is_esaf(conv):
+        return ESAF_DOCUMENTS
+    return HDFC_DOCUMENTS if partner_of(conv) == bank_partners.HDFC else DOCUMENTS
 
 
 def required_for(conv) -> list:
@@ -178,7 +201,7 @@ DIGILOCKER_DOCS = [
     {"row": "voter_dl", "key": "dl_digilocker", "eko": "DRIVING_LICENSE", "label": "Driving Licence — from DigiLocker"},
 ]
 DIGILOCKER_AADHAAR = DIGILOCKER_DOCS[0]
-DOCUMENT_LABELS = {d["key"]: d["label"] for d in ESAF_DOCUMENTS + DOCUMENTS + DIGILOCKER_DOCS}
+DOCUMENT_LABELS = {d["key"]: d["label"] for d in HDFC_DOCUMENTS + ESAF_DOCUMENTS + DOCUMENTS + DIGILOCKER_DOCS}
 
 
 def rows_done(keys) -> set:
@@ -237,6 +260,15 @@ _EDU_TYPED = {
              "mba", "btech", "degree", "graduatepostgrad"},
     "other": {"other", "10th", "10", "below12", "none"},
 }
+# ESAF's banking agent needs 10th pass (the user, 29 Dec 2026): its buttons are 10th/12th,
+# Graduate and Below 10th, and 10th or 11th typed is a pass ("10"). 8th or 9th is "other".
+ESAF_EDUCATION_LEVELS = ("10", "grad", "other")
+ESAF_PASSES = ("10", "12", "grad")
+_ESAF_EDU_KEYS = {"10": "edu_10", "grad": "edu_grad", "other": "edu_below10"}
+_ESAF_TYPED_10 = {"10", "10th", "10thpass", "10pass", "matric", "matriculation", "sslc", "dasvi", "11", "11th",
+                  "10vi", "10vin", "highschool"}
+_ESAF_WORDS_10 = ("10th", "10 th", "10 pass", "10vi", "10 vi", "10वी", "10वीं", "दसवीं", "matric", "sslc", "dasvi",
+                  "high school", "11th", "11 th", "11वीं", "દસમું", "ਦਸਵੀਂ", "10ਵੀਂ", "10મું", "10वी ")
 
 START_INTERESTED = "start:interested"
 START_WEBINAR = "start:webinar"
@@ -263,6 +295,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # Kept across a restart of either flow: what the person already told us.
 _REMEMBERED = ("lang", "lang_campaign", "campaign_lang", "webinar")
+# Himachal Pradesh's PIN codes (171xxx to 177xxx), where HDFC's villages are: an HDFC lead there
+# is in the area whatever SBI's branch list says (29 Dec 2026).
+HDFC_PIN_PREFIXES = ("171", "172", "173", "174", "175", "176", "177")
 
 
 def YES_NO(prefix: str, lang: str = "en") -> list:
@@ -535,8 +570,11 @@ def _t(db, conv, key, **fields) -> str:
     # Hindi to someone who writes it in Latin letters: in the same letters.
     if lang == "hi" and (conv.bot_data or {}).get("script") == "latin" and key in bot_messages.HINGLISH:
         text = bot_messages.HINGLISH[key]
-        return text.format(**fields) if fields else text
-    return bot_messages.text(lang, key, **fields)
+        text = text.format(**fields) if fields else text
+    else:
+        text = bot_messages.text(lang, key, **fields)
+    # A text written for SBI names the lead's own bank when an HDFC or ESAF campaign brought them.
+    return bank_partners.for_bank(text, partner_of(conv))
 
 
 def _note_script(conv, msg) -> None:
@@ -588,13 +626,46 @@ def _answer(msg: WhatsAppMessage, prefix: str) -> Optional[bool]:
     return None
 
 
-def education_buttons(lang: str) -> list:
+def education_buttons(lang: str, esaf: bool = False) -> list:
+    if esaf:
+        return [{"id": f"edu:{level}", "title": bot_messages.text(lang, _ESAF_EDU_KEYS[level])}
+                for level in ESAF_EDUCATION_LEVELS]
     return [{"id": f"edu:{level}", "title": bot_messages.text(lang, _EDU_KEYS[level])}
             for level in EDUCATION_LEVELS]
 
 
-def _education_answer(msg: WhatsAppMessage) -> Optional[str]:
-    """12, grad or other, by button or typed; None if this is not an answer."""
+def _esaf_rules(conv) -> bool:
+    """Whether the education question is ESAF's (10th or above): an ESAF campaign's lead. Someone about to be
+    offered ESAF from SBI's flow still answers SBI's buttons (12th, graduate, other), as before."""
+    return partner_of(conv) == bank_partners.ESAF
+
+
+def _education_answer(msg: WhatsAppMessage, esaf: bool = False) -> Optional[str]:
+    """12, grad or other, by button or typed; None if this is not an answer. ESAF's adds 10 (10th or 11th)."""
+    if esaf:
+        if msg.kind == "interactive":
+            tapped = (msg.payload or {}).get("id") or ""
+            level = tapped.split(":", 1)[1] if tapped.startswith("edu:") else None
+            return level if level in ESAF_EDUCATION_LEVELS + ("12",) else None
+        if msg.kind == "text":
+            typed = campaign_buttons.key(msg.body)
+            labels = {campaign_buttons.key(m[_ESAF_EDU_KEYS[lv]]): lv for m in MESSAGES.values()
+                      for lv in ESAF_EDUCATION_LEVELS if _ESAF_EDU_KEYS[lv] in m}
+            if typed in labels:
+                return labels[typed]
+            if typed in _ESAF_TYPED_10:
+                return "10"
+            said = f" {' '.join((msg.body or '').lower().translate(_DIGITS).replace('.', ' ').split())} "
+            found = _education_answer(msg)
+            if found in ("12", "grad"):
+                return found
+            if any(w in said for w in _ESAF_WORDS_10):
+                return "10"
+            numbers = [int(n) for n in re.findall(r"(?<!\d)(\d{1,2})(?!\d)", said)]
+            if found == "other" and numbers and numbers[0] in (10, 11):
+                return "10"
+            return found
+        return None
     if msg.kind == "interactive":
         tapped = (msg.payload or {}).get("id") or ""
         level = tapped.split(":", 1)[1] if tapped.startswith("edu:") else None
@@ -679,6 +750,11 @@ def _begin(db, conv, flow: str, *, outbox_task_context=None, outbox_effect_key: 
         # Not a booking: an invitation to ask, and a way to start when ready.
         _move(conv, GUIDANCE_QA)
         _say(db, conv, _t(db, conv, "guidance_open"), buttons=_interested_button())
+    elif partner_of(conv) == bank_partners.ESAF:
+        # ESAF's banking agent, all over India: no PIN check, education first (29 Dec 2026).
+        _move(conv, AWAIT_EDUCATION)
+        _say(db, conv, _t(db, conv, "ask_education"), buttons=education_buttons(_lang(db, conv), esaf=True),
+             outbox_task_context=outbox_task_context, outbox_effect_key=outbox_effect_key)
     else:
         _move(conv, AWAIT_PIN, pin_attempts=0)
         _say(db, conv, _t(db, conv, "ask_pin"),
@@ -752,11 +828,13 @@ def _afford_reply(db: Session, conv: WhatsAppConversation, msg) -> bool:
     """
     "Paise nahi hain", "free na hoy to nahi karna", at any step: ESAF Small Finance Bank is
     offered there and then or, when the bot does not know their education yet, that is asked
-    first (ESAF too needs 12th pass). Not where ESAF is already offered or done with, after
-    documents, or for someone below 12th. True if handled.
+    first (ESAF needs 10th pass). Not where ESAF is already offered or done with, after
+    documents, or for someone below 12th. Not for an HDFC or ESAF campaign's lead either (their
+    journeys ask no investment). True if handled.
     """
-    if conv.bot_step in (ESAF_OFFERED, ESAF_DETAILS, ESAF_INTERESTED, ESAF_DECLINED, SUBMITTED, NOT_ELIGIBLE) \
-            or (conv.bot_data or {}).get("esaf"):
+    if conv.bot_step in (ESAF_OFFERED, ESAF_DETAILS, ESAF_INTERESTED, ESAF_DECLINED, SUBMITTED, NOT_ELIGIBLE,
+                         ESAF_REGISTRATION) \
+            or (conv.bot_data or {}).get("esaf") or partner_of(conv) != bank_partners.SBI:
         return False
     said = message_text(msg) if msg.kind == "text" or getattr(msg, "voice", False) else ""
     if not cannot_afford(said):
@@ -765,7 +843,7 @@ def _afford_reply(db: Session, conv: WhatsAppConversation, msg) -> bool:
     lang = _lang(db, conv)
     note = f"Said they cannot invest: “{said[:200]}”"
     logger.info(f"onboarding_bot event=CANNOT_AFFORD phone=...{conv.phone[-4:]} step={conv.bot_step}")
-    if (conv.bot_data or {}).get("education") in ("12", "grad"):
+    if (conv.bot_data or {}).get("education") in ESAF_PASSES:
         _offer_esaf(db, conv, lang, note)
     else:
         _move(conv, AWAIT_EDUCATION, esaf_pending=True)
@@ -1137,6 +1215,52 @@ def _ask_esaf_documents(db, conv, lang, record: bool = True):
         handover.record(db, conv, "int_esaf", "bot", note="Wants to register as an ESAF banking agent")
 
 
+def campaign_partner(db: Session, phone: str) -> str:
+    """The bank the newest campaign this number was sent was written for: SBI when it names none."""
+    try:
+        found = latest_send(db, phone)
+    except Exception:  # noqa: BLE001 — a lookup that fails leaves the lead SBI's, as before
+        return bank_partners.SBI
+    return bank_partners.of_template(found[1]) if found else bank_partners.SBI
+
+
+def _note_partner(db, conv) -> None:
+    """Remember which bank's campaign brought the lead (29 Dec 2026); SBI's chats carry nothing new."""
+    partner = campaign_partner(db, conv.phone)
+    if partner == bank_partners.SBI:
+        return
+    data = {**(conv.bot_data or {}), "partner": partner}
+    if partner == bank_partners.ESAF:
+        data["esaf"] = True
+    conv.bot_data = data
+
+
+def _ask_esaf_registration(db, conv, lang, level: str):
+    """An ESAF lead with 10th or above: the ₹2,100 registration and the optional Micro ATM, then "OK?"."""
+    _move(conv, ESAF_REGISTRATION, education=level)
+    _say(db, conv, _t(db, conv, "esaf_registration"), buttons=YES_NO("esafreg", lang))
+
+
+def _after_education(db, conv, lang, level: str) -> None:
+    """What follows a usable education answer, by the lead's bank."""
+    partner = partner_of(conv)
+    if partner == bank_partners.ESAF:
+        _ask_esaf_registration(db, conv, lang, level)
+    elif partner == bank_partners.HDFC:
+        # HDFC's journey asks no investment (29 Dec 2026): straight to its documents.
+        _move(conv, AWAIT_DOCS, education=level)
+        _say(db, conv, _t(db, conv, "ask_docs", documents=document_list(lang, documents_for(conv))),
+             buttons=YES_NO("docs", lang))
+        # The team hears of it as ESAF's do: a call about HDFC's CSP, then its documents.
+        from src.services import handover
+        handover.record(db, conv, "int_hdfc", "bot", note="HDFC campaign: answered education, documents asked")
+    else:
+        # One question now covers the investment and the franchise
+        # (the user's choice, 2026-10-14).
+        _move(conv, AWAIT_INVEST, education=level)
+        _ask_invest(db, conv, lang)
+
+
 def _start(db, conv, msg, flow: str, *, outbox_task_context=None):
     """A campaign button was tapped: start that flow, asking the language if not known."""
     # Tapping Interested again is asking to hear from us: off the do-not-message list.
@@ -1150,6 +1274,7 @@ def _start(db, conv, msg, flow: str, *, outbox_task_context=None):
     # us (their language, their webinar answer) is kept.
     kept = {k: v for k, v in (conv.bot_data or {}).items() if k in _REMEMBERED}
     conv.bot_data = {**kept, "trigger": msg.body}
+    _note_partner(db, conv)
     if flow == WEBINAR:
         # Decided once, when the button is tapped, so a reminder or the
         # question asked again later names the same day.
@@ -1202,12 +1327,15 @@ def _on_pin(db, conv, msg):
     result = pincode_coverage.check(db, pin)
     logger.info(f"onboarding_bot event=PIN_CHECKED pin={pin} result={result['status']} "
                 f"km={result.get('distance_km')}")
-    if result["status"] == "unknown":
+    hdfc_area = partner_of(conv) == bank_partners.HDFC and pin.startswith(HDFC_PIN_PREFIXES)
+    if result["status"] == "unknown" and not hdfc_area:
         _pin_failed(db, conv, _t(db, conv, "unknown_pin", pin=pin))
         return
 
     coverage = {k: result.get(k) for k in ("pincode", "nearest_pincode", "distance_km", "place")}
     coverage["served"] = result["status"] == "served"
+    if partner_of(conv) == bank_partners.HDFC and pin.startswith(HDFC_PIN_PREFIXES):
+        coverage["served"] = True
     # A real PIN outside our SBI branch area no longer ends the journey (the
     # user, 2026-10-23): they carry on, and are kept with the qualified leads as
     # "Not qualified for SBI branch code", for another proposal (BT, HDFC...).
@@ -1463,6 +1591,9 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, out
     if not (conv.bot_data or {}).get("campaign"):
         # Remembered, so the chat is never shown as an enquiry of their own (handover.bot_disposition).
         conv.bot_data = {**(conv.bot_data or {}), "campaign": True}
+        if not conv.bot_step and "partner" not in (conv.bot_data or {}):
+            # Their bank, from the campaign, so even the greeting names it (29 Dec 2026).
+            _note_partner(db, conv)
 
     # A file that can carry malware (a .zip, a program...) is blocked, not
     # answered: the chat goes to a person with a ticket, so the team knows.
@@ -1561,8 +1692,9 @@ def _answers_the_step(conv, msg) -> bool:
     if step == AWAIT_PIN:
         return msg.kind == "text" and pincode_coverage.extract_pincode(msg.body) is not None
     if step in (AWAIT_EDUCATION, NOT_ELIGIBLE):
-        return _education_answer(msg) is not None
-    prefix = {AWAIT_FRANCHISE: "franchise", AWAIT_INVEST: "invest", AWAIT_DOCS: "docs", AWAIT_UPLOAD: "docs"}.get(step)
+        return _education_answer(msg, _esaf_rules(conv)) is not None
+    prefix = {AWAIT_FRANCHISE: "franchise", AWAIT_INVEST: "invest", AWAIT_DOCS: "docs", AWAIT_UPLOAD: "docs",
+              ESAF_REGISTRATION: "esafreg"}.get(step)
     return bool(prefix) and _answer(msg, prefix) is not None
 
 
@@ -1772,24 +1904,26 @@ def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict, *, outbox_t
             _fallback(db, conv, _t(db, conv, "bad_pin"))
 
     elif step == AWAIT_EDUCATION:
-        level = _education_answer(msg)
-        if level == "other":
+        esaf = _esaf_rules(conv)
+        level = _education_answer(msg, esaf)
+        if level == "other" and partner_of(conv) == bank_partners.HDFC:
+            # HDFC's education rule is not confirmed yet (29 Dec 2026): recorded, and they carry on.
+            _understood(conv)
+            _after_education(db, conv, lang, level)
+        elif level == "other":
             _understood(conv)
             _move(conv, NOT_ELIGIBLE, education=level)
-            _say(db, conv, _t(db, conv, "not_eligible"))
+            _say(db, conv, _t(db, conv, "esaf_not_eligible" if esaf else "not_eligible"))
         elif level and (conv.bot_data or {}).get("esaf_pending"):
             # They already said they cannot afford SBI's kiosk: ESAF straight away.
             _understood(conv)
             _move(conv, AWAIT_EDUCATION, education=level)
             _offer_esaf(db, conv, lang, "Said they cannot invest, before the education question")
         elif level:
-            # One question now covers the investment and the franchise
-            # (the user's choice, 2026-10-14).
             _understood(conv)
-            _move(conv, AWAIT_INVEST, education=level)
-            _ask_invest(db, conv, lang)
+            _after_education(db, conv, lang, level)
         else:
-            _fallback(db, conv, _t(db, conv, "ask_education"), buttons=education_buttons(lang))
+            _fallback(db, conv, _t(db, conv, "ask_education"), buttons=education_buttons(lang, esaf))
 
     elif step == AWAIT_FRANCHISE:
         # No longer asked on its own; kept for anyone left at this step
@@ -1843,19 +1977,38 @@ def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict, *, outbox_t
         # Told earlier that we are not near them: writing again, they now carry on
         # with the education question like anyone else (2026-10-23).
         _move(conv, AWAIT_EDUCATION)
-        _say(db, conv, _t(db, conv, "ask_education"), buttons=education_buttons(_lang(db, conv)))
+        _say(db, conv, _t(db, conv, "ask_education"), buttons=education_buttons(_lang(db, conv), _esaf_rules(conv)))
 
     elif step == NOT_ELIGIBLE:
         # Someone who tapped "Other" by mistake, or wrote "10" and then
         # their real level, can still answer again: a 12th/Diploma or a
         # degree carries on to the next question.
-        level = _education_answer(msg)
-        if level and level != "other":
+        esaf = _esaf_rules(conv)
+        level = _education_answer(msg, esaf)
+        if level and level != "other" and (conv.bot_data or {}).get("esaf_pending"):
             _understood(conv)
-            _move(conv, AWAIT_INVEST, education=level)
-            _ask_invest(db, conv, lang)
+            _move(conv, AWAIT_EDUCATION, education=level)
+            _offer_esaf(db, conv, lang, "Said they cannot invest, before the education question")
+        elif level and level != "other":
+            _understood(conv)
+            _after_education(db, conv, lang, level)
         else:
-            _fallback(db, conv, _t(db, conv, "not_eligible"))
+            _fallback(db, conv, _t(db, conv, "esaf_not_eligible" if esaf else "not_eligible"))
+
+    elif step == ESAF_REGISTRATION:
+        answer = _answer(msg, "esafreg")
+        if answer is True:
+            _understood(conv)
+            _move(conv, ESAF_REGISTRATION, registration_ok=True)
+            _ask_esaf_documents(db, conv, lang)
+        elif answer is False:
+            _understood(conv)
+            # Still ESAF's lead (their documents and journey stay ESAF's); the team may call.
+            _move(conv, ESAF_DECLINED, registration_ok=False)
+            _say(db, conv, _t(db, conv, "esaf_no"))
+        else:
+            _fallback(db, conv, _t(db, conv, "remind_choice") + "\n\n" + _t(db, conv, "esaf_registration"),
+                      buttons=YES_NO("esafreg", lang))
 
     elif step == ESAF_OFFERED:
         answer = _answer(msg, "esaf")
@@ -1907,7 +2060,7 @@ def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict, *, outbox_t
 # Steps where the bot is waiting for an answer; someone who goes quiet at one
 # of these is nudged (see nudges.py).
 NUDGE_STEPS = (CHOOSE_LANG, AWAIT_PIN, AWAIT_EDUCATION, AWAIT_FRANCHISE, AWAIT_INVEST,
-               AWAIT_DOCS, AWAIT_UPLOAD)
+               AWAIT_DOCS, AWAIT_UPLOAD, ESAF_REGISTRATION)
 
 
 def pending_question(db: Session, conv: WhatsAppConversation):
@@ -1929,7 +2082,9 @@ def pending_question(db: Session, conv: WhatsAppConversation):
     if step == AWAIT_PIN:
         return _t(db, conv, "bad_pin"), {}
     if step == AWAIT_EDUCATION:
-        return _t(db, conv, "ask_education"), {"buttons": education_buttons(lang)}
+        return _t(db, conv, "ask_education"), {"buttons": education_buttons(lang, _esaf_rules(conv))}
+    if step == ESAF_REGISTRATION:
+        return _t(db, conv, "esaf_registration"), {"buttons": YES_NO("esafreg", lang)}
     if step == AWAIT_FRANCHISE:
         return _t(db, conv, "ask_franchise"), {"buttons": YES_NO("franchise", lang)}
     if step == AWAIT_INVEST:
@@ -1959,7 +2114,7 @@ def documents_submitted(db: Session, conv: WhatsAppConversation) -> WhatsAppMess
     # A ticket for the team too (18 Nov 2026): documents to check and a call to make, kept
     # open until someone presses "Question resolved".
     from src.services import tickets
-    programme = "ESAF" if is_esaf(conv) else "SBI"
+    programme = {bank_partners.ESAF: "ESAF", bank_partners.HDFC: "HDFC"}.get(partner_of(conv), "SBI")
     flag(conv, f"Documents uploaded ({programme}). Check them, then follow the next step in the documents email.")
     tickets.raise_or_update(db, conv)
     return _say(db, conv, _t(db, conv, "thanks"))

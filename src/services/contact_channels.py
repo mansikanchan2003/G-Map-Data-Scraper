@@ -24,7 +24,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from src.models.inbox import FollowUp, WhatsAppConversation
-from src.services import inbox, nudge_messages, nudge_templates, reply_language
+from src.services import bank_partners, inbox, nudge_messages, nudge_templates, reply_language
 
 logger = logging.getLogger("gmap_scraper.contact_channels")
 
@@ -74,6 +74,8 @@ class WhatsAppNudge(Channel):
             turn = (db.query(FollowUp).filter(FollowUp.phone == conv.phone, FollowUp.purpose == f.purpose,
                                               FollowUp.sent_at.isnot(None)).count())
             body = learning_loop.pick(db, f.purpose, variant, body, turn)
+            # An HDFC or ESAF lead hears of their own bank, not SBI (29 Dec 2026).
+            body = bank_partners.for_bank(body, bank_partners.of_conversation(conv))
             msg = inbox.send(db, conv.phone, body, sent_by="bot")
         else:
             theirs = variant
@@ -86,6 +88,12 @@ class WhatsAppNudge(Channel):
             if tmpl is None:
                 return Outcome(ok=False, waiting=True, language=theirs,
                                error="Their 24-hour window is shut and this nudge's template is not approved by Meta yet")
+            partner = bank_partners.of_conversation(conv)
+            if partner != bank_partners.SBI and "SBI" in (tmpl.body or body):
+                # A template is sent as Meta approved it, so it cannot be changed to name their bank.
+                return Outcome(ok=False, waiting=True, language=theirs,
+                               error=f"Their 24-hour window is shut and this nudge's approved template names SBI; "
+                                     f"no {bank_partners.get(partner).short} version is approved yet")
             # The thread shows the template's own words: the utility (v2) wording may differ.
             msg = inbox.send_template(db, conv.phone, tmpl.meta_template_name, tmpl.language_code,
                                       tmpl.body or body, sent_by="bot")

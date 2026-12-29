@@ -39,7 +39,7 @@ from src.models.whatsapp import (
     WhatsAppButtonClick, WhatsAppCampaign, WhatsAppCampaignRecipient,
     WhatsAppLinkClick, WhatsAppTemplate, HUMAN_LINK_CLICK,
 )
-from src.services import agent_telemetry, eko_knowledge
+from src.services import agent_telemetry, bank_partners, eko_knowledge, partner_copy
 from src.services import campaign_buttons, creative_brief, image_prompts, poster_renderer, real_photos, variety
 from src.services.gemini_client import GeminiClient, GeminiError, ImageUnavailable
 
@@ -383,7 +383,7 @@ def assign_angles(count: int, tried_keys: dict) -> List[str]:
     Chosen here rather than left to the model: asked only to differ, it wrote
     two variants on the same idea. Ties keep the menu's order.
     """
-    menu = list(creative_brief.ANGLES)
+    menu = list(partner_copy.current().angles)
     return sorted(menu, key=lambda k: (tried_keys.get(k, 0), menu.index(k)))[:count]
 
 
@@ -417,11 +417,12 @@ MISTAKES_HEADING = (
 def poster_spec(language_name: str) -> str:
     """The poster text the model is asked for, as it appears in the answer's JSON shape."""
     icons = ", ".join(creative_brief.BENEFIT_ICONS)
+    bank = partner_copy.current()
     return f"""  "poster": {{
     "headline_line1": "first headline line, about 3 words",
     "headline_line2": "second headline line, about 3 words",
     "headline_highlight": "a phrase copied exactly from headline_line2 to colour yellow",
-    "subline": "one sentence, at most 110 characters, naming Eko, SBI and Kiosk Operator / CSP",
+    "subline": "one sentence, at most 110 characters, naming {bank.subline_names}",
     "callout": "one punchy sentence for a dark box, at most 80 characters",
     "callout_highlight": "a phrase copied exactly from callout to colour yellow",
     "benefits_title": "the equivalent of 'You will get', at most 18 characters",
@@ -429,8 +430,8 @@ def poster_spec(language_name: str) -> str:
     "cta": "the equivalent of 'Apply today', at most 22 characters",
     "opportunity_title": "at most 32 characters",
     "opportunity_text": "at most 110 characters",
-    "sign_title": "'Customer Service Point' as written on SBI signboards in {language_name}",
-    "bank_name": "'State Bank of India' as written in {language_name}",
+    "sign_title": "{bank.sign_title_hint.format(language_name=language_name)}",
+    "bank_name": "{bank.bank_name_hint.format(language_name=language_name)}",
     "phone_label": "the equivalent of 'Call / WhatsApp:', at most 24 characters",
     "web_label": "the equivalent of 'Apply now:', at most 24 characters"
   }}"""
@@ -482,9 +483,10 @@ def prompt_context(references: List[str], performance: List[dict], history: dict
     record and its "why": what each part was and how many tokens it took.
     """
     c = agent_telemetry.chunk
-    out = [c("facts", "\n".join(creative_brief.FACTS), "creative_brief.FACTS"),
-           c("creator_pack", eko_knowledge.agent_section(), "eko_knowledge"),
-           c("rules", "\n".join(creative_brief.COPY_RULES), "creative_brief.COPY_RULES")]
+    bank = partner_copy.current()
+    out = [c("facts", "\n".join(bank.facts), "creative_brief.FACTS"),
+           c("creator_pack", bank.knowledge or eko_knowledge.agent_section(), "eko_knowledge"),
+           c("rules", "\n".join(bank.copy_rules), "creative_brief.COPY_RULES")]
     out += [c("approved_example", r, f"example {i}") for i, r in enumerate(references, 1)]
     out += [c("performance", f"{p['name']}: {p.get('angle_key') or ''}", p.get("template_id")) for p in performance[:12]]
     out += [c("rejected_draft", f"{r['angle']}: {r['reason']}") for r in history.get("rejected") or []]
@@ -523,21 +525,22 @@ def _copy_prompt(state: str, language_code: str, angles: List[str], brief: Optio
 
     refs = "\n\n---\n\n".join(references) or f"(no approved {lang['name']} template yet)"
     bullets = lambda items: "\n".join(f"- {i}" for i in items) or "- (none)"
+    bank = partner_copy.current()
 
-    return f"""You are the copywriter for Eko's WhatsApp outreach. You write WhatsApp marketing templates, and the text for the poster image that heads each one, inviting people in {state} to become SBI Kiosk Operators with Eko.
+    return f"""You are the copywriter for Eko's WhatsApp outreach. You write WhatsApp marketing templates, and the text for the poster image that heads each one, inviting people in {state} to become {bank.operators} with Eko.
 
 Write {count} variant(s) in {lang['name']} ({lang['script']} script), in this order, each built around its own assigned angle — the single idea it bets on. The results will be compared per angle, so every part of a variant (headline, callout, body, photo) must serve its angle, and variants must not blur into each other:
-{chr(10).join(f"{i}. {k}: {creative_brief.ANGLES[k]}" for i, k in enumerate(angles, 1))}
+{chr(10).join(f"{i}. {k}: {bank.angles[k]}" for i, k in enumerate(angles, 1))}
 
 {variety_text}
 
 FACTS — the only claims allowed:
-{bullets(creative_brief.FACTS)}
+{bullets(bank.facts)}
 
-{eko_knowledge.agent_section()}
+{bank.knowledge or eko_knowledge.agent_section()}
 
 RULES:
-{bullets(creative_brief.COPY_RULES)}
+{bullets(bank.copy_rules)}
 
 {GRAMMAR_HEADING.format(lang=lang['name'])}
 {refs}
@@ -598,7 +601,7 @@ def clean_poster(poster: Optional[dict], fix) -> None:
 
 def set_fixed_labels(variant: dict, language_code: str) -> dict:
     """Puts the language's fixed poster labels in place of what the model wrote."""
-    labels = creative_brief.POSTER_LABELS.get(language_code)
+    labels = partner_copy.current().poster_labels.get(language_code)
     poster = variant.get("poster")
     if labels and isinstance(poster, dict):
         poster.update(labels)
@@ -667,8 +670,7 @@ def fix_scripts(client: GeminiClient, variant: dict, language_code: str, errors:
             f"letters from another script in it (Hindi, Punjabi, Bengali...) or none of {lang['script']}. "
             f"Rewrite each value entirely in {lang['name']} ({lang['script']} script), keeping its meaning, "
             "its length and any *asterisks*, emoji, numbers, phone numbers and {{blanks}} exactly as they are. "
-            "Only these words may stay in Latin letters: Eko, SBI, Kiosk, CSP, Customer Service Point, "
-            "WhatsApp, PMJDY, PMJJBY, PMSBY, APY.\n\nPROBLEMS:\n"
+            f"Only these words may stay in Latin letters: {partner_copy.current().latin_words}.\n\nPROBLEMS:\n"
             + "\n".join(f"- {e}" for e in errors if script_fields([e]))
             + "\n\nVALUES:\n" + json.dumps(wrong, ensure_ascii=False, indent=1)
             + '\n\nAnswer with JSON only: an object with the same keys and the rewritten values.'
@@ -751,6 +753,11 @@ def validate_copy(variant: dict, language_code: str) -> List[str]:
         errors.append("body contains a {{placeholder}}; none are allowed")
     if "**" in body:
         errors.append(DOUBLE_ASTERISK)
+    # What the bank this is for must never say (HDFC: no figures; ESAF: no "zero investment"). None for SBI.
+    errors += [f"body {p}" for p in partner_copy.problems(body)]
+    poster_words = [str(v) for k, v in poster.items() if isinstance(v, str) and k in POSTER_FIELDS]
+    poster_words += [b.get("text") or "" for b in poster.get("benefits") or [] if isinstance(b, dict)]
+    errors += [f"poster {p}" for p in partner_copy.problems(" | ".join(poster_words))]
     if len(variant.get("footer") or "") > FOOTER_LIMIT:
         errors.append(f"footer is longer than {FOOTER_LIMIT} characters")
     for key in ("apply_button",):
@@ -801,7 +808,7 @@ def _unsupported_claims(client: GeminiClient, variant: dict) -> List[str]:
     texts += [b.get("text") or "" for b in poster.get("benefits") or []]
     prompt = (
         "You are checking marketing copy for factual accuracy. The ONLY facts that may be claimed are:\n"
-        + "\n".join(f"- {f}" for f in creative_brief.FACTS)
+        + "\n".join(f"- {f}" for f in partner_copy.current().facts)
         + "\n\nGeneral encouragement, greetings and calls to action are fine. Blanks written like "
         "{{name}}, {{category}} or {{link}} are filled in per recipient later ({{link}} becomes the "
         "apply link) and are never claims. Names written in the local language — the bank (e.g. "
@@ -838,7 +845,7 @@ def _write_copy(client: GeminiClient, prompt: str, angles: List[str], language_c
             repair = (
                 f"{prompt}\n\nYou wrote this variant:\n{json.dumps(variant, ensure_ascii=False)}\n\n"
                 f"It has these problems:\n" + "\n".join(f"- {e}" for e in errors) +
-                f"\n\nKeep its angle ({angle_key}: {creative_brief.ANGLES[angle_key]}). "
+                f"\n\nKeep its angle ({angle_key}: {partner_copy.current().angles[angle_key]}). "
                 "Return the corrected variant in the same JSON shape, as {\"variants\": [ ... one item ... ]}."
             )
             again = set_fixed_labels(
@@ -974,7 +981,8 @@ def _apply_url() -> str:
 def _render_into(tmpl: WhatsAppTemplate, poster: dict, photo: bytes, photo_mime: str,
                  layout: Optional[str] = None) -> None:
     layout = layout or (tmpl.generation or {}).get("layout") or "classic"
-    image = poster_renderer.render(poster, tmpl.language_code, photo, photo_mime, layout)
+    with bank_partners.using(bank_partners.of_template(tmpl)):
+        image = poster_renderer.render(poster, tmpl.language_code, photo, photo_mime, layout)
     media_id = _save_media(image, ".jpg")
     tmpl.header_type = "IMAGE"
     tmpl.header_content = json.dumps({"source_type": "upload", "media_id": media_id})
@@ -1008,7 +1016,8 @@ def text_photo_prompt(scene: str, state: str, phrase: str, language_code: str,
 def _text_photo_passes(check: dict, phrase: str) -> bool:
     # The match is decided here, not by the model: it compares what it read
     # with the phrase letter by letter, vowel signs included.
-    stray = re.sub(r"\b(SBI|Eko)\b", "", check.get("other_text") or "", flags=re.I)
+    brand = re.escape(partner_copy.current().brand_word)
+    stray = re.sub(rf"\b(SBI|Eko|{brand})\b", "", check.get("other_text") or "", flags=re.I)
     return (_letters(check.get("sign_text")) == _letters(phrase)
             and not _letters(stray)
             and bool(check.get("photorealistic"))
@@ -1044,6 +1053,9 @@ def _real_photo_header(tmpl: WhatsAppTemplate, variant: dict, state: str) -> Opt
     """The poster on the next real photo for the state; None when there is none."""
     if not (_has_poster(variant) and tmpl.language_code in creative_brief.LANGUAGES):
         return None
+    if not partner_copy.get(bank_partners.of_template(tmpl)).use_real_photos:
+        # The team's real CSP photos show SBI's signage: not for another bank's poster.
+        return None
     avoid = variant.get("photo_media_id") if variant.get("image_mode") == "real_photo" else None
     picked = image_prompts.with_db(lambda db: _picked(real_photos.pick(db, state, avoid)))
     if not picked:
@@ -1066,6 +1078,12 @@ def _picked(row) -> Optional[tuple]:
 
 
 def _make_header(client: GeminiClient, tmpl: WhatsAppTemplate, variant: dict, state: str) -> dict:
+    """The header image, for the bank the draft is for; see _make_header_for_bank."""
+    with bank_partners.using(bank_partners.of_template(tmpl)):
+        return _make_header_for_bank(client, tmpl, variant, state)
+
+
+def _make_header_for_bank(client: GeminiClient, tmpl: WhatsAppTemplate, variant: dict, state: str) -> dict:
     """
     Makes the header image once the copy is written, and returns what to
     record about it.
@@ -1195,8 +1213,22 @@ def _park_for_photo(tmpl: WhatsAppTemplate, gen: dict, error: ImageUnavailable) 
                 f"retry_at={retry_at.isoformat()} waits={waits}")
 
 
-def create_placeholders(db: Session, state: str, count: int, brief: Optional[str]) -> List[WhatsAppTemplate]:
-    language_code = creative_brief.language_for_state(state)
+def partner_of(template_ids: List[str]) -> str:
+    """The bank a round of drafts is for (they share one); SBI when they name none."""
+    from src.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        row = db.query(WhatsAppTemplate).filter(WhatsAppTemplate.template_id.in_(template_ids)).first()
+        return bank_partners.of_template(row)
+    finally:
+        db.close()
+
+
+def create_placeholders(db: Session, state: str, count: int, brief: Optional[str],
+                        partner: Optional[str] = None) -> List[WhatsAppTemplate]:
+    partner = bank_partners.normalise(partner)
+    language_code = partner_copy.get(partner).default_language or creative_brief.language_for_state(state)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
     rows = []
     for _ in range(count):
@@ -1210,7 +1242,8 @@ def create_placeholders(db: Session, state: str, count: int, brief: Optional[str
             status=GENERATING,
             origin="agent",
             target_state=state,
-            generation={"brief": brief},
+            # The bank it is for (29 Dec 2026); SBI's drafts carry none, as before.
+            generation={"brief": brief, **({"partner": partner} if partner != bank_partners.SBI else {})},
         )
         db.add(t)
         rows.append(t)
@@ -1219,6 +1252,12 @@ def create_placeholders(db: Session, state: str, count: int, brief: Optional[str
 
 
 def run_generation(template_ids: List[str], state: str, brief: Optional[str]) -> None:
+    """Template Writer parent, for the drafts' bank; see _run_generation."""
+    with bank_partners.using(partner_of(template_ids)):
+        _run_generation(template_ids, state, brief)
+
+
+def _run_generation(template_ids: List[str], state: str, brief: Optional[str]) -> None:
     """Template Writer parent: delegates text, validation and image stages.
 
     Placeholder rows remain the durable record. Image-unavailable drafts use
@@ -1522,6 +1561,11 @@ def apply_poster_edit(tmpl: WhatsAppTemplate, gen: dict, poster: dict) -> None:
     first wrote is kept the first time, so past_mistakes can show it the
     corrections; drafts made before that was recorded start from here.
     """
+    with bank_partners.using(bank_partners.of_generation(gen)):
+        _apply_poster_edit(tmpl, gen, poster)
+
+
+def _apply_poster_edit(tmpl: WhatsAppTemplate, gen: dict, poster: dict) -> None:
     if "agent_poster" not in gen and gen.get("poster"):
         gen["agent_poster"] = json.loads(json.dumps(gen["poster"]))
     merged = {**(gen.get("poster") or {}), **poster}
@@ -1550,6 +1594,13 @@ def poster_corrections(gen: dict) -> List[tuple]:
 
 def update_draft(db: Session, tmpl: WhatsAppTemplate, body: Optional[str], footer: Optional[str],
                  buttons: Optional[dict], poster: Optional[dict]) -> List[str]:
+    """A reviewer's edit, checked against the rules of the bank the draft is for; see _update_draft."""
+    with bank_partners.using(bank_partners.of_template(tmpl)):
+        return _update_draft(db, tmpl, body, footer, buttons, poster)
+
+
+def _update_draft(db: Session, tmpl: WhatsAppTemplate, body: Optional[str], footer: Optional[str],
+                  buttons: Optional[dict], poster: Optional[dict]) -> List[str]:
     """
     Applies a reviewer's edits and re-renders the poster when its text changed.
     Returns validation problems; the edit is saved either way, so a reviewer

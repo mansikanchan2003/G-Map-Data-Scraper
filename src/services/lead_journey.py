@@ -27,7 +27,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.models.inbox import AttentionTicket, ChatActivity, FollowUp, WhatsAppConversation, WhatsAppMessage
-from src.services import bot_messages, dispositions as dz, inbox
+from src.services import bank_partners, bot_messages, dispositions as dz, inbox
 
 # The stages of DISHA's part, in order; the progress bar is how far along them a lead got.
 FUNNEL = ["campaign", "interested", "language", "pin", "education", "investment", "docs_ready", "uploaded",
@@ -36,6 +36,16 @@ FUNNEL_LABELS = {
     "campaign": "Campaign reached", "interested": "Interested", "language": "Language", "pin": "PIN code",
     "education": "Education", "investment": "Investment", "docs_ready": "Documents ready",
     "uploaded": "Documents uploaded", "handed_over": "Handed to Eko Acquisition",
+    "registration": "Registration ₹2,100 agreed",
+}
+# Each bank's journey (29 Dec 2026). ESAF's banking agent, all over India: no PIN code and no
+# investment step; education (10th or above), then the ₹2,100 registration. HDFC's Customer
+# Service Point, in Himachal's villages: the PIN code, education, then straight to the documents.
+FUNNELS: Dict[str, List[str]] = {
+    "sbi": FUNNEL,
+    "esaf": ["campaign", "interested", "language", "education", "registration", "docs_ready", "uploaded",
+             "handed_over"],
+    "hdfc": ["campaign", "interested", "language", "pin", "education", "docs_ready", "uploaded", "handed_over"],
 }
 
 # A bot message, by the text it was written from: (stage reached, what the lead did, our action, tone).
@@ -58,7 +68,33 @@ STEP_OF: Dict[str, tuple] = {
     # Since 11 Nov 2026 the cannot-invest reply offers ESAF's banking agent instead.
     "esaf_offer": ("not_investing", "Cannot invest right now",
                    "Offered ESAF Small Finance Bank's banking agent (no big investment)", "negative"),
+    "esaf_registration": ("education", "Met the education requirement (10th or above)",
+                          "Explained the ₹2,100 registration (Micro ATM ₹1,300 + GST optional) and asked "
+                          "whether they agree", "positive"),
+    "esaf_not_eligible": ("not_eligible", "Did not meet the education requirement (10th)", "Told them politely",
+                          "negative"),
 }
+# The same bot messages mean a different step in an HDFC or ESAF campaign's journey.
+STEP_OF_PROGRAMME: Dict[str, Dict[str, tuple]] = {
+    "esaf": {
+        "ask_education": ("language", "Chose their language", "Asked about their education", "positive"),
+        "ask_docs": ("registration", "Agreed to the ₹2,100 registration", "Asked whether their documents are ready",
+                     "positive"),
+    },
+    "hdfc": {
+        "ask_docs": ("education", "Answered the education question", "Asked whether their documents are ready",
+                     "positive"),
+    },
+}
+
+
+def journey_programme(conv: WhatsAppConversation) -> str:
+    """Whose journey this is: the bank of the campaign that reached them (someone who moved from SBI
+    to ESAF after the investment question keeps SBI's journey, the steps they went through)."""
+    data = conv.bot_data or {}
+    key = bank_partners.normalise(data.get("partner"))
+    return key if key in FUNNELS else "sbi"
+
 # Bot messages that are events rather than steps: (what happened, our action).
 EVENT_OF: Dict[str, tuple] = {
     "nudge": ("Went quiet for an hour", "Sent a reminder with the same question"),
@@ -93,8 +129,11 @@ def _prefixes() -> Dict[str, List[str]]:
             head = text.split("{", 1)[0].strip()
             # The first line is enough, and stays the same whatever is filled in below it.
             head = head.split("\n", 1)[0].strip()[:60]
-            if len(head) >= 12 and head not in out[key]:
-                out[key].append(head)
+            # An HDFC or ESAF lead reads the same text with their bank's name in place of SBI.
+            for variant in (head, *(bank_partners.for_bank(text, b).split("{", 1)[0].strip()
+                                    .split("\n", 1)[0].strip()[:60] for b in ("hdfc", "esaf"))):
+                if len(variant) >= 12 and variant not in out[key]:
+                    out[key].append(variant)
     return out
 
 
@@ -193,6 +232,9 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
 
     steps: List[dict] = []
     reached: Dict[str, str] = {}
+    prog = journey_programme(conv)
+    funnel = FUNNELS[prog]
+    step_of = {**STEP_OF, **STEP_OF_PROGRAMME.get(prog, {})}
 
     def add(kind, key, at, what, action=None, action_at=None, by="bot", tone="neutral", detail=None):
         steps.append({"kind": kind, "key": key, "at": _iso(at), "what": what, "action": action,
@@ -224,16 +266,16 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
             continue
         key = classify(m.body)
         lead_at = last_in.created_at if last_in and not answered_since_in else m.created_at
-        if key in STEP_OF:
-            stage, what, action, tone = STEP_OF[key]
+        if key in step_of:
+            stage, what, action, tone = step_of[key]
             if key == "ask_pin" and "interested" not in reached:
                 stage, what = "interested", "Became interested"
-            if key == "ask_education" and ((conv.bot_data or {}).get("coverage") or {}).get("served") is False:
+            if key == "ask_education" and prog == "sbi" and ((conv.bot_data or {}).get("coverage") or {}).get("served") is False:
                 what, tone = ("Shared a PIN code outside our SBI branch area: not qualified for SBI branch code, "
                               "kept for another proposal"), "neutral"
             if stage == "uploaded" and conv.documents_submitted_at:
                 lead_at = conv.documents_submitted_at
-            if stage in reached and stage in FUNNEL:
+            if stage in reached and stage in funnel:
                 # The same question asked again later: an event, not a new step.
                 add("event", f"again:{stage}", lead_at, None, f"{action} (again)", m.created_at)
             else:
@@ -325,7 +367,7 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
             f"{visit.action} (by {dz.HANDED_TO})", handed_at, by=dz.HANDED_TO, tone="handover")
 
     steps.sort(key=lambda s: (s["at"] or "", 0 if s["kind"] == "stage" else 1))
-    furthest = max((FUNNEL.index(k) for k in reached if k in FUNNEL), default=-1)
+    furthest = max((funnel.index(k) for k in reached if k in funnel), default=-1)
     last_stage = next((s for s in reversed(steps) if s["kind"] == "stage"), None)
     from src.services.handover import current
     now = current(conv, reach)
@@ -338,7 +380,9 @@ def build(db: Session, conv: WhatsAppConversation, *, messages: Optional[List[Wh
         "open": open_items(followups, tickets),
         "dispositions": disposition_actions(conv, activities, followups, tickets, steps, reach=reach),
         "whats_next": whats_next(conv, followups, messages),
-        "funnel": [{"key": k, "label": FUNNEL_LABELS[k], "at": reached.get(k)} for k in FUNNEL],
+        "funnel": [{"key": k, "label": FUNNEL_LABELS[k], "at": reached.get(k)} for k in funnel],
+        # The bank they are with now, for its badge; the funnel above is their campaign's journey.
+        "programme": bank_partners.of_conversation(conv), "journey": prog,
         "furthest": furthest, "outcome": outcome,
         "now": {"label": now["label"], "key": now["key"], "since": now["at"]},
         "last": {"what": last_stage["what"], "at": last_stage["at"]} if last_stage else None,
@@ -743,7 +787,7 @@ def _plainly(conv: WhatsAppConversation, j: dict) -> dict:
     elif j["outcome"] == "closed":
         where = ended["what"] if ended else j["now"]["label"]
     else:
-        where = FUNNEL_LABELS[FUNNEL[j["furthest"]]] if j["furthest"] >= 0 else "Not started"
+        where = j["funnel"][j["furthest"]]["label"] if j["furthest"] >= 0 else "Not started"
     ours = next((s for s in reversed(j["steps"]) if s["action"] and s["tone"] != "planned"), None)
     planned = next((s for s in j["steps"] if s["tone"] == "planned"), None)
     started = next((f["at"] for f in j["funnel"] if f["key"] == "interested" and f["at"]), None)
@@ -755,7 +799,7 @@ def _plainly(conv: WhatsAppConversation, j: dict) -> dict:
         "our_last": {"text": ours["action"], "at": ours["action_at"]} if ours else None,
         "next": {"text": planned["action"], "at": planned["at"]} if planned else None,
         "steps_done": max(j["furthest"], 0),
-        "steps_total": len(FUNNEL) - 1,
+        "steps_total": len(j["funnel"]) - 1,
     }
 
 
@@ -794,7 +838,8 @@ def board(db: Session, limit: int = 200) -> List[dict]:
         # Only those who did something: a campaign that went unanswered is not a lead's journey yet.
         if j["furthest"] < 1 and not any(s["kind"] == "stage" and s["key"] != "campaign" for s in j["steps"]):
             continue
-        row = {k: j[k] for k in ("phone", "name", "furthest", "outcome", "now", "last", "last_activity", "funnel", "open")}
+        row = {k: j[k] for k in ("phone", "name", "furthest", "outcome", "now", "last", "last_activity", "funnel", "open",
+                                  "programme", "journey")}
         row["actions"] = action_counts(j["dispositions"])
         row.update(_plainly(c, j))
         rows.append(row)

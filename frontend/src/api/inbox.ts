@@ -464,6 +464,10 @@ export interface Journey {
   now: { label: string; key: string; since: string };
   last: { what: string; at: string | null } | null;
   last_activity: string | null;
+  /** The bank they are with now (29 Dec 2026). */
+  programme?: 'sbi' | 'hdfc' | 'esaf';
+  /** Whose journey the funnel follows: the bank of the campaign that reached them. */
+  journey?: 'sbi' | 'hdfc' | 'esaf';
 }
 /** A lead in the Lead Journey list: where they are now, the last thing on each side, in plain words. */
 export type JourneyRow = Omit<Journey, 'steps' | 'dispositions' | 'whats_next'> & {

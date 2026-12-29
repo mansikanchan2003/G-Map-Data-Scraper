@@ -207,7 +207,7 @@ def _story(db: Session, conv: WhatsAppConversation) -> List[str]:
                       else "") + ".")
     edu = data.get("education")
     if edu:
-        out.append({"12": "12th/Diploma tak padhe hain.", "grad": "Graduate ya post-graduate hain.",
+        out.append({"10": "10th/11th tak padhe hain.", "12": "12th/Diploma tak padhe hain.", "grad": "Graduate ya post-graduate hain.",
                     "other": "12th se kam: eligible nahi."}.get(edu, f"Education: {edu}."))
     if data.get("can_invest") is not None:
         out.append("₹3–5 lakh invest kar sakte hain." if data["can_invest"] else "Kaha ₹3–5 lakh invest nahi kar sakte.")

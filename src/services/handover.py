@@ -185,12 +185,13 @@ def _log(db: Session, conv: WhatsAppConversation, kind: str, by: str, value: str
 # The two programmes a person can be in, and the disposition that says so (18 Nov 2026).
 # Recording either one, by the bot, a call or a person, moves the chat to that programme:
 # its documents, the upload page and the qualification follow.
-PROGRAMME_DISPOSITIONS = {"int_esaf": "esaf", "int_sbi": "sbi"}
+# HDFC Bank's Customer Service Point joined them on 29 Dec 2026.
+PROGRAMME_DISPOSITIONS = {"int_esaf": "esaf", "int_sbi": "sbi", "int_hdfc": "hdfc"}
 
 
 def programme(conv: WhatsAppConversation) -> str:
-    """"esaf" or "sbi": the programme the chat is in now (SBI unless they chose ESAF)."""
-    return "esaf" if bot.is_esaf(conv) else "sbi"
+    """"esaf", "hdfc" or "sbi": the programme the chat is in now (SBI unless ESAF or HDFC)."""
+    return bot.partner_of(conv)
 
 
 def _set_programme(conv: WhatsAppConversation, wanted: str) -> None:
@@ -198,11 +199,17 @@ def _set_programme(conv: WhatsAppConversation, wanted: str) -> None:
     data = dict(conv.bot_data or {})
     if wanted == "esaf":
         data["esaf"] = True
+        if data.get("partner") == "hdfc":
+            data.pop("partner", None)
+    elif wanted == "hdfc":
+        data.pop("esaf", None)
+        data["partner"] = "hdfc"
     else:
         if data.get("esaf") is True and data.get("can_invest") is False:
             # They had said they could not invest; choosing SBI means the team confirms it again.
             data["can_invest"] = None
         data.pop("esaf", None)
+        data.pop("partner", None)
     if data != (conv.bot_data or {}):
         conv.bot_data = data
         flag_modified(conv, "bot_data")

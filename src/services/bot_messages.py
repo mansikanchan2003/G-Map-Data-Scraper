@@ -1124,7 +1124,7 @@ HINGLISH["not_served"] = _with_offer(HINGLISH["not_served"], "Eko ke paas SBI ke
 # A Banking Agent (BC Agent) of ESAF Small Finance Bank, through Eko's partner Aceware Fintech.
 # No shop rent, stock or big investment ("koi bada investment nahi", not "zero": the user,
 # 11 Nov 2026). The ₹2,100 registration is required for everyone; a Micro ATM device costs
-# ₹1,300 + GST only for those who take one. Only people with 12th or above reach it (the
+# ₹1,300 + GST only for those who take one. Only people with 10th or above reach it (the
 # education question comes first), so education is not listed. No commission figures until
 # the team confirms which table holds. Languages not here fall back to English.
 _ESAF = {
@@ -1395,42 +1395,42 @@ _ESAF = {
     },
 }
 # Someone who says they cannot afford it before the bot knows their education (20 Nov 2026:
-# "free ma na hoy to mane koi contact na karta" went to a person): ESAF needs 12th pass too,
+# "free ma na hoy to mane koi contact na karta" went to a person): ESAF needs 10th pass (12th until 29 Dec 2026),
 # so that is asked first, then ESAF is offered. Languages not here fall back to English.
 _ESAF_FIRST = {
     "en": "Understood. 🙏 There is an option without the ₹3–5 lakh: a Banking Agent of *ESAF Small Finance Bank*. "
-          "You do not have to invest anything, there is only a one-time registration fee of ₹2,100 "
-          "(a Micro ATM device, if you want one, is ₹1,300 + GST). It needs 12th pass or above.",
+          "There is no big investment, only a one-time registration fee of ₹2,100 "
+          "(a Micro ATM device, if you want one, is ₹1,300 + GST). It needs 10th pass or above.",
     "hi": "समझ गए। 🙏 ₹3–5 लाख के बिना भी एक विकल्प है: *ESAF Small Finance Bank* का बैंकिंग एजेंट। "
-          "इसमें कोई निवेश नहीं, बस एक बार ₹2,100 की रजिस्ट्रेशन फ़ीस है (Micro ATM डिवाइस लेना हो तो ₹1,300 + GST)। "
-          "इसके लिए 12वीं पास या उससे ज़्यादा पढ़ाई ज़रूरी है।",
+          "इसमें कोई बड़ा निवेश नहीं, बस एक बार ₹2,100 की रजिस्ट्रेशन फ़ीस है (Micro ATM डिवाइस लेना हो तो ₹1,300 + GST)। "
+          "इसके लिए 10वीं पास या उससे ज़्यादा पढ़ाई ज़रूरी है।",
     "gu": "સમજી ગયા. 🙏 ₹3–5 લાખ વગરનો પણ એક વિકલ્પ છે: *ESAF Small Finance Bank*ના બેંકિંગ એજન્ટ. "
-          "તેમાં કોઈ રોકાણ નથી, ફક્ત એક વાર ₹2,100ની રજિસ્ટ્રેશન ફી છે (Micro ATM ડિવાઇસ લેવું હોય તો ₹1,300 + GST). "
-          "તેના માટે 12મું પાસ કે તેથી વધુ ભણતર જરૂરી છે.",
+          "તેમાં કોઈ મોટું રોકાણ નથી, ફક્ત એક વાર ₹2,100ની રજિસ્ટ્રેશન ફી છે (Micro ATM ડિવાઇસ લેવું હોય તો ₹1,300 + GST). "
+          "તેના માટે 10મું પાસ કે તેથી વધુ ભણતર જરૂરી છે.",
     "pa": "ਸਮਝ ਗਏ। 🙏 ₹3–5 ਲੱਖ ਤੋਂ ਬਿਨਾਂ ਵੀ ਇੱਕ ਵਿਕਲਪ ਹੈ: *ESAF Small Finance Bank* ਦਾ ਬੈਂਕਿੰਗ ਏਜੰਟ। "
-          "ਇਸ ਵਿੱਚ ਕੋਈ ਨਿਵੇਸ਼ ਨਹੀਂ, ਸਿਰਫ਼ ਇੱਕ ਵਾਰ ₹2,100 ਦੀ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਫ਼ੀਸ ਹੈ (Micro ATM ਡਿਵਾਈਸ ਲੈਣਾ ਹੋਵੇ ਤਾਂ "
-          "₹1,300 + GST)। ਇਸ ਲਈ 12ਵੀਂ ਪਾਸ ਜਾਂ ਉਸ ਤੋਂ ਵੱਧ ਪੜ੍ਹਾਈ ਜ਼ਰੂਰੀ ਹੈ।",
+          "ਇਸ ਵਿੱਚ ਕੋਈ ਵੱਡਾ ਨਿਵੇਸ਼ ਨਹੀਂ, ਸਿਰਫ਼ ਇੱਕ ਵਾਰ ₹2,100 ਦੀ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਫ਼ੀਸ ਹੈ (Micro ATM ਡਿਵਾਈਸ ਲੈਣਾ ਹੋਵੇ ਤਾਂ "
+          "₹1,300 + GST)। ਇਸ ਲਈ 10ਵੀਂ ਪਾਸ ਜਾਂ ਉਸ ਤੋਂ ਵੱਧ ਪੜ੍ਹਾਈ ਜ਼ਰੂਰੀ ਹੈ।",
     "mr": "समजले. 🙏 ₹3–5 लाखांशिवायही एक पर्याय आहे: *ESAF Small Finance Bank* चे बँकिंग एजंट. "
-          "यात कोणतीही गुंतवणूक नाही, फक्त एकदाच ₹2,100 नोंदणी शुल्क आहे (Micro ATM डिव्हाइस घ्यायचे असल्यास ₹1,300 + GST). "
-          "यासाठी 12वी उत्तीर्ण किंवा त्यापेक्षा जास्त शिक्षण आवश्यक आहे.",
+          "यात कोणतीही मोठी गुंतवणूक नाही, फक्त एकदाच ₹2,100 नोंदणी शुल्क आहे (Micro ATM डिव्हाइस घ्यायचे असल्यास ₹1,300 + GST). "
+          "यासाठी 10वी उत्तीर्ण किंवा त्यापेक्षा जास्त शिक्षण आवश्यक आहे.",
     "bn": "বুঝেছি। 🙏 ₹3–5 লাখ ছাড়াও একটি বিকল্প আছে: *ESAF Small Finance Bank*-এর ব্যাঙ্কিং এজেন্ট। "
           "এতে কোনো বিনিয়োগ নেই, শুধু একবার ₹2,100 রেজিস্ট্রেশন ফি (Micro ATM ডিভাইস নিতে চাইলে ₹1,300 + GST)। "
-          "এর জন্য 12 ক্লাস পাস বা তার বেশি পড়াশোনা দরকার।",
+          "এর জন্য 10 ক্লাস পাস বা তার বেশি পড়াশোনা দরকার।",
     "ta": "புரிந்தது. 🙏 ₹3–5 லட்சம் இல்லாமலும் ஒரு வாய்ப்பு உள்ளது: *ESAF Small Finance Bank*-இன் வங்கி முகவர். "
           "இதில் எந்த முதலீடும் இல்லை, ஒருமுறை ₹2,100 பதிவுக் கட்டணம் மட்டும் (Micro ATM சாதனம் வேண்டுமென்றால் ₹1,300 + GST). "
-          "இதற்கு 12ஆம் வகுப்பு தேர்ச்சி அல்லது அதற்கு மேல் படிப்பு தேவை.",
+          "இதற்கு 10ஆம் வகுப்பு தேர்ச்சி அல்லது அதற்கு மேல் படிப்பு தேவை.",
     "te": "అర్థమైంది. 🙏 ₹3–5 లక్షలు లేకుండా కూడా ఒక అవకాశం ఉంది: *ESAF Small Finance Bank* బ్యాంకింగ్ ఏజెంట్. "
           "ఇందులో ఎలాంటి పెట్టుబడి లేదు, ఒకసారి ₹2,100 రిజిస్ట్రేషన్ ఫీజు మాత్రమే (Micro ATM పరికరం కావాలంటే ₹1,300 + GST). "
-          "దీనికి 12వ తరగతి పాస్ లేదా అంతకంటే ఎక్కువ చదువు అవసరం.",
+          "దీనికి 10వ తరగతి పాస్ లేదా అంతకంటే ఎక్కువ చదువు అవసరం.",
     "kn": "ಅರ್ಥವಾಯಿತು. 🙏 ₹3–5 ಲಕ್ಷ ಇಲ್ಲದೆಯೂ ಒಂದು ಆಯ್ಕೆ ಇದೆ: *ESAF Small Finance Bank*‌ನ ಬ್ಯಾಂಕಿಂಗ್ ಏಜೆಂಟ್. "
           "ಇದರಲ್ಲಿ ಯಾವುದೇ ಹೂಡಿಕೆ ಇಲ್ಲ, ಒಮ್ಮೆ ₹2,100 ನೋಂದಣಿ ಶುಲ್ಕ ಮಾತ್ರ (Micro ATM ಸಾಧನ ಬೇಕಿದ್ದರೆ ₹1,300 + GST). "
-          "ಇದಕ್ಕೆ 12ನೇ ತರಗತಿ ಪಾಸ್ ಅಥವಾ ಅದಕ್ಕಿಂತ ಹೆಚ್ಚು ಓದು ಬೇಕು.",
+          "ಇದಕ್ಕೆ 10ನೇ ತರಗತಿ ಪಾಸ್ ಅಥವಾ ಅದಕ್ಕಿಂತ ಹೆಚ್ಚು ಓದು ಬೇಕು.",
     "ml": "മനസ്സിലായി. 🙏 ₹3–5 ലക്ഷം ഇല്ലാതെയും ഒരു ഓപ്ഷൻ ഉണ്ട്: *ESAF Small Finance Bank*-ന്റെ ബാങ്കിംഗ് ഏജന്റ്. "
           "ഇതിൽ നിക്ഷേപം ഒന്നുമില്ല, ഒരു തവണ ₹2,100 രജിസ്ട്രേഷൻ ഫീസ് മാത്രം (Micro ATM ഉപകരണം വേണമെങ്കിൽ ₹1,300 + GST). "
-          "ഇതിന് 12-ാം ക്ലാസ് പാസ് അല്ലെങ്കിൽ അതിൽ കൂടുതൽ പഠനം വേണം.",
+          "ഇതിന് 10-ാം ക്ലാസ് പാസ് അല്ലെങ്കിൽ അതിൽ കൂടുതൽ പഠനം വേണം.",
     "or": "ବୁଝିଗଲୁ। 🙏 ₹3–5 ଲକ୍ଷ ବିନା ମଧ୍ୟ ଗୋଟିଏ ବିକଳ୍ପ ଅଛି: *ESAF Small Finance Bank*ର ବ୍ୟାଙ୍କିଙ୍ଗ ଏଜେଣ୍ଟ। "
           "ଏଥିରେ କୌଣସି ନିବେଶ ନାହିଁ, କେବଳ ଥରେ ₹2,100 ପଞ୍ଜୀକରଣ ଶୁଳ୍କ (Micro ATM ଉପକରଣ ନେବାକୁ ଚାହିଁଲେ ₹1,300 + GST)। "
-          "ଏଥିପାଇଁ 12ଶ ପାସ୍ କିମ୍ବା ତାଠାରୁ ଅଧିକ ପାଠ ଆବଶ୍ୟକ।",
+          "ଏଥିପାଇଁ 10ମ ପାସ୍ କିମ୍ବା ତାଠାରୁ ଅଧିକ ପାଠ ଆବଶ୍ୟକ।",
 }
 for _lang, _texts in _ESAF.items():
     MESSAGES[_lang].update(_texts)
@@ -1463,7 +1463,142 @@ HINGLISH.update({
     "esaf_no": "Koi baat nahi, aapke samay ke liye dhanyavaad. 🙏 Agar aapka mann badle, to bas yahan reply kar dijiye.",
     "esaf_education_first": (
         "Samajh gaye. 🙏 ₹3–5 lakh ke bina bhi ek option hai: *ESAF Small Finance Bank* ka Banking Agent. "
-        "Usme koi investment nahi, bas ek baar ₹2,100 ki registration fee hai (Micro ATM device lena ho to "
-        "₹1,300 + GST). Iske liye 12th pass ya usse zyada padhai zaroori hai."
+        "Usme koi bada investment nahi, bas ek baar ₹2,100 ki registration fee hai (Micro ATM device lena ho to "
+        "₹1,300 + GST). Iske liye 10th pass ya usse zyada padhai zaroori hai."
+    ),
+})
+
+
+# --- HDFC Bank and ESAF Small Finance Bank campaigns (29 Dec 2026) ------------------------------
+# A lead an ESAF campaign brought goes: language -> education (10th or above) -> the ₹2,100
+# registration, Micro ATM optional -> documents. Never a commission figure, never "zero
+# investment" ("koi bada investment nahi"). Elsewhere a text naming SBI names the lead's own bank
+# (bank_partners.for_bank). The education buttons for ESAF are three, as WhatsApp allows:
+# 10th/12th, Graduate, Below 10th.
+_EDU_ESAF = {
+    "en": ("10th/12th pass", "Below 10th"), "hi": ("10वीं/12वीं पास", "10वीं से कम"),
+    "pa": ("10ਵੀਂ/12ਵੀਂ ਪਾਸ", "10ਵੀਂ ਤੋਂ ਘੱਟ"), "gu": ("10મું/12મું પાસ", "10માથી ઓછું"),
+    "mr": ("10वी/12वी पास", "10वी पेक्षा कमी"), "bn": ("10ম/12শ পাস", "10ম-এর কম"),
+    "ta": ("10/12ஆம் வகுப்பு", "10க்குக் கீழ்"), "te": ("10వ/12వ తరగతి", "10వ కంటే తక్కువ"),
+    "kn": ("10ನೇ/12ನೇ ತರಗತಿ", "10ನೇಗಿಂತ ಕಡಿಮೆ"), "ml": ("10/12-ാം ക്ലാസ്", "10-ൽ താഴെ"),
+    "or": ("10ମ/12ଶ ପାସ", "10ମ ଠାରୁ କମ"),
+}
+for _lang, (_ten, _below) in _EDU_ESAF.items():
+    MESSAGES[_lang]["edu_10"] = _ten
+    MESSAGES[_lang]["edu_below10"] = _below
+
+_PARTNER_FLOW = {
+    "en": {
+        "esaf_registration": (
+            "Here is how it works with Eko 👇\n\n"
+            "• *Registration:* a one-time fee of *₹2,100* (required).\n"
+            "• *Micro ATM (optional):* ₹1,300 + GST, only if you want the device for card withdrawals.\n"
+            "• No shop rent, no stock to buy, no big investment. You earn a commission on every transaction "
+            "you do for your customers.\n\n"
+            "Is the ₹2,100 registration OK for you?"
+        ),
+        "esaf_not_eligible": (
+            "We are sorry, but to become a Banking Agent of ESAF Small Finance Bank you need to have passed at "
+            "least 10th. 🙏 If you have passed 10th or above, just tell us here."
+        ),
+    },
+    "hi": {
+        "esaf_registration": (
+            "Eko के साथ यह ऐसे काम करता है 👇\n\n"
+            "• *रजिस्ट्रेशन:* एक बार की फ़ीस *₹2,100* (ज़रूरी)।\n"
+            "• *Micro ATM (वैकल्पिक):* ₹1,300 + GST, सिर्फ़ तब जब आपको कार्ड से पैसे निकालने वाला डिवाइस चाहिए।\n"
+            "• न दुकान का किराया, न माल का स्टॉक, न कोई बड़ा निवेश। अपने ग्राहकों के हर ट्रांज़ैक्शन पर आपको कमीशन मिलता है।\n\n"
+            "क्या ₹2,100 का रजिस्ट्रेशन आपके लिए ठीक है?"
+        ),
+        "esaf_not_eligible": (
+            "हमें खेद है, लेकिन ESAF स्मॉल फाइनेंस बैंक का बैंकिंग एजेंट बनने के लिए कम से कम 10वीं पास होना ज़रूरी है। 🙏 "
+            "अगर आपने 10वीं या उससे ज़्यादा पढ़ाई की है, तो यहाँ बता दीजिए।"
+        ),
+    },
+}
+# The other languages we campaign in (29 Dec 2026). Written by Claude, not yet checked by a native
+# speaker: the figures and the question are the same as in English.
+_PARTNER_FLOW_MORE = {
+    "pa": ("Eko ਨਾਲ ਇਹ ਇਸ ਤਰ੍ਹਾਂ ਕੰਮ ਕਰਦਾ ਹੈ 👇\n\n"
+           "• *ਰਜਿਸਟ੍ਰੇਸ਼ਨ:* ਇੱਕ ਵਾਰ ਦੀ ਫੀਸ *₹2,100* (ਜ਼ਰੂਰੀ)।\n"
+           "• *Micro ATM (ਵਿਕਲਪਿਕ):* ₹1,300 + GST, ਸਿਰਫ਼ ਜੇ ਤੁਹਾਨੂੰ ਕਾਰਡ ਨਾਲ ਪੈਸੇ ਕਢਵਾਉਣ ਵਾਲਾ ਡਿਵਾਈਸ ਚਾਹੀਦਾ ਹੈ।\n"
+           "• ਨਾ ਦੁਕਾਨ ਦਾ ਕਿਰਾਇਆ, ਨਾ ਸਟਾਕ, ਨਾ ਕੋਈ ਵੱਡਾ ਨਿਵੇਸ਼। ਹਰ ਟ੍ਰਾਂਜ਼ੈਕਸ਼ਨ 'ਤੇ ਤੁਹਾਨੂੰ ਕਮਿਸ਼ਨ ਮਿਲਦਾ ਹੈ।\n\n"
+           "ਕੀ ₹2,100 ਦੀ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਤੁਹਾਡੇ ਲਈ ਠੀਕ ਹੈ?",
+           "ਸਾਨੂੰ ਅਫ਼ਸੋਸ ਹੈ, ESAF ਸਮਾਲ ਫਾਈਨੈਂਸ ਬੈਂਕ ਦਾ ਬੈਂਕਿੰਗ ਏਜੰਟ ਬਣਨ ਲਈ ਘੱਟੋ-ਘੱਟ 10ਵੀਂ ਪਾਸ ਹੋਣਾ ਜ਼ਰੂਰੀ ਹੈ। 🙏 "
+           "ਜੇ ਤੁਸੀਂ 10ਵੀਂ ਜਾਂ ਉਸ ਤੋਂ ਵੱਧ ਪੜ੍ਹੇ ਹੋ, ਤਾਂ ਇੱਥੇ ਦੱਸ ਦਿਓ।"),
+    "gu": ("Eko સાથે આ આ રીતે કામ કરે છે 👇\n\n"
+           "• *રજિસ્ટ્રેશન:* એક વખતની ફી *₹2,100* (જરૂરી).\n"
+           "• *Micro ATM (વૈકલ્પિક):* ₹1,300 + GST, ફક્ત જો તમને કાર્ડથી પૈસા ઉપાડવાનું ડિવાઇસ જોઈએ.\n"
+           "• ન દુકાનનું ભાડું, ન સ્ટોક, ન કોઈ મોટું રોકાણ. દરેક ટ્રાન્ઝેક્શન પર તમને કમિશન મળે છે.\n\n"
+           "શું ₹2,100નું રજિસ્ટ્રેશન તમારા માટે બરાબર છે?",
+           "અમને દિલગીરી છે, ESAF સ્મોલ ફાઇનાન્સ બેંકના બેંકિંગ એજન્ટ બનવા માટે ઓછામાં ઓછું 10મું પાસ હોવું જરૂરી છે. 🙏 "
+           "જો તમે 10મું કે તેથી વધુ ભણ્યા હો, તો અહીં જણાવો."),
+    "mr": ("Eko सोबत हे असे काम करते 👇\n\n"
+           "• *नोंदणी:* एकदाच भरायची फी *₹2,100* (आवश्यक).\n"
+           "• *Micro ATM (पर्यायी):* ₹1,300 + GST, फक्त कार्डने पैसे काढण्याचे डिव्हाइस हवे असल्यास.\n"
+           "• दुकानाचे भाडे नाही, स्टॉक नाही, मोठी गुंतवणूक नाही. प्रत्येक व्यवहारावर तुम्हाला कमिशन मिळते.\n\n"
+           "₹2,100 ची नोंदणी तुम्हाला चालेल का?",
+           "क्षमस्व, ESAF स्मॉल फायनान्स बँकेचा बँकिंग एजंट होण्यासाठी किमान 10वी पास असणे आवश्यक आहे. 🙏 "
+           "तुम्ही 10वी किंवा त्यापेक्षा जास्त शिकले असाल, तर इथे सांगा."),
+    "bn": ("Eko-র সঙ্গে এটা এভাবে কাজ করে 👇\n\n"
+           "• *রেজিস্ট্রেশন:* একবারের ফি *₹2,100* (আবশ্যক)।\n"
+           "• *Micro ATM (ঐচ্ছিক):* ₹1,300 + GST, শুধু কার্ড দিয়ে টাকা তোলার ডিভাইস চাইলে।\n"
+           "• দোকান ভাড়া নেই, স্টক নেই, বড় বিনিয়োগ নেই। প্রতিটি লেনদেনে আপনি কমিশন পাবেন।\n\n"
+           "₹2,100-এর রেজিস্ট্রেশন কি আপনার জন্য ঠিক আছে?",
+           "দুঃখিত, ESAF স্মল ফাইন্যান্স ব্যাংকের ব্যাংকিং এজেন্ট হতে অন্তত 10ম শ্রেণি পাস হতে হবে। 🙏 "
+           "আপনি 10ম বা তার বেশি পড়ে থাকলে এখানে জানান।"),
+    "ta": ("Eko உடன் இது இப்படி செயல்படுகிறது 👇\n\n"
+           "• *பதிவு:* ஒருமுறை கட்டணம் *₹2,100* (கட்டாயம்).\n"
+           "• *Micro ATM (விருப்பம்):* ₹1,300 + GST, கார்டு மூலம் பணம் எடுக்கும் கருவி வேண்டுமென்றால் மட்டும்.\n"
+           "• கடை வாடகை இல்லை, சரக்கு இல்லை, பெரிய முதலீடு இல்லை. ஒவ்வொரு பரிவர்த்தனைக்கும் கமிஷன் கிடைக்கும்.\n\n"
+           "₹2,100 பதிவு உங்களுக்கு சரியா?",
+           "மன்னிக்கவும், ESAF ஸ்மால் ஃபைனான்ஸ் வங்கியின் வங்கி முகவர் ஆக குறைந்தது 10ஆம் வகுப்பு தேர்ச்சி தேவை. 🙏 "
+           "நீங்கள் 10ஆம் வகுப்பு அல்லது அதற்கு மேல் படித்திருந்தால், இங்கே சொல்லுங்கள்."),
+    "te": ("Eko తో ఇది ఇలా పని చేస్తుంది 👇\n\n"
+           "• *రిజిస్ట్రేషన్:* ఒక్కసారి ఫీజు *₹2,100* (తప్పనిసరి).\n"
+           "• *Micro ATM (ఐచ్ఛికం):* ₹1,300 + GST, కార్డుతో డబ్బు తీసే పరికరం కావాలంటే మాత్రమే.\n"
+           "• షాపు అద్దె లేదు, స్టాక్ లేదు, పెద్ద పెట్టుబడి లేదు. ప్రతి లావాదేవీకి మీకు కమిషన్ వస్తుంది.\n\n"
+           "₹2,100 రిజిస్ట్రేషన్ మీకు సరేనా?",
+           "క్షమించండి, ESAF స్మాల్ ఫైనాన్స్ బ్యాంక్ బ్యాంకింగ్ ఏజెంట్ కావడానికి కనీసం 10వ తరగతి పాస్ కావాలి. 🙏 "
+           "మీరు 10వ తరగతి లేదా అంతకంటే ఎక్కువ చదివి ఉంటే, ఇక్కడ చెప్పండి."),
+    "kn": ("Eko ಜೊತೆ ಇದು ಹೀಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ 👇\n\n"
+           "• *ನೋಂದಣಿ:* ಒಮ್ಮೆ ಮಾತ್ರ ಶುಲ್ಕ *₹2,100* (ಕಡ್ಡಾಯ).\n"
+           "• *Micro ATM (ಐಚ್ಛಿಕ):* ₹1,300 + GST, ಕಾರ್ಡ್‌ನಿಂದ ಹಣ ತೆಗೆಯುವ ಸಾಧನ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ.\n"
+           "• ಅಂಗಡಿ ಬಾಡಿಗೆ ಇಲ್ಲ, ಸ್ಟಾಕ್ ಇಲ್ಲ, ದೊಡ್ಡ ಹೂಡಿಕೆ ಇಲ್ಲ. ಪ್ರತಿ ವಹಿವಾಟಿಗೆ ನಿಮಗೆ ಕಮಿಷನ್ ಸಿಗುತ್ತದೆ.\n\n"
+           "₹2,100 ನೋಂದಣಿ ನಿಮಗೆ ಸರಿಯೇ?",
+           "ಕ್ಷಮಿಸಿ, ESAF ಸ್ಮಾಲ್ ಫೈನಾನ್ಸ್ ಬ್ಯಾಂಕ್‌ನ ಬ್ಯಾಂಕಿಂಗ್ ಏಜೆಂಟ್ ಆಗಲು ಕನಿಷ್ಠ 10ನೇ ತರಗತಿ ಪಾಸ್ ಆಗಿರಬೇಕು. 🙏 "
+           "ನೀವು 10ನೇ ತರಗತಿ ಅಥವಾ ಅದಕ್ಕಿಂತ ಹೆಚ್ಚು ಓದಿದ್ದರೆ, ಇಲ್ಲಿ ತಿಳಿಸಿ."),
+    "ml": ("Eko-യുമായി ഇത് ഇങ്ങനെയാണ് പ്രവർത്തിക്കുന്നത് 👇\n\n"
+           "• *രജിസ്ട്രേഷൻ:* ഒറ്റത്തവണ ഫീസ് *₹2,100* (നിർബന്ധം).\n"
+           "• *Micro ATM (ഓപ്ഷണൽ):* ₹1,300 + GST, കാർഡ് ഉപയോഗിച്ച് പണം പിൻവലിക്കാനുള്ള ഉപകരണം വേണമെങ്കിൽ മാത്രം.\n"
+           "• കട വാടകയില്ല, സ്റ്റോക്കില്ല, വലിയ നിക്ഷേപമില്ല. ഓരോ ഇടപാടിനും നിങ്ങൾക്ക് കമ്മീഷൻ ലഭിക്കും.\n\n"
+           "₹2,100 രജിസ്ട്രേഷൻ നിങ്ങൾക്ക് ശരിയാണോ?",
+           "ക്ഷമിക്കണം, ESAF സ്മോൾ ഫിനാൻസ് ബാങ്കിന്റെ ബാങ്കിംഗ് ഏജന്റാകാൻ കുറഞ്ഞത് 10-ാം ക്ലാസ് പാസായിരിക്കണം. 🙏 "
+           "നിങ്ങൾ 10-ാം ക്ലാസോ അതിലധികമോ പഠിച്ചിട്ടുണ്ടെങ്കിൽ ഇവിടെ അറിയിക്കുക."),
+    "or": ("Eko ସହିତ ଏହା ଏହିପରି କାମ କରେ 👇\n\n"
+           "• *ରେଜିଷ୍ଟ୍ରେସନ:* ଥରେ ଫି *₹2,100* (ଆବଶ୍ୟକ)।\n"
+           "• *Micro ATM (ବୈକଳ୍ପିକ):* ₹1,300 + GST, କେବଳ କାର୍ଡରୁ ଟଙ୍କା ଉଠାଇବା ଡିଭାଇସ ଦରକାର ହେଲେ।\n"
+           "• ଦୋକାନ ଭଡ଼ା ନାହିଁ, ଷ୍ଟକ ନାହିଁ, ବଡ଼ ନିବେଶ ନାହିଁ। ପ୍ରତ୍ୟେକ କାରବାରରେ ଆପଣ କମିଶନ ପାଇବେ।\n\n"
+           "₹2,100 ରେଜିଷ୍ଟ୍ରେସନ ଆପଣଙ୍କ ପାଇଁ ଠିକ ଅଛି କି?",
+           "କ୍ଷମା କରିବେ, ESAF ସ୍ମଲ ଫାଇନାନ୍ସ ବ୍ୟାଙ୍କର ବ୍ୟାଙ୍କିଙ୍ଗ ଏଜେଣ୍ଟ ହେବା ପାଇଁ ଅତି କମରେ 10ମ ପାସ ହେବା ଆବଶ୍ୟକ। 🙏 "
+           "ଯଦି ଆପଣ 10ମ କିମ୍ବା ତାଠାରୁ ଅଧିକ ପଢ଼ିଛନ୍ତି, ଏଠାରେ ଜଣାନ୍ତୁ।"),
+}
+for _lang, (_reg, _not) in _PARTNER_FLOW_MORE.items():
+    _PARTNER_FLOW[_lang] = {"esaf_registration": _reg, "esaf_not_eligible": _not}
+for _lang, _texts in _PARTNER_FLOW.items():
+    MESSAGES[_lang].update(_texts)
+
+HINGLISH.update({
+    "esaf_registration": (
+        "Eko ke saath yeh aise kaam karta hai 👇\n\n"
+        "• *Registration:* ek baar ki fee *₹2,100* (zaroori).\n"
+        "• *Micro ATM (optional):* ₹1,300 + GST, sirf tab jab aapko card se paise nikalne wala device chahiye.\n"
+        "• Na dukaan ka kiraya, na maal ka stock, na koi bada investment. Apne customers ke har transaction par "
+        "aapko commission milta hai.\n\n"
+        "Kya ₹2,100 ka registration aapke liye theek hai?"
+    ),
+    "esaf_not_eligible": (
+        "Humein khed hai, lekin ESAF Small Finance Bank ka Banking Agent banne ke liye kam se kam 10th pass hona "
+        "zaroori hai. 🙏 Agar aapne 10th ya usse zyada padhai ki hai, to yahan bata dijiye."
     ),
 })

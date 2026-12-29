@@ -42,7 +42,8 @@ def _facts(a: dict, conv: WhatsAppConversation) -> List[Dict[str, str]]:
     yes_no = lambda v, yes, no: yes if v is True else no if v is False else "Abhi bataya nahi"  # noqa: E731
     place = ", ".join(x for x in (a.get("tehsil"), a.get("district"), a.get("state")) if x)
     rows = [
-        ("Programme", "ESAF banking agent mein interested" if a["programme"] == "esaf" else "SBI CSP (Kiosk Operator) ke liye"),
+        ("Programme", {"esaf": "ESAF banking agent mein interested",
+                       "hdfc": "HDFC Bank CSP (Customer Service Point) ke liye"}.get(a["programme"], "SBI CSP (Kiosk Operator) ke liye")),
         ("PIN code", " · ".join(x for x in (a.get("pincode"), place) if x) or "Abhi bataya nahi"),
         ("Nearest SBI branch", _branch_text(a.get("nearest_sbi"))),
         ("Padhai", a.get("qualification") or "Abhi bataya nahi"),
@@ -70,7 +71,9 @@ def _script(a: dict, conv: WhatsAppConversation, questions: List[str], missing: 
     name = (a.get("name") or "").split(" ")[0] or ""
     ji = f"{name} ji" if name else "ji"
     esaf = a["programme"] == "esaf"
-    what = "ESAF Small Finance Bank ka banking agent banne" if esaf else "SBI Customer Service Point (CSP) kholne"
+    what = ("ESAF Small Finance Bank ka banking agent banne" if esaf
+            else "HDFC Bank Customer Service Point (CSP) kholne" if a["programme"] == "hdfc"
+            else "SBI Customer Service Point (CSP) kholne")
     opening = [
         f"Namaste {ji}, main Eko se {{aapka naam}} baat kar rahi hoon. Kya abhi 2-3 minute baat karna theek rahega?",
         f"Aapne WhatsApp par {what} mein interest dikhaya tha, uske liye bahut shukriya. Main bas aapki madad karne ke liye call kar rahi hoon.",

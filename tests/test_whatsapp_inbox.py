@@ -6215,3 +6215,135 @@ def test_the_catch_up_command_only_counts_without_run(db, tmp_path, monkeypatch,
     monkeypatch.setattr(chat_documents, "catch_up", lambda db_: {"read": 1, "filed": 1, "not_recognised": 0})
     assert chat_documents.main(["--catch-up", "--run"]) == 0
     assert "Read: 1. Filed: 1. Not recognised: 0." in capsys.readouterr().out
+
+
+# --- HDFC and ESAF campaigns (29 Dec 2026) -----------------------------------
+
+def _bank_campaign(db, partner):
+    """Send PHONE a newer campaign whose template was written for HDFC or ESAF."""
+    template_id, campaign_id = uuid.uuid4().hex, uuid.uuid4().hex
+    db.add(WhatsAppTemplate(template_id=template_id, name=f"{partner} intro", body="Namaste {{1}}",
+                            language_code="en", buttons=campaign_buttons.quick_replies("en"),
+                            generation={"partner": partner}))
+    db.add(WhatsAppCampaign(campaign_id=campaign_id, name=partner, template_id=template_id,
+                            data_source_type="scraped", status="COMPLETED", total_contacts=1))
+    db.add(WhatsAppCampaignRecipient(recipient_id=uuid.uuid4().hex, campaign_id=campaign_id, phone=PHONE,
+                                     status="READ", provider_message_id=f"wamid.{partner}",
+                                     sent_at=datetime.now(timezone.utc)))
+    db.commit()
+
+
+def test_an_esaf_campaigns_lead_is_asked_no_pin_and_10th_is_enough(db):
+    _bank_campaign(db, "esaf")
+    tap_campaign(db)
+    c = conv(db)
+    assert c.bot_step == onboarding_bot.AWAIT_EDUCATION
+    assert c.bot_data["partner"] == "esaf" and c.bot_data["esaf"] is True
+    assert [b["id"] for b in StubMeta.sent[-1][3]] == ["edu:10", "edu:grad", "edu:other"]
+    qualify(db, "10")
+    c = conv(db)
+    body = StubMeta.sent[-1][2]
+    assert c.bot_step == onboarding_bot.ESAF_REGISTRATION and c.bot_data["education"] == "10"
+    assert "₹2,100" in body and "₹1,300 + GST" in body and "zero" not in body.lower()
+    assert "SBI" not in body
+    tap(db, "esafreg:yes")
+    c = conv(db)
+    assert c.bot_step == onboarding_bot.AWAIT_DOCS and c.bot_data["registration_ok"] is True
+    assert "Bank proof in your name" in StubMeta.sent[-1][2]
+    # Never asked the SBI investment.
+    assert not any("3–5 lakh" in (m[2] or "") for m in StubMeta.sent)
+
+
+def test_an_esaf_lead_below_10th_is_told_politely(db):
+    _bank_campaign(db, "esaf")
+    tap_campaign(db)
+    qualify(db, "other")
+    assert conv(db).bot_step == onboarding_bot.NOT_ELIGIBLE
+
+
+def test_saying_no_to_the_esaf_registration_closes_it(db):
+    _bank_campaign(db, "esaf")
+    tap_campaign(db)
+    qualify(db, "grad")
+    tap(db, "esafreg:no")
+    c = conv(db)
+    assert c.bot_step == onboarding_bot.ESAF_DECLINED and c.bot_data["registration_ok"] is False
+
+
+def test_an_hdfc_lead_in_himachal_is_served_and_asked_no_investment(db):
+    _bank_campaign(db, "hdfc")
+    tap_campaign(db)
+    c = conv(db)
+    assert c.bot_step == onboarding_bot.AWAIT_PIN and c.bot_data["partner"] == "hdfc"
+    say(db, "171001")
+    c = conv(db)
+    assert c.bot_step == onboarding_bot.AWAIT_EDUCATION and c.bot_data["coverage"]["served"] is True
+    qualify(db, "12")
+    c = conv(db)
+    body = StubMeta.sent[-1][2]
+    assert c.bot_step == onboarding_bot.AWAIT_DOCS
+    assert "PAN Card" in body and "Passport Size Photo" in body
+    assert not any("3–5 lakh" in (m[2] or "") for m in StubMeta.sent)
+    assert not any("SBI" in (m[2] or "") for m in StubMeta.sent if m[1] == PHONE)
+    assert c.disposition == "int_hdfc"
+    assert onboarding_bot.documents_for(c) is onboarding_bot.HDFC_DOCUMENTS
+
+
+def test_sbi_campaigns_are_unchanged_by_the_banks():
+    from src.services import bank_partners
+    plain = WhatsAppConversation(phone=PHONE, bot_data={"lang": "en"})
+    assert bank_partners.of_conversation(plain) == "sbi"
+    text = bot_messages.MESSAGES["en"]["ask_pin"]
+    assert bank_partners.for_bank(text, "sbi") == text
+
+
+def test_the_banks_name_replaces_sbi_in_the_bots_texts():
+    from src.services import bank_partners
+    assert bank_partners.for_bank("Open an SBI Customer Service Point", "hdfc") == \
+        "Open an HDFC Bank Customer Service Point"
+    assert bank_partners.for_bank("Open an SBI Customer Service Point", "esaf") == "Open an ESAF Bank Banking Agent"
+    confirm = bot_messages.MESSAGES["en"].get("ask_pin", "")
+    assert "SBI" not in bank_partners.for_bank(confirm + " SBI CSP", "hdfc")
+
+
+def test_an_hdfc_or_esaf_nudge_names_their_bank(db):
+    from src.services import contact_channels, nudge_messages
+    from src.models.inbox import FollowUp
+    _bank_campaign(db, "hdfc")
+    tap_campaign(db)
+    c = conv(db)
+    f = FollowUp(followup_id=uuid.uuid4().hex, phone=PHONE, purpose="callback_confirm",
+                 due_at=datetime.now(timezone.utc), channel="whatsapp_nudge")
+    out = contact_channels.WhatsAppNudge().reach(db, c, f)
+    assert out.ok
+    assert "SBI" not in StubMeta.sent[-1][2]
+    # A nudge whose words name SBI reads HDFC Bank's name for an HDFC lead.
+    from src.services import bank_partners
+    written = next(t for t in nudge_messages.TEXT["more_info"].values() if "SBI" in t)
+    assert "SBI" not in bank_partners.for_bank(written, "hdfc")
+
+
+def test_the_lead_journey_follows_their_banks_steps(db):
+    from src.services import lead_journey
+    _bank_campaign(db, "esaf")
+    tap_campaign(db)
+    qualify(db, "10")
+    tap(db, "esafreg:yes")
+    j = lead_journey.build(db, conv(db))
+    keys = [f["key"] for f in j["funnel"]]
+    assert keys == lead_journey.FUNNELS["esaf"] and "pin" not in keys and "investment" not in keys
+    reached = {f["key"] for f in j["funnel"] if f["at"]}
+    assert {"interested", "language", "education", "registration"} <= reached
+    assert j["programme"] == "esaf" and j["journey"] == "esaf"
+    assert lead_journey.FUNNELS["hdfc"] == ["campaign", "interested", "language", "pin", "education", "docs_ready",
+                                            "uploaded", "handed_over"]
+
+
+def test_int_hdfc_is_a_disposition_that_moves_the_programme(db):
+    from src.services import dispositions, handover
+    assert dispositions.label("int_hdfc") == "Interested in HDFC"
+    tap_campaign(db)
+    c = conv(db)
+    handover.record(db, c, "int_hdfc", "test@eko.in")
+    db.commit()
+    assert handover.programme(conv(db)) == "hdfc"

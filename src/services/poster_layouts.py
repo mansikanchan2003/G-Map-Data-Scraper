@@ -17,9 +17,9 @@ names, the phone number and the address.
 """
 import base64
 
-from src.services import creative_brief
+from src.services import creative_brief, partner_copy
 from src.services.poster_renderer import (
-    HEIGHT, SBI_MARK, WIDTH, _brand_marks, _esc, _highlight, _logo_svg,
+    HEIGHT, WIDTH, _brand_marks, _esc, _highlight, _logo_svg, badge_mark, band_mark, band_open,
 )
 
 
@@ -65,10 +65,11 @@ def _photo(photo: bytes, photo_mime: str) -> str:
 
 
 def _sign(poster: dict, style: str) -> str:
+    bank = partner_copy.current()
     return f"""<div class="abs sign" style="{style}"><div class="top"><div class="st fit" id="sign_title" data-min="20">{_esc(poster.get("sign_title"))}</div>
-  <div class="en">Customer Service Point</div></div>
-  <div class="band">{SBI_MARK}<span class="sbiw">SBI</span><div class="bn">
-  <div class="bl fit" id="bank_name" data-min="13">{_esc(poster.get("bank_name"))}</div><div class="be">STATE BANK OF INDIA</div></div></div></div>"""
+  <div class="en">{_esc(bank.sign_en)}</div></div>
+  {band_open()}{band_mark(32)}<div class="bn">
+  <div class="bl fit" id="bank_name" data-min="13">{_esc(poster.get("bank_name"))}</div><div class="be">{_esc(bank.bank_caps)}</div></div></div></div>"""
 
 
 def _footer(poster: dict) -> str:
@@ -262,6 +263,6 @@ body{{background:#0F1C44}}
 <div class="abs card"><div class="fit" id="callout" data-min="26">{_highlight(poster.get("callout", ""), poster.get("callout_highlight"), "hl")}</div></div>
 <div class="abs rows">{rows}</div>
 <div class="abs cta">{_esc(poster.get("cta"))}<span class="ms">arrow_forward</span></div>
-<div class="abs badge">{SBI_MARK}<div><div class="st fit" id="sign_title" data-min="16">{_esc(poster.get("sign_title"))}</div>
-  <div class="en">SBI CUSTOMER SERVICE POINT</div></div></div>
+<div class="abs badge">{badge_mark()}<div><div class="st fit" id="sign_title" data-min="16">{_esc(poster.get("sign_title"))}</div>
+  <div class="en">{_esc(partner_copy.current().badge_en)}</div></div></div>
 """ + _footer(poster)

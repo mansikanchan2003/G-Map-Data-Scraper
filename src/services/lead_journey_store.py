@@ -38,7 +38,9 @@ def _store(db: Session, j: dict, now: datetime) -> None:
     row.name = j["name"]
     row.outcome = j["outcome"]
     row.furthest_index = j["furthest"]
-    row.furthest_stage = lead_journey.FUNNEL[j["furthest"]] if j["furthest"] >= 0 else None
+    # By its key: an HDFC or ESAF journey has its own steps (29 Dec 2026). ESAF's "registration" has
+    # no column of its own; its other steps share SBI's columns.
+    row.furthest_stage = j["funnel"][j["furthest"]]["key"] if j["furthest"] >= 0 else None
     row.disposition, row.disposition_label = j["now"]["key"], _cut(j["now"]["label"], 120)
     for stage in lead_journey.FUNNEL:
         setattr(row, f"{stage}_at", stages.get(stage))

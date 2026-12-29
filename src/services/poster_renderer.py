@@ -17,7 +17,7 @@ import os
 import re
 from typing import List
 
-from src.services import creative_brief
+from src.services import creative_brief, partner_copy
 
 WIDTH, HEIGHT = 1536, 1024
 # Meta refuses an image header above 5 MB.
@@ -52,6 +52,11 @@ def _brand_marks(text: str) -> str:
     """Colours the brand names the way the existing posters do."""
     safe = _esc(text)
     safe = re.sub(r"\bEko\b", '<span class="eko">Eko</span>', safe)
+    bank = partner_copy.current()
+    if not bank.is_sbi:
+        # Another bank's poster (29 Dec 2026): its own name coloured in place of SBI's.
+        word = re.escape(bank.brand_word)
+        return re.sub(rf"\b{word}\b", f'<span class="sbi">{bank.brand_word}</span>', safe)
     return re.sub(r"\bSBI\b", '<span class="sbi">SBI</span>', safe)
 
 
@@ -63,10 +68,34 @@ SBI_MARK = (
 )
 
 
+def band_open() -> str:
+    """The sign band's opening tag: the stylesheet's SBI navy, or the bank's own colour."""
+    bank = partner_copy.current()
+    return '<div class="band">' if bank.is_sbi else f'<div class="band" style="background:{bank.band_colour}">'
+
+
+def band_mark(height: int = 36) -> str:
+    """SBI's round mark and name, or the bank's own logo, at the left of the sign band."""
+    bank = partner_copy.current()
+    if bank.is_sbi:
+        return f'{SBI_MARK}<span class="sbiw">SBI</span>'
+    img = f'<img src="{bank.logo_uri()}" alt="{_esc(bank.bank_en)}" style="height:{height}px;width:auto;display:block">'
+    if bank.logo_tile:
+        # A logo on white (ESAF's) sits on its own white tile on the coloured band.
+        return f'<span style="background:#fff;border-radius:8px;padding:4px 10px;display:flex">{img}</span>'
+    return img
+
+
+def badge_mark() -> str:
+    """The small mark on the spotlight layout's badge."""
+    return SBI_MARK if partner_copy.current().is_sbi else band_mark(30)
+
+
 def build_html(poster: dict, language_code: str, photo: bytes, photo_mime: str) -> str:
     font = creative_brief.LANGUAGES[language_code]["font"]
     font_q = font.replace(" ", "+")
     photo_uri = f"data:{photo_mime};base64,{base64.b64encode(photo).decode()}"
+    bank = partner_copy.current()
 
     benefits = "".join(
         f'<div class="cell"><span class="ms">{creative_brief.BENEFIT_ICONS.get(b.get("icon"), "check_circle")}</span>'
@@ -145,9 +174,9 @@ body{{font-family:"{font}","Noto Sans",sans-serif;color:#14234B;position:relativ
   <div class="tt fit" id="opportunity_title" data-min="18">{_esc(poster.get("opportunity_title"))}</div>
   <div class="ot fit" id="opportunity_text" data-min="14">{_esc(poster.get("opportunity_text"))}</div></div></div>
 <div class="abs sign"><div class="top"><div class="st fit" id="sign_title" data-min="22">{_esc(poster.get("sign_title"))}</div>
-  <div class="en">Customer Service Point</div></div>
-  <div class="band">{SBI_MARK}<span class="sbiw">SBI</span><div class="bn">
-  <div class="bl fit" id="bank_name" data-min="14">{_esc(poster.get("bank_name"))}</div><div class="be">STATE BANK OF INDIA</div></div></div></div>
+  <div class="en">{_esc(bank.sign_en)}</div></div>
+  {band_open()}{band_mark()}<div class="bn">
+  <div class="bl fit" id="bank_name" data-min="14">{_esc(poster.get("bank_name"))}</div><div class="be">{_esc(bank.bank_caps)}</div></div></div></div>
 <div class="abs foot">
   <div class="fc"><div class="fi"><span class="ms">call</span></div><div>
     <div class="fl fit" id="phone_label" data-min="14">{_esc(poster.get("phone_label"))}</div>

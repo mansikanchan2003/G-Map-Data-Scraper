@@ -548,6 +548,8 @@ const PENDING_KEY = 'gmap-campaign-audience-pending';
 export interface PendingAudience extends HandedAudience {
   /** The drafts written for it. */
   template_ids: string[];
+  /** The bank they are for (29 Dec 2026). */
+  partner?: 'sbi' | 'hdfc' | 'esaf';
 }
 export const parkAudience = (payload: PendingAudience) => {
   try { sessionStorage.setItem(PENDING_KEY, JSON.stringify(payload)); } catch { /* private mode: nothing waits */ }
@@ -695,6 +697,8 @@ export interface StudioDraft {
     tracked?: boolean;
     source_name?: string | null;
     rejected_reason?: string;
+    /** The bank it is for (29 Dec 2026); absent on SBI's drafts. */
+    partner?: 'hdfc' | 'esaf';
   } | null;
   review_note: string | null;
   reviewed_by: string | null;
@@ -948,6 +952,8 @@ export interface BusinessDraftRequest {
   language?: string | null;
   link_target?: string;
   source_name?: string | null;
+  /** The bank it is for (29 Dec 2026); SBI when left out. */
+  partner?: 'sbi' | 'hdfc' | 'esaf';
 }
 
 export const fetchBusinessDrafts = () => studioCall<StudioDraft[]>('/business-drafts');

@@ -10,6 +10,7 @@ import type { SheetSettings, StudioDraft, StudioPoster } from '../api/whatsapp';
 import { LANGUAGES, readSheet } from './SheetTemplateBuilder';
 import type { Sheet } from './SheetTemplateBuilder';
 import { WhatsAppPreview } from './WhatsAppPreview';
+import { BankBadge, PARTNERS, PartnerLogo, type Partner } from './PartnerPicker';
 import { formatDateTime } from '../utils/datetime';
 import { SignNote } from './SignNote';
 
@@ -48,6 +49,8 @@ export const BusinessTemplateAgent: React.FC = () => {
   const count = 1;
   const [brief, setBrief] = useState('');
   const [language, setLanguage] = useState('');
+  // The bank the round is for (29 Dec 2026).
+  const [partner, setPartner] = useState<Partner>('sbi');
   const [linkTarget, setLinkTarget] = useState('');
   const [reading, setReading] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -115,7 +118,7 @@ export const BusinessTemplateAgent: React.FC = () => {
     try {
       await writeBusinessDrafts({
         rows: sheet.rows, count, brief: brief.trim() || null, language: language || null,
-        link_target: linkTarget.trim() || undefined, source_name: sheet.fileName,
+        link_target: linkTarget.trim() || undefined, source_name: sheet.fileName, partner,
       });
       setBrief('');
       await load();
@@ -166,6 +169,7 @@ export const BusinessTemplateAgent: React.FC = () => {
         <div className="p-4 rounded-lg border border-violet-700/60 bg-violet-950 flex flex-wrap items-center gap-3">
           <span className="material-symbols-outlined text-[24px] text-violet-300">groups</span>
           <div className="flex-1 min-w-[240px] text-sm text-violet-200">
+            {pending.partner && pending.partner !== 'sbi' && <BankBadge programme={pending.partner} className="mr-1.5" />}
             <b className="text-violet-100">{pending.contacts.length.toLocaleString()} businesses from Business Data</b> ({pending.label}) are waiting for this template.{' '}
             {pendingReady
               ? 'It is approved: continue to the campaign, where they are already loaded.'
@@ -213,6 +217,17 @@ export const BusinessTemplateAgent: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-end gap-4">
+              <div className="text-xs text-slate-400 flex flex-col gap-1">
+                Bank
+                <div className="flex gap-1.5">
+                  {PARTNERS.map(p => (
+                    <button key={p.key} type="button" onClick={() => setPartner(p.key)} title={p.tag}
+                      className={`h-9 w-20 rounded-lg border p-1 transition-all ${partner === p.key ? 'border-violet-400 ring-2 ring-violet-500/40 -translate-y-0.5 shadow-lg' : 'border-slate-700 opacity-60 hover:opacity-100'}`}>
+                      <PartnerLogo partner={p.key} size="sm" />
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="text-xs text-slate-400 flex flex-col gap-1">
                 Language
                 <select value={language} onChange={e => setLanguage(e.target.value)} className={inputCls}>
@@ -325,7 +340,7 @@ const DraftCard: React.FC<{
     <div className="p-4 rounded-lg border border-slate-800 bg-slate-900 space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-semibold text-slate-100">{d.name}</div>
+          <div className="text-sm font-semibold text-slate-100 flex items-center gap-2">{d.name}<BankBadge programme={g.partner || 'sbi'} /></div>
           <div className="text-xs text-slate-500">
             {d.target_state || 'Mixed states'} · {d.language_code} · {formatDateTime(d.created_at)}
             {g.audience ? ` · ${g.audience.rows.toLocaleString()} businesses` : ''}

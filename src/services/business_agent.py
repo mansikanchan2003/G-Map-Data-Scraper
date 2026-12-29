@@ -33,7 +33,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.models.whatsapp import WhatsAppTemplate
-from src.services import agent_telemetry, eko_knowledge
+from src.services import agent_telemetry, bank_partners, eko_knowledge, partner_copy
 from src.services import campaign_buttons, creative_brief, image_prompts, sheet_templates, variety
 from src.services.gemini_client import GeminiClient, GeminiError, ImageUnavailable
 from src.services import template_studio as studio
@@ -66,7 +66,7 @@ _BUTTON_LINK_RULE = "The message body carries no URL"
 
 
 def _copy_rules() -> List[str]:
-    return [r for r in creative_brief.COPY_RULES if not r.startswith(_BUTTON_LINK_RULE)] + [
+    return [r for r in partner_copy.current().copy_rules if not r.startswith(_BUTTON_LINK_RULE)] + [
         "Write {{link}} exactly once, where the reader is asked to apply — it becomes each "
         "business's own tracked link. Never write a web address yourself.",
         "Put {{link}} on its own line after a call to action, and keep writing after it (the "
@@ -235,7 +235,8 @@ def _prompt(summary: dict, language_code: str, angles: List[str], brief: Optiona
         )
 
     history = learned["history"]
-    return f"""You write WhatsApp marketing templates for Eko. They go to BUSINESSES found on Google Maps — shops, agencies, offices — inviting each business to add an SBI Kiosk (Customer Service Point) and earn extra income with Eko. You are writing to the business, not to a private person.
+    bank = partner_copy.current()
+    return f"""You write WhatsApp marketing templates for Eko. They go to BUSINESSES found on Google Maps — shops, agencies, offices — inviting each business to add {bank.offer} and earn extra income with Eko. You are writing to the business, not to a private person.
 
 THE BUSINESSES THIS ROUND ({summary['rows']:,} of them):
 - States: {', '.join(f'{s} ({n})' for s, n in summary['states']) or 'unknown'}
@@ -247,19 +248,19 @@ BLANKS YOU MAY USE — each is filled per business when the campaign is sent. Us
 - {{{{link}}}}: this business's own tracked link to apply. Required, exactly once.
 
 Write {len(angles)} variant(s) in {lang} ({script} script), one per angle below, each built entirely around its angle so the results can be compared:
-{chr(10).join(f"{i}. {k}: {creative_brief.ANGLES[k]}" for i, k in enumerate(angles, 1))}
+{chr(10).join(f"{i}. {k}: {bank.angles[k]}" for i, k in enumerate(angles, 1))}
 
 {variety_text}
 
 FACTS — the only claims allowed:
-{bullets(creative_brief.FACTS)}
+{bullets(bank.facts)}
 
-{eko_knowledge.agent_section()}
+{bank.knowledge or eko_knowledge.agent_section()}
 
 RULES:
 {bullets(_copy_rules())}
 - The message must not begin or end with a blank: start with a greeting word, end with fixed text.
-- Speak to the business owner about their business: what an SBI Kiosk adds to a {{{{category}}}} like theirs, in their area.
+- Speak to the business owner about their business: what {bank.offer_short} adds to a {{{{category}}}} like theirs, in their area.
 - Also write the poster that heads the message, in {lang}: the same offer as the body, in its own short words. The poster is one picture for every business, so it has no blanks.
 
 {studio.GRAMMAR_HEADING.format(lang=lang)}
@@ -316,6 +317,8 @@ def validate(variant: dict, language_code: str, allowed: List[str]) -> List[str]
         errors.append(studio.DOUBLE_ASTERISK)
     # The Creator Pack's words we do not use.
     errors += [f"body {p}" for p in eko_knowledge.vocabulary_problems(body)]
+    # What the bank this is for must never say (HDFC: no figures; ESAF: no "zero investment"). None for SBI.
+    errors += [f"body {p}" for p in partner_copy.problems(body)]
 
     used = TOKEN.findall(body)
     unknown = sorted(set(used) - set(allowed) - {"link"})
@@ -341,6 +344,7 @@ def validate(variant: dict, language_code: str, allowed: List[str]) -> List[str]
         poster_texts += [b.get("text") or "" for b in poster.get("benefits") or [] if isinstance(b, dict)]
         if any(TOKEN.search(t) for t in poster_texts):
             errors.append("the poster has a blank in it; it is one picture, the same for every business")
+        errors += [f"poster {p}" for p in partner_copy.problems(" | ".join(poster_texts))]
 
     phrase = variant.get("image_phrase") or ""
     if phrase:
@@ -393,7 +397,7 @@ def _write(client: GeminiClient, prompt: str, angles: List[str], language_code: 
             repair = (
                 f"{prompt}\n\nYou wrote this variant:\n{json.dumps(variant, ensure_ascii=False)}\n\n"
                 "It has these problems:\n" + "\n".join(f"- {e}" for e in errors) +
-                f"\n\nKeep its angle ({angle_key}: {creative_brief.ANGLES[angle_key]}). Return the corrected "
+                f"\n\nKeep its angle ({angle_key}: {partner_copy.current().angles[angle_key]}). Return the corrected "
                 'variant in the same JSON shape, as {"variants": [ ... one item ... ]}.'
             )
             again = studio.set_fixed_labels(
@@ -415,7 +419,8 @@ def _write(client: GeminiClient, prompt: str, angles: List[str], language_code: 
 # ---------------------------------------------------------------------------
 
 def create_placeholders(db: Session, summary: dict, count: int, brief: Optional[str],
-                        language_code: str, link_target: str, source_name: Optional[str]) -> List[WhatsAppTemplate]:
+                        language_code: str, link_target: str, source_name: Optional[str],
+                        partner: Optional[str] = None) -> List[WhatsAppTemplate]:
     """Rows the Studio shows at once, filled in by run_generation."""
     state = summary.get("main_state")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
@@ -440,6 +445,9 @@ def create_placeholders(db: Session, summary: dict, count: int, brief: Optional[
                 "allowed_fields": summary["usable_fields"],
                 "examples": summary["examples"],
                 "link_target": link_target,
+                # The bank it is for (29 Dec 2026); SBI's drafts carry none, as before.
+                **({"partner": bank_partners.normalise(partner)}
+                   if bank_partners.normalise(partner) != bank_partners.SBI else {}),
             },
         )
         db.add(t)
@@ -449,7 +457,12 @@ def create_placeholders(db: Session, summary: dict, count: int, brief: Optional[
 
 
 def run_generation(template_ids: List[str]) -> None:
-    """Business Agent parent using the shared typed worker contract."""
+    """Business Agent parent using the shared typed worker contract, for the drafts' bank."""
+    with bank_partners.using(studio.partner_of(template_ids)):
+        _run_generation(template_ids)
+
+
+def _run_generation(template_ids: List[str]) -> None:
     from src.database import SessionLocal
     from src.services import template_workers
 
@@ -700,6 +713,12 @@ def run_generation(template_ids: List[str]) -> None:
 def update(db: Session, tmpl: WhatsAppTemplate, body: Optional[str], footer: Optional[str],
            buttons: Optional[dict], poster: Optional[dict] = None) -> List[str]:
     """A reviewer's edit. Saved either way; the problems are returned."""
+    with bank_partners.using(bank_partners.of_template(tmpl)):
+        return _update(db, tmpl, body, footer, buttons, poster)
+
+
+def _update(db: Session, tmpl: WhatsAppTemplate, body: Optional[str], footer: Optional[str],
+            buttons: Optional[dict], poster: Optional[dict] = None) -> List[str]:
     gen = dict(tmpl.generation or {})
     if poster:
         # The poster's wording, set again on the same photo; see
