@@ -108,6 +108,21 @@ def leads(force: bool = False) -> Dict:
         return {"configured": True, "leads": _cache["leads"], "error": _cache["error"], "read_at": _cache["read_at"]}
 
 
+def peek() -> Optional[List[Dict]]:
+    """
+    The leads held now, never waiting for the form (the Inbox's source labels, 29 Dec 2026). When
+    none are held yet, or the list is old, a read starts in the background for the next call.
+    """
+    if not configured():
+        return None
+    with _lock:
+        stale = time.monotonic() - _cache["at"] > CACHE_SECONDS
+        if (_cache["leads"] is None or stale) and not _cache.get("refreshing"):
+            _cache["refreshing"] = True
+            threading.Thread(target=_read, name="kiosk-form-leads", daemon=True).start()
+        return _cache["leads"]
+
+
 def warm_in_background() -> None:
     """
     Reads the form's leads once in the background when the API starts (24 Dec 2026, the latency

@@ -200,6 +200,9 @@ services:
       # OWN Kiosk KAI key (from Abhishek), never a person's. Empty: off.
       KIOSK_KAI_APP_KEY: ${KIOSK_KAI_APP_KEY:-}
       KIOSK_KAI_ASK_DAILY: ${KIOSK_KAI_ASK_DAILY:-20}
+      # AI calling agent (Voxomos): the secret its webhook sends in X-Webhook-Secret. Empty: the
+      # webhook refuses every call (src/routers/ai_calls.py). Listed here or the app never sees it.
+      VOXOMOS_WEBHOOK_SECRET: ${VOXOMOS_WEBHOOK_SECRET:-}
       # Chat with DISHA (services/disha_chat): 0 keeps it to instant answers, never Claude; and how
       # many of DISHA's Claude calls the chat may use in a day (the bridge, scripts/run_chat_bridge.sh).
       CHAT_CLAUDE_ENABLED: ${CHAT_CLAUDE_ENABLED:-1}

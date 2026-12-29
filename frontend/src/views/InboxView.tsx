@@ -1,5 +1,6 @@
 import { AICallsCard } from '../components/AICalls';
 import { InterestChip } from '../components/InterestChip';
+import { SourceChip, sourceStyle } from '../components/SourceChip';
 import { CallRecordingsCard } from '../components/CallRecordings';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -868,6 +869,11 @@ const Details: React.FC<{
       <section>
         <h3 className="text-[10px] font-mono-code uppercase tracking-wider text-slate-500 mb-1.5">Contact</h3>
         <Row label="Phone" value={<span className="font-mono-code">{conv.phone}</span>} />
+        {conv.source && <Row label="Source" value={
+          <span className="inline-flex flex-col items-end gap-0.5">
+            <SourceChip source={conv.source} large />
+            {conv.source.detail && <span className="text-[10.5px] text-slate-500 leading-snug">{conv.source.detail}</span>}
+          </span>} />}
         {conv.category && <Row label="Category" value={conv.category} />}
         {(conv.district || conv.state) && <Row label="Area" value={[conv.district, conv.state].filter(Boolean).join(', ')} />}
         <a href={`https://wa.me/${conv.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer"
@@ -1125,6 +1131,8 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
   // #inbox/attention (the alert's "and N more" link) opens the Needs attention list.
   const [filter, setFilter] = useState<'all' | 'attention' | 'autogmap' | 'unread' | 'bot' | 'docs'>(
     () => window.location.hash.startsWith('#inbox/attention') ? 'attention' : 'all');
+  // Where the lead came from: a source key, 'none' (not a lead) or 'all'.
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [selected, setSelected] = useState<string | null>(() => {
     // A link such as #inbox/919876543210 opens that conversation.
     const m = window.location.hash.match(/^#inbox\/(\d+)/);
@@ -1305,13 +1313,24 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
   };
 
   const shown = useMemo(() => conversations.filter(c =>
+    (sourceFilter === 'all' || (sourceFilter === 'none' ? !c.source : c.source?.key === sourceFilter)) && (
     filter === 'attention' ? c.needs_attention
     : filter === 'autogmap' ? c.from_campaign
     : filter === 'unread' ? c.unread > 0
       : filter === 'bot' ? !!c.bot_step && BOT_WAITING.includes(c.bot_step) && !c.bot_paused
         : filter === 'docs' ? c.documents > 0
-          : true,
-  ), [conversations, filter]);
+          : true),
+  ), [conversations, filter, sourceFilter]);
+  // The sources present, most leads first, for the source filter (29 Dec 2026).
+  const sourceCounts = useMemo(() => {
+    const m = new Map<string, { label: string; n: number }>();
+    conversations.forEach(c => {
+      if (!c.source) return;
+      const e = m.get(c.source.key) || { label: c.source.label, n: 0 };
+      e.n += 1; m.set(c.source.key, e);
+    });
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
+  }, [conversations]);
 
   const unreadTotal = conversations.filter(c => c.unread > 0).length;
   const attentionTotal = conversations.filter(c => c.needs_attention).length;
@@ -1409,6 +1428,22 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
               </button>
             ))}
           </div>
+          {sourceCounts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1" aria-label="Lead source">
+              <span className="text-[10px] font-mono-code uppercase tracking-wider text-slate-500 mr-0.5">Source</span>
+              {sourceCounts.map(([key, { label, n }]) => {
+                const on = sourceFilter === key;
+                return (
+                  <button key={key} onClick={() => setSourceFilter(on ? 'all' : key)} title={on ? 'Show every source' : `Only ${label} leads`}
+                    className={`inline-flex items-center gap-0.5 text-[10.5px] px-1.5 py-0.5 rounded-full border whitespace-nowrap cursor-pointer transition ${
+                      on ? `${sourceStyle(key).chip} ring-1 ring-current` : 'border-slate-800 text-slate-400 hover:text-slate-200'}`}>
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">{sourceStyle(key).icon}</span>
+                    {label}<span className="opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0">
@@ -1451,7 +1486,7 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
                           </span>
                         )}
                       </span>
-                      {(c.from_campaign || c.bot_step || c.documents > 0) && (
+                      {(c.from_campaign || c.source || c.bot_step || c.documents > 0) && (
                         <span className="flex items-center gap-1.5 mt-1 flex-wrap">
                           {c.needs_attention && (
                             <span title={c.attention_reason || 'Needs attention'}
@@ -1459,7 +1494,7 @@ export const InboxView: React.FC<{ readOnly?: boolean; scope?: 'autogmap' | 'not
                               <span className="material-symbols-outlined text-[12px]">priority_high</span>Attention
                             </span>
                           )}
-                          {c.from_campaign && (
+                          {c.source ? <SourceChip source={c.source} /> : c.from_campaign && (
                             <span title="Reached by an DISHA campaign"
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-amber-800 bg-amber-950/60 text-amber-300 text-[10px] font-semibold whitespace-nowrap">
                               <span className="material-symbols-outlined text-[12px]">campaign</span>DISHA

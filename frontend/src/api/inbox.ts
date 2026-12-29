@@ -1,3 +1,4 @@
+import type { LeadSource } from '../components/SourceChip';
 import { getApiBaseUrl } from './index';
 
 // Resolved per call so the backend-URL override in Settings applies at once.
@@ -27,6 +28,8 @@ export interface ConversationSummary {
   handled_since: string | null;
   /** The chat's outcome now: the team's last one, or the bot's when it has moved on since. */
   disposition: Disposition | null;
+  /** Where the lead came from: the Kiosk website form's source, or DISHA's campaign; null when not a lead. */
+  source?: LeadSource | null;
 }
 
 export interface Disposition {

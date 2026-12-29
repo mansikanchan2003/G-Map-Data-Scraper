@@ -631,6 +631,17 @@
    ]
   },
   {
+   "doc": "Where a lead came from (services/lead_source, 29 Dec 2026): the Kiosk website form's source",
+   "file": "frontend/src/components/SourceChip.tsx",
+   "name": "SourceChip",
+   "tabs": [
+    "whatsapp-inbox"
+   ],
+   "views": [
+    "InboxView"
+   ]
+  },
+  {
    "doc": "",
    "file": "frontend/src/components/StatusBadge.tsx",
    "name": "StatusBadge",

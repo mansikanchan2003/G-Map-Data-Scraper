@@ -32,7 +32,7 @@ from src.models.user import User
 from src.models.whatsapp import WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppTemplate
 from src.routers.auth import current_admin, current_user
 from src.services import dispositions as dz, followups, handover, nudge_templates, tickets
-from src.services import document_store, inbox, onboarding_bot, opt_out
+from src.services import document_store, inbox, lead_source, onboarding_bot, opt_out
 
 logger = logging.getLogger("gmap_scraper.inbox")
 
@@ -94,6 +94,8 @@ class ConversationSummary(BaseModel):
     handled_since: Optional[datetime] = None
     # The chat's outcome now: {key, label, note, by, at, source ("team" or "bot")}.
     disposition: Optional[dict] = None
+    # Where the lead came from (lead_source): {key, label, detail, via}; None when not a lead.
+    source: Optional[dict] = None
 
 
 class ThreadMessage(BaseModel):
@@ -286,7 +288,7 @@ def _unread(db: Session, convs: list) -> dict:
     return counts
 
 
-def _summary(conv, name, last, unread, docs, from_campaign=False) -> dict:
+def _summary(conv, name, last, unread, docs, from_campaign=False, source=None) -> dict:
     return dict(
         phone=conv.phone,
         name=conv.profile_name or name,
@@ -306,6 +308,7 @@ def _summary(conv, name, last, unread, docs, from_campaign=False) -> dict:
         handled_by=conv.handled_by if conv.bot_paused else None,
         handled_since=inbox.aware(conv.handled_since) if conv.bot_paused else None,
         disposition=handover.current(conv),
+        source=source,
     )
 
 
@@ -346,10 +349,11 @@ def list_conversations(
     names = _names(db, phones)
     unread = _unread(db, convs)
     ours = inbox.campaign_phones(db, phones)
+    sources = lead_source.for_phones(phones, ours)
 
     return [ConversationSummary(**_summary(
         c, names.get(c.phone), last_by_phone.get(c.phone), unread.get(c.phone, 0), docs.get(c.phone, 0),
-        c.phone in ours,
+        c.phone in ours, sources.get(c.phone),
     )) for c in convs]
 
 
@@ -413,8 +417,10 @@ def get_conversation(digits: str, db: Session = Depends(get_db)):
              .order_by(OnboardingDocument.uploaded_at.asc()).all())
     labels = onboarding_bot.DOCUMENT_LABELS
 
+    from_campaign = any(m.kind == "campaign" for m in messages)
     summary = _summary(conv, names.get(conv.phone), None, _unread(db, [conv]).get(conv.phone, 0), len(files),
-                       any(m.kind == "campaign" for m in messages))
+                       from_campaign,
+                       lead_source.for_phones([conv.phone], {conv.phone} if from_campaign else set()).get(conv.phone))
     summary["last_message"] = last.body if last else None
     summary["last_direction"] = last.direction if last else None
 

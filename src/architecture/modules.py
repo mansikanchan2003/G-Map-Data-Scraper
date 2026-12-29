@@ -66,7 +66,7 @@ MODULES: Dict[str, List[str]] = {
     ],
     # The conversation: the Inbox, the onboarding bot, its knowledge, tickets and reminders.
     "conversation": [
-        "services/inbox", "services/onboarding_bot", "services/bot_messages", "services/eko_knowledge",
+        "services/inbox", "services/lead_source", "services/onboarding_bot", "services/bot_messages", "services/eko_knowledge",
         "services/inbound_tasks", "services/outbound_outbox",
         "services/faq_learning", "services/chat_documents", "services/chat_summary", "services/tickets",
         "services/nudges", "services/nudge_messages", "services/nudge_templates", "services/auto_replies",
