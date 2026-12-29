@@ -80,6 +80,10 @@ const Plan: React.FC<{ p: CampaignPlan; canAct: boolean; busy: boolean; onVerdic
 export const CampaignPlannerCard: React.FC = () => {
   const { view, setView } = useDesk<PlanView>('campaign_planner');
   const [busy, setBusy] = useState<string | null>(null);
+  // Folded by default (29 Dec 2026) so the campaign builder below stays in view;
+  // the choice is remembered in this browser.
+  const [shown, setShown] = useState(() => localStorage.getItem('campaign_planner_shown') === '1');
+  const toggle = () => setShown(v => { localStorage.setItem('campaign_planner_shown', v ? '0' : '1'); return !v; });
   if (!view) return null;
   const r = view.result;
   const props = r?.proposals || [];
@@ -94,8 +98,44 @@ export const CampaignPlannerCard: React.FC = () => {
       .finally(() => setBusy(null));
   };
 
+  if (!shown) {
+    const pending = props.filter(p => !p.outcome || p.outcome === 'pending').length;
+    const next = props[0];
+    return (
+      <button type="button" onClick={toggle} aria-expanded={false}
+        className="w-full rounded-2xl border border-slate-800 bg-gradient-to-r from-teal-900/40 via-slate-900 to-slate-900 shadow-sm
+                   px-4 py-3 flex items-center gap-3 text-left cursor-pointer hover:border-teal-700 transition-colors">
+        <span className="w-9 h-9 rounded-xl bg-teal-500/15 text-teal-300 flex items-center justify-center shrink-0">
+          <Icon name="event_note" className="text-[20px]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-semibold text-slate-100">Campaign Planner</span>
+          <span className="block text-[11.5px] text-slate-400 truncate">
+            {props.length
+              ? `${props.length} proposal${props.length === 1 ? '' : 's'}${pending ? `, ${pending} waiting for you` : ''}${next ? ` · next: ${next.category} in ${next.district}` : ''}`
+              : 'Where to message next, when and how many'}
+          </span>
+        </span>
+        {cap && (
+          <span className={`hidden sm:inline-flex text-[11px] font-semibold rounded-full px-2.5 py-1 border shrink-0 ${cap.go ? 'border-emerald-700 text-emerald-300 bg-emerald-950/40' : 'border-rose-700 text-rose-300 bg-rose-950/40'}`}>
+            {cap.go ? `Room for ${cap.left_today} today` : 'Hold sends today'}
+          </span>
+        )}
+        <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-teal-300 shrink-0">
+          Show<Icon name="expand_more" className="text-[18px]" />
+        </span>
+      </button>
+    );
+  }
+
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900 shadow-sm overflow-hidden">
+      <div className="flex justify-end px-3 pt-2 -mb-1">
+        <button type="button" onClick={toggle} aria-expanded={true}
+          className="inline-flex items-center gap-1 text-[12px] font-semibold text-slate-400 hover:text-teal-300 cursor-pointer">
+          Hide planner<Icon name="expand_less" className="text-[18px]" />
+        </button>
+      </div>
       <AgentBanner agent="campaign_planner" view={view} title="Campaign Planner"
         subtitle="Where to message next, when, and how many: from the number guard, past replies and businesses never messaged. It proposes; you build the campaign."
         tiles={r ? [

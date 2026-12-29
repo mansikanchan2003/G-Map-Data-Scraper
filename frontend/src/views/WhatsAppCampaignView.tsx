@@ -299,7 +299,9 @@ export const WhatsAppCampaignView: React.FC = () => {
       </div>
 
       {/* Content */}
-      <div className="flex-1 p-6 overflow-y-auto">
+      {/* The page scrolls as one (29 Dec 2026): a second scroll box here shrank to a
+          sliver under the Campaign Planner, hiding the builder. */}
+      <div className="p-6 shrink-0">
         <div className="max-w-4xl mx-auto space-y-6">
           
           {step === 1 && (
