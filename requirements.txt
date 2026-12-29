@@ -1,4 +1,4 @@
-fastapi
+fastapi<0.170  # 0.170 answers HEAD on a GET-only route with 404, not 405 (CI 29 Dec 2026)
 requests
 uvicorn[standard]
 sqlalchemy
