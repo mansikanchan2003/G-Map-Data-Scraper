@@ -485,3 +485,18 @@ class CallRecording(Base):
     transcript = Column(Text, nullable=True)
     transcript_error = Column(String(300), nullable=True)
     outcome_note = Column(String(300), nullable=True)
+
+
+class PartnerReplyKey(Base):
+    """
+    An outside system's Idempotency-Key for an Inbox reply (routers/partner_inbox, 30 Dec 2026):
+    the same key sent twice gives back the first reply instead of sending a second one.
+    message_id is empty while that first reply is being sent.
+    """
+    __tablename__ = "partner_reply_keys"
+
+    caller = Column(String(40), primary_key=True)
+    idempotency_key = Column(String(100), primary_key=True)
+    phone = Column(String(20), nullable=False)
+    message_id = Column(String(32), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

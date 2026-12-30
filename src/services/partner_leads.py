@@ -17,58 +17,23 @@ picture or a PDF is served. An Aadhaar is offered only once it has been masked;
 until then it is listed as waiting. A Kiosk form lead's documents are listed only
 (name, type, size): the form keeps the files behind its own admin login.
 
-The team's comments, and how DISHA itself scores and calls people, are not sent.
+The team's comments, and how DISHA itself scores and calls people, are not sent to these two.
+
+A third, googleads (Pranjal's Google Ads dashboard, 30 Dec 2026), reads the Kiosk website's Google Ads
+applications as the Applications tab shows them, comments included, and may add comments (below).
 """
-import hashlib
-import hmac
 import os
+import re
 import time
 from typing import Dict, List, Optional
 
-CALLERS = {
-    "esaf": ("PARTNER_ESAF_API_KEY", "Shiwangi's Onboarding Agent"),
-    "acquisition": ("PARTNER_ACQUISITION_API_KEY", "Acquisition page"),
-}
-MIN_KEY_LENGTH = 32
+# The keys, their check and the document links' signatures are shared by every partner route
+# (services/partner_keys); re-exported here, where they began.
+from src.services.partner_keys import CALLERS, MIN_KEY_LENGTH, configured, key_ok, link_ok, sign  # noqa: F401
+
 LINK_MINUTES = 30
 # What a browser shows by itself; anything else could only be downloaded.
 VIEWABLE = {"image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"}
-
-
-def _expected(caller: str) -> str:
-    return (os.environ.get(CALLERS[caller][0]) or "").strip()
-
-
-def configured(caller: str) -> bool:
-    return len(_expected(caller)) >= MIN_KEY_LENGTH
-
-
-def key_ok(caller: str, authorization: Optional[str]) -> bool:
-    """True for "Authorization: Bearer <this caller's key>", compared in constant time."""
-    if not configured(caller):
-        return False
-    raw = (authorization or "").strip()
-    if not raw.lower().startswith("bearer "):
-        return False
-    return hmac.compare_digest(_expected(caller), raw[7:].strip())
-
-
-def _secret(caller: str) -> bytes:
-    # Bound to the caller's own key: changing that key also ends every link it was given.
-    from src.services import auth_service
-    return hashlib.sha256(f"partner-docs|{caller}|{_expected(caller)}|{auth_service.jwt_secret()}".encode()).digest()
-
-
-def sign(caller: str, document_id: str, expires: int) -> str:
-    return hmac.new(_secret(caller), f"{caller}:{document_id}:{expires}".encode(), hashlib.sha256).hexdigest()
-
-
-def link_ok(caller: str, document_id: str, expires: int, sig: str, now: Optional[float] = None) -> bool:
-    if caller not in CALLERS or not configured(caller):
-        return False
-    if expires < (now if now is not None else time.time()):
-        return False
-    return hmac.compare_digest(sign(caller, document_id, expires), sig or "")
 
 
 def _base() -> str:
@@ -160,3 +125,105 @@ def leads(db, caller: str, now: Optional[float] = None) -> Dict:
                           "fetch the list again for new links. A Kiosk form lead's documents are listed only.",
         "data": [lead(caller, a, expires) for a in rows],
     }
+
+
+# ---- Pranjal's Google Ads dashboard (30 Dec 2026, Mansi) ---------------------------------------
+# "He also wants to display the Applications that are coming from the Kiosk website that are under
+# the label of GoogleAds, he should be able to see those details in the same format as it shows in
+# mine, he should be able to comment as well on them."
+#
+# The rows are the Applications tab's own (applications.list_applications), unchanged but for the
+# documents: DISHA's open through signed view-only links (as above), never through Drive, and an
+# Aadhaar only once masked. A row is a Google Ads one when its Kiosk form source (the label the tab
+# shows) is one of the spellings services/lead_source folds into "Google Ads".
+
+GOOGLE_ADS_SPELLINGS = {"googleads", "googleadwords", "adwords", "gads"}
+
+
+def is_google_ads(a: Dict) -> bool:
+    k = a.get("kiosk") or {}
+    return k.get("id") is not None and re.sub(r"[^a-z]", "", str(k.get("source") or "").lower()) in GOOGLE_ADS_SPELLINGS
+
+
+def _mask_aadhaar(fields: List[Dict]) -> List[Dict]:
+    """A form field holding an Aadhaar number shows only its last four digits."""
+    out = []
+    for f in fields:
+        v = f.get("value")
+        if "aadhaar" in str(f.get("key") or "").lower() and isinstance(v, str) and len(re.sub(r"\D", "", v)) >= 8:
+            v = "XXXX XXXX " + re.sub(r"\D", "", v)[-4:]
+        out.append({**f, "value": v})
+    return out
+
+
+def googleads_row(caller: str, a: Dict, expires: int) -> Dict:
+    row = dict(a)
+    row["lead_id"] = str(a["kiosk"]["id"])
+    docs = []
+    for d in a.get("documents") or []:
+        link = _document(caller, d, expires)
+        docs.append({**d, "drive_url": None, "status": link["status"], "view_url": link["view_url"],
+                     "view_url_expires_at": link["view_url_expires_at"]})
+    row["documents"] = docs
+    row["drive_folder_url"] = None
+    return row
+
+
+def _googleads_rows(db) -> Dict:
+    from src.services import applications
+    got = applications.list_applications(db, removed=False, with_kiosk=True)
+    return {"rows": [a for a in got["items"] if is_google_ads(a)], "kiosk": got["stats"].get("kiosk") or {}}
+
+
+def googleads_applications(db, caller: str, page: int = 1, per_page: int = 50, now: Optional[float] = None) -> Dict:
+    got = _googleads_rows(db)
+    rows, kiosk = got["rows"], got["kiosk"]
+    expires = int(now if now is not None else time.time()) + LINK_MINUTES * 60
+    start = (page - 1) * per_page
+    return {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+        "count": len(rows), "page": page, "per_page": per_page,
+        "kiosk_form": {"read": bool(kiosk.get("configured")) and not kiosk.get("error"),
+                       "read_at": kiosk.get("read_at"), "error": kiosk.get("error")},
+        "documents_note": f"DISHA's documents open for viewing only, through view_url, for {LINK_MINUTES} minutes; "
+                          "fetch again for new links. A Kiosk form lead's documents are listed only.",
+        "data": [googleads_row(caller, a, expires) for a in rows[start:start + per_page]],
+    }
+
+
+def googleads_find(db, lead_id: str) -> Optional[Dict]:
+    """The Google Ads application with this Kiosk form lead id, as the Applications tab lists it, or None."""
+    return next((a for a in _googleads_rows(db)["rows"] if str(a["kiosk"]["id"]) == str(lead_id)), None)
+
+
+def googleads_application(db, caller: str, lead_id: str, now: Optional[float] = None) -> Optional[Dict]:
+    """One application opened, as the tab opens it: the form's side in full (its fields and activity)."""
+    from src.services import kiosk_form_leads
+    a = googleads_find(db, lead_id)
+    if a is None:
+        return None
+    row = googleads_row(caller, a, int(now if now is not None else time.time()) + LINK_MINUTES * 60)
+    full = kiosk_form_leads.detail(lead_id)
+    if full:
+        row["kiosk"] = {**full, "fields": _mask_aadhaar(full.get("fields") or [])}
+    return row
+
+
+def googleads_add_comment(db, caller: str, a: Dict, body: str) -> Dict:
+    """
+    A note on a Google Ads application, kept where the Applications tab keeps that row's notes:
+    a DISHA application's in its comments (the disposition its words point to set at once, as the tab
+    does); a form-only lead's as a KioskLeadComment, shown on its row (the rules' reading is returned,
+    not applied: such a lead has no DISHA chat to set a disposition on).
+    """
+    from src.services import applications, comment_dispositions
+    from src.services.partner_keys import label
+    who = label(caller)
+    if a.get("origin") != "kiosk":
+        out = applications.comment(db, a["phone"], body, who, who)
+        return {**out, "reading": out.get("applied"), "kept_with": "disha_application"}
+    c = applications.add_kiosk_comment(db, str(a["kiosk"]["id"]), body, who)
+    reading = comment_dispositions.suggest(c.body, None, taught=comment_dispositions.learned(db))
+    return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
+            "created_at": applications._iso(c.created_at), "suggestion": None, "applied": None,
+            "can_undo": False, "reading": reading, "kept_with": "kiosk_lead"}

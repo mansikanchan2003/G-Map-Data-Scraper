@@ -72,3 +72,20 @@ class QualifiedLead(Base):
     branch_distance_km = Column(Float, nullable=True)
     branch_checked_pin = Column(String(10), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class KioskLeadComment(Base):
+    """
+    A note on a Kiosk form lead that has no DISHA application to hold it (30 Dec 2026): written by
+    an outside system (Pranjal's Google Ads dashboard) and shown on that lead's row on the
+    Applications tab. The form's own notes stay on the form (read-only to DISHA). A lead that is
+    also a DISHA application keeps its notes in application_comments, as the tab's own do.
+    """
+    __tablename__ = "kiosk_lead_comments"
+
+    comment_id = Column(String(32), primary_key=True)
+    # The Kiosk Application Form's own lead id.
+    lead_id = Column(String(64), nullable=False, index=True)
+    body = Column(Text, nullable=False)
+    author = Column(String(200), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -330,6 +330,12 @@ def list_conversations(
         query = query.filter(or_(*conds))
     convs = (query.order_by(WhatsAppConversation.last_message_at.desc().nullslast())
              .limit(limit).all())
+    return [ConversationSummary(**s) for s in summaries(db, convs)]
+
+
+def summaries(db: Session, convs: list, sources: Optional[dict] = None) -> List[dict]:
+    """The Inbox list's line for each of these conversations, in their order (also the partner API's,
+    routers/partner_inbox). `sources`: their lead_source labels, when the caller has them already."""
     if not convs:
         return []
     phones = [c.phone for c in convs]
@@ -349,12 +355,13 @@ def list_conversations(
     names = _names(db, phones)
     unread = _unread(db, convs)
     ours = inbox.campaign_phones(db, phones)
-    sources = lead_source.for_phones(phones, ours)
+    if sources is None:
+        sources = lead_source.for_phones(phones, ours)
 
-    return [ConversationSummary(**_summary(
+    return [_summary(
         c, names.get(c.phone), last_by_phone.get(c.phone), unread.get(c.phone, 0), docs.get(c.phone, 0),
         c.phone in ours, sources.get(c.phone),
-    )) for c in convs]
+    ) for c in convs]
 
 
 @router.get("/summary")
@@ -677,6 +684,38 @@ def get_conversation_summary(digits: str, db: Session = Depends(get_db)):
     return chat_summary.summarise(db, _get_conversation(db, digits))
 
 
+class ReplyRefused(Exception):
+    """Why a typed reply cannot go: the number is blocked, or the 24-hour window is closed
+    (closed_at says when; then only an approved template can reach the number)."""
+
+    def __init__(self, detail: str, closed_at: Optional[datetime] = None):
+        super().__init__(detail)
+        self.detail, self.closed_at = detail, closed_at
+
+
+def send_team_reply(db: Session, conv: WhatsAppConversation, body: str, *, sent_by: str) -> WhatsAppMessage:
+    """
+    A person's typed reply from the Inbox, and every rule it goes by: never to a blocked number,
+    only while the 24-hour window is open (checked now, at sending), recorded in the thread with
+    who sent it, and the chat taken over from the bot. The partner API's replies go through here
+    too (routers/partner_inbox). The caller commits.
+    """
+    if opt_out.is_blocked(db, conv.phone):
+        raise ReplyRefused(inbox.BLOCKED_REASON)
+    if not inbox.window_open(conv):
+        expires = inbox.window_expires_at(conv)
+        raise ReplyRefused("The 24-hour reply window closed"
+                           + (f" at {expires.strftime('%d %b, %H:%M UTC')}" if expires else "")
+                           + ". Only an approved template can reach this number now.", expires)
+    msg = inbox.send(db, conv.phone, body, sent_by=sent_by)
+    # Someone answering by hand has read the conversation, and has taken it
+    # over: the bot stays quiet here until it is handed back.
+    conv.last_read_at = inbox.now()
+    if msg.status != "FAILED":
+        handover.take_over(db, conv, sent_by)
+    return msg
+
+
 @router.post("/conversations/{digits}/messages", response_model=ThreadMessage)
 def send_message(
     digits: str,
@@ -698,27 +737,14 @@ def send_message(
         raise HTTPException(status_code=400, detail="Message is longer than 4096 characters")
 
     conv = _get_conversation(db, digits)
-    if opt_out.is_blocked(db, conv.phone):
-        raise HTTPException(status_code=409, detail=inbox.BLOCKED_REASON)
-    if not inbox.window_open(conv):
-        expires = inbox.window_expires_at(conv)
-        raise HTTPException(
-            status_code=409,
-            detail=("The 24-hour reply window closed"
-                    + (f" at {expires.strftime('%d %b, %H:%M UTC')}" if expires else "")
-                    + ". Only an approved template can reach this number now."),
-        )
-
-    msg = inbox.send(db, conv.phone, body, sent_by=user.email)
+    try:
+        msg = send_team_reply(db, conv, body, sent_by=user.email)
+    except ReplyRefused as e:
+        raise HTTPException(status_code=409, detail=e.detail)
     if payload.suggested and msg.status != "FAILED":
         from src.services import agent_telemetry
         agent_telemetry.log(db, "inbox_ready_reply", "chat", conv.phone, payload.suggested.strip(),
                             final_output=body, finalized_by=user.email)
-    # Someone answering by hand has read the conversation, and has taken it
-    # over: the bot stays quiet here until it is handed back.
-    conv.last_read_at = inbox.now()
-    if msg.status != "FAILED":
-        handover.take_over(db, conv, user.email)
     db.commit()
     if msg.status == "FAILED":
         raise HTTPException(status_code=502, detail=msg.error_reason)

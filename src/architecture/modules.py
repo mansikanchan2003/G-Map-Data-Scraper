@@ -23,6 +23,8 @@ MODULES: Dict[str, List[str]] = {
         "config", "database", "roles", "background", "worker", "main", "architecture/",
         "utils/", "schemas/common", "evals/",
         "services/auth_service", "services/audit", "services/agent_controls", "services/agent_telemetry",
+        # Outside systems' keys for the partner API, shared by every partner route (30 Dec 2026).
+        "services/partner_keys",
         "services/system_health", "services/scheduled_jobs", "services/work_queue", "services/retention",
         # Typed in-process worker contracts the parent agents run their workers through.
         "services/template_workers",
@@ -75,6 +77,8 @@ MODULES: Dict[str, List[str]] = {
         "services/documents_report", "services/dc_meet", "services/dc_visit", "services/pincode_coverage",
         "services/drive_uploads", "services/document_store", "services/aadhaar_mask",
         "routers/inbox", "routers/onboarding",
+        # The Inbox for Pranjal's Google Ads dashboard, with its own key (30 Dec 2026).
+        "routers/partner_inbox",
         "models/inbox",
     ],
     # After someone applies: applications, dispositions, follow-ups, calls, the lead journey.

@@ -282,11 +282,13 @@ app.include_router(inbox.router)
 app.include_router(ai_calls.router)
 from src.routers import call_recorder  # noqa: E402
 from src.routers import partner_leads  # noqa: E402
+from src.routers import partner_inbox  # noqa: E402
 app.include_router(call_recorder.router)
 app.include_router(call_recorder.team)
 app.include_router(partners.router)
 app.include_router(applications.router)
 app.include_router(partner_leads.router)
+app.include_router(partner_inbox.router)
 app.include_router(agents.router)
 from src.routers import agent_desk as agent_desk_router  # noqa: E402
 from src.services import campaign_planner, daily_brief, dropoff_rescuer, lead_priority  # noqa: E402,F401  (registers the daily agents)

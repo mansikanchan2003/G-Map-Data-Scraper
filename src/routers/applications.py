@@ -129,22 +129,9 @@ def lead_brief(digits: str, db: Session = Depends(get_db)):
 def add_comment(digits: str, payload: CommentIn, db: Session = Depends(get_db),
                 user: User = Depends(current_user)):
     try:
-        c = applications.add_comment(db, _phone(digits), payload.body, user.full_name or user.email)
+        return applications.comment(db, _phone(digits), payload.body, user.full_name or user.email, user.email)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    # The disposition the comment's words point to is set at once, as the person who wrote it
-    # (12 Dec 2026, Mansi; before, it was only suggested for a click). Changed like any other if wrong.
-    # The last thing the note says decides; the other readings come back as "also" (comment_dispositions).
-    from src.services import comment_dispositions
-    conv = applications._conversation(db, _phone(digits))
-    found = comment_dispositions.suggest(c.body, conv.disposition, taught=comment_dispositions.learned(db))
-    applied = None
-    if found:
-        applications.apply_note(db, _phone(digits), c, found, user.email)
-        applied = found
-    return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
-            "created_at": applications._iso(c.created_at), "suggestion": None, "applied": applied,
-            "can_undo": bool(applied)}
 
 
 @router.post("/{digits}/comments/apply")

@@ -451,6 +451,11 @@ def list_applications(db: Session, removed: bool = False, with_kiosk: bool = Fal
     from src.services import kiosk_form_leads
     if with_kiosk:
         kiosk = kiosk_form_leads.merge(items, include_form_only=not removed)
+        # Notes on the form-only rows, written through the partner API (30 Dec 2026).
+        only = [a for a in items if a["origin"] == "kiosk" and (a.get("kiosk") or {}).get("id") is not None]
+        notes = kiosk_comments(db, [str(a["kiosk"]["id"]) for a in only])
+        for a in only:
+            a["comments"] = notes.get(str(a["kiosk"]["id"]), [])
     else:
         kiosk = None
         for a in items:
@@ -509,6 +514,51 @@ def add_comment(db: Session, phone: str, body: str, author: str) -> ApplicationC
     db.add(comment)
     db.commit()
     return comment
+
+
+def comment(db: Session, phone: str, body: str, author: str, by: str) -> dict:
+    """
+    A note on an application, as the Applications tab adds it (and the partner API, routers/partner_leads):
+    the disposition its words point to is set at once, as the person who wrote it (12 Dec 2026, Mansi;
+    before, it was only suggested for a click). Changed like any other if wrong. The last thing the
+    note says decides; the other readings come back as "also" (comment_dispositions).
+    """
+    from src.services import comment_dispositions
+    c = add_comment(db, phone, body, author)
+    conv = _conversation(db, phone)
+    found = comment_dispositions.suggest(c.body, conv.disposition, taught=comment_dispositions.learned(db))
+    applied = None
+    if found:
+        apply_note(db, phone, c, found, by)
+        applied = found
+    return {"comment_id": c.comment_id, "body": c.body, "author": c.author,
+            "created_at": _iso(c.created_at), "suggestion": None, "applied": applied,
+            "can_undo": bool(applied)}
+
+
+def kiosk_comments(db: Session, lead_ids: List[str]) -> Dict[str, List[Dict]]:
+    """lead id -> the notes on a Kiosk form lead with no DISHA application (KioskLeadComment), oldest
+    first, in the shape of an application's comments. None of them sets a disposition: such a lead
+    has no DISHA chat to set one on."""
+    from src.models.application import KioskLeadComment
+    out: Dict[str, List[Dict]] = {}
+    if not lead_ids:
+        return out
+    for c in (db.query(KioskLeadComment).filter(KioskLeadComment.lead_id.in_(lead_ids))
+              .order_by(KioskLeadComment.created_at).all()):
+        out.setdefault(c.lead_id, []).append(
+            {"comment_id": c.comment_id, "body": c.body, "author": c.author, "created_at": _iso(c.created_at),
+             "suggestion": None, "applied": None, "undone": False, "can_undo": False})
+    return out
+
+
+def add_kiosk_comment(db: Session, lead_id: str, body: str, author: str):
+    from src.models.application import KioskLeadComment
+    c = KioskLeadComment(comment_id=uuid.uuid4().hex, lead_id=str(lead_id), body=body.strip(), author=author,
+                         created_at=inbox.now())
+    db.add(c)
+    db.commit()
+    return c
 
 
 def apply_note(db: Session, phone: str, comment: ApplicationComment, found: dict, by: str) -> dict:

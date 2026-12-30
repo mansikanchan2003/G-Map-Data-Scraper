@@ -653,7 +653,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                         </>}
                       </td>
                       <td className="px-3 py-3 text-xs min-w-[130px] max-w-[200px]">
-                        {a.origin === 'kiosk' && a.kiosk ? (a.kiosk.notes.length ? (() => {
+                        {a.origin === 'kiosk' && a.kiosk ? <>{a.kiosk.notes.length ? (() => {
                           const last = a.kiosk.notes[a.kiosk.notes.length - 1];
                           return (
                             <button onClick={() => setOpen(a.phone)} className="block w-full text-left rounded-lg bg-slate-950/60 border border-slate-800 px-2.5 py-1.5 hover:border-slate-700" title={last.note}>
@@ -661,7 +661,20 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
                               <span className="block text-[10.5px] text-slate-500 mt-0.5">{formatDateTime(last.created_at)} · {last.author} · on the form</span>
                             </button>
                           );
-                        })() : <span className="text-slate-500">No comments on the form</span>) : <>
+                        })() : (!a.comments.length && <span className="text-slate-500">No comments on the form</span>)}
+                        {/* Notes written in DISHA through the partner API (Pranjal's Google Ads dashboard, 30 Dec 2026). */}
+                        {a.comments.length > 0 && (() => {
+                          const last = a.comments[a.comments.length - 1];
+                          return (
+                            <div className="mt-1.5 block w-full text-left rounded-lg bg-sky-950/40 border border-sky-900/60 px-2.5 py-1.5" title={a.comments.map(c => `${formatDateTime(c.created_at)} · ${c.author}: ${c.body}`).join('\n')}>
+                              <span className="block truncate text-slate-200">{last.body}</span>
+                              <span className="block text-[10.5px] text-slate-500 mt-0.5">
+                                {formatDateTime(last.created_at)} · {last.author}
+                                {a.comments.length > 1 && <span className="text-sky-300"> · {a.comments.length} comments</span>}
+                              </span>
+                            </div>
+                          );
+                        })()}</> : <>
                         {a.comments.length ? (() => {
                           const last = a.comments[a.comments.length - 1];
                           return (
