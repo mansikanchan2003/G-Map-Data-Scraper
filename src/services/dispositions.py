@@ -127,12 +127,12 @@ CATEGORIES: List[Category] = [
             email=True),
         # Not in the sheet (29 Dec 2026): an HDFC campaign's lead, or someone who chose HDFC Bank's
         # Customer Service Point on a call. The team calls them, then sends HDFC's documents and the link.
-        # The call is a task on the team's list; no ticket or email (only the sheet's rows email the team).
+        # Like int_esaf and int_sbi it raises a ticket and emails the team (the owner's decision, 30 Dec 2026).
         Sub("int_hdfc", "Interested in HDFC", "interested",
             "Call: HDFC Bank Customer Service Point, documents and next steps", "Human",
             (Step("hdfc_call", NOW, HUMAN, TASK, cancel_on_reply=False,
                   task="Call them about opening an HDFC Bank Customer Service Point, then send HDFC's documents and the upload link"),),
-            email=False),
+            email=True),
         # Not in the sheet (18 Nov 2026): ESAF's counterpart. Someone who chose SBI's CSP on a call
         # (often after being in the ESAF flow). The team confirms the ₹3–5 lakh, then sends SBI's
         # documents and the upload link.

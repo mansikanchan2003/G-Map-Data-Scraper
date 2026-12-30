@@ -2325,9 +2325,10 @@ def test_only_dispositions_the_sheet_gives_a_person_email_the_team():
     # The sheet's "Ticket + email" column (the user's sheet, 2026-10-23).
     # int_esaf (11 Nov 2026, not in the sheet): the team calls to register them for ESAF;
     # int_sbi (18 Nov 2026), its counterpart: the team confirms the investment for SBI.
+    # int_hdfc (30 Dec 2026, the owner's decision): the team calls about HDFC Bank's CSP.
     assert human == {"int_more_info", "rej_credit", "rej_eligibility", "inv_denied",
                      "ndm_not_applicant", "ndm_unavailable", "hold_later", "hold_financial", "hold_after_date",
-                     "int_esaf", "int_sbi", "int_dc_visit"}
+                     "int_esaf", "int_sbi", "int_hdfc", "int_dc_visit"}
 
 
 def test_a_disposition_for_a_person_raises_a_ticket_and_emails_the_team(db, client, team_mail):
