@@ -1177,17 +1177,12 @@ _INLINE_TYPES = {
 }
 
 
-@router.get("/media/{message_id}")
-def get_media(message_id: str, download: bool = False, db: Session = Depends(get_db)):
+def media_file(db: Session, msg: WhatsAppMessage):
     """
-    A photo, video, voice note or document someone sent.
-
-    Normally fetched from Meta when it arrived; if that failed, or it arrived
-    before this existed, it is fetched now, while Meta still keeps it.
+    (path, mime type) of a file in a chat, as the Inbox opens it: the stored copy, else fetched from
+    WhatsApp now, while Meta still keeps it. A file that can carry malware is never served (403);
+    one that cannot be fetched is 404. Also the partner API's (routers/partner_inbox).
     """
-    msg = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == message_id).first()
-    if msg is None or msg.kind not in inbox.MEDIA_KINDS or not _may_see(db, msg.phone):
-        raise HTTPException(status_code=404, detail="No such file")
     # A file that can carry malware is never served, even one stored before this rule.
     blocked = inbox.unsafe_reason(msg.payload) if msg.direction == "IN" else None
     if blocked:
@@ -1202,8 +1197,21 @@ def get_media(message_id: str, download: bool = False, db: Session = Depends(get
         if error:
             raise HTTPException(status_code=404, detail=f"This file could not be fetched from WhatsApp: {error}")
         path = msg.payload["stored"]
+    return path, (msg.payload or {}).get("mime_type") or "application/octet-stream"
 
-    mime = (msg.payload or {}).get("mime_type") or "application/octet-stream"
+
+@router.get("/media/{message_id}")
+def get_media(message_id: str, download: bool = False, db: Session = Depends(get_db)):
+    """
+    A photo, video, voice note or document someone sent.
+
+    Normally fetched from Meta when it arrived; if that failed, or it arrived
+    before this existed, it is fetched now, while Meta still keeps it.
+    """
+    msg = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == message_id).first()
+    if msg is None or msg.kind not in inbox.MEDIA_KINDS or not _may_see(db, msg.phone):
+        raise HTTPException(status_code=404, detail="No such file")
+    path, mime = media_file(db, msg)
     inline = mime in _INLINE_TYPES and not download
     name = (msg.payload or {}).get("filename") or os.path.basename(path)
     return FileResponse(

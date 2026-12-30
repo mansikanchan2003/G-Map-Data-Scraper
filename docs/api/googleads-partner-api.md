@@ -2,7 +2,8 @@
 
 For Pranjal's Google Ads dashboard (30 Dec 2026). It reads DISHA's WhatsApp Inbox, replies to a chat while
 the person's 24-hour window is open, and lists the Kiosk website's applications labelled **Google Ads**
-in the same format as DISHA's Applications tab. It can also read and add comments on those applications.
+in the same format as DISHA's Applications tab. It can also read and add comments on those applications,
+and open the files people sent in a chat (view only, confidential; see "Files in a chat").
 
 All examples use made-up data.
 
@@ -12,7 +13,7 @@ All examples use made-up data.
 https://indev.eko.in/autogmap/api/partner/v1
 ```
 
-Send your key in every call:
+Send your key in every call (the signed file links are the only exception):
 
 ```
 Authorization: Bearer <your key>
@@ -91,8 +92,9 @@ Without filters you get the whole Inbox that DISHA's admin sees, newest activity
 GET /inbox/conversations/919800000001/messages?page=1&per_page=50
 ```
 
-Write the phone number as digits only. Messages come newest first. The list includes the campaign
-messages that reached the number (`kind: "campaign"`).
+Write the phone number as digits only. Messages come newest first. Every message in the chat is listed,
+as DISHA's Inbox shows it: what the person typed, the bot's and the team's replies, the campaign messages
+that reached the number (`kind: "campaign"`), files, reactions and system notices. Nothing is left out.
 
 ```json
 {
@@ -101,10 +103,13 @@ messages that reached the number (`kind: "campaign"`).
   "window_closes_at": "2026-12-31T09:15:00+00:00",
   "bot_paused": false, "handled_by": null,
   "count": 3, "page": 1, "per_page": 50,
+  "media_note": "Files open for viewing only, through media.view_url, for 30 minutes; ...",
   "data": [
     {"id": "4f1c...", "direction": "IN", "kind": "image", "body": "[Photo] my shop", "status": null,
      "error_reason": null, "sent_by": null, "campaign": null, "created_at": "2026-12-30T09:15:00+00:00",
-     "media": {"type": "image", "mime_type": "image/jpeg", "file_name": null, "blocked": null, "view": "open_in_disha"}},
+     "media": {"type": "image", "mime_type": "image/jpeg", "file_name": null, "blocked": null,
+               "view_url": "https://<disha>/api/partner/v1/inbox/media/4f1c...?caller=googleads&expires=1767087300&sig=...",
+               "view_url_expires_at": "2026-12-30T09:45:00Z"}},
     {"id": "9a2b...", "direction": "IN", "kind": "text", "body": "Is this franchise still open?", "...": "..."},
     {"id": "R0-1", "direction": "OUT", "kind": "campaign", "body": "Namaste! ...", "sent_by": "campaign",
      "campaign": "Kiosk December", "payload": ["Yes, tell me more"], "...": "..."}
@@ -112,8 +117,24 @@ messages that reached the number (`kind: "campaign"`).
 }
 ```
 
-The API lists the files people sent (type and name) but does not serve them. A photo in a chat can be an
-unmasked Aadhaar card, so these files open only inside DISHA.
+### Files in a chat
+
+Each photo, document, voice note, video or sticker carries `media.view_url`. Open it in a browser (no
+Bearer key needed: the link itself is signed) and the file shows there, the same file DISHA's Inbox opens.
+
+- The link works for **30 minutes** (`view_url_expires_at`). After that it answers 403; fetch the
+  messages again for a new link. A new API key also ends every link given before.
+- It opens for viewing only (`Content-Disposition: inline`, `Cache-Control: no-store`). Do not save,
+  download, forward, copy or store these files, or their links, anywhere: not in your app, its database,
+  logs or analytics.
+- A file DISHA blocked as unsafe (for example a `.zip` or `.apk`) has `"blocked": "<reason>"` and
+  `"view_url": null`; it is never served.
+- Every open is recorded in DISHA's audit log with time and file.
+
+> **Confidential.** A file in a chat can be a personal document, such as an Aadhaar card that is not
+> masked, a PAN card or a bank passbook. Eko gives you these files on the owner's decision (30 December
+> 2026) only so you can see them while you handle the chat. Treat every one as confidential: look, do
+> not keep. Show them only to people at Eko who handle these leads.
 
 ### Reply
 

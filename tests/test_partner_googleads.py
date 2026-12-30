@@ -159,22 +159,94 @@ def test_the_inbox_filters_by_source_and_open_window_and_pages(client, keys):
     assert page["count"] == 9 and len(page["data"]) == 1
 
 
-def test_one_chat_s_messages_come_newest_first_with_files_listed_not_served(client, keys):
-    _open_window("+919000000001", hours_ago=2)
+def _photo(tmp_path, message_id="m-photo", payload=None):
+    f = tmp_path / f"{message_id}.jpg"
+    f.write_bytes(b"\xff\xd8\xff photo bytes")
     db = TestingSessionLocal()
-    db.add(WhatsAppMessage(message_id="m-photo", phone="+919000000001", direction="IN", kind="image",
-                           body="[Photo] aadhaar", payload={"media_id": "x", "mime_type": "image/jpeg",
-                                                            "filename": "a.jpg", "stored": "/secret/a.jpg"},
-                           created_at=inbox.now()))
+    db.add(WhatsAppMessage(message_id=message_id, phone="+919000000001", direction="IN", kind="image",
+                           body="[Photo] my shop", created_at=inbox.now(),
+                           payload=payload or {"media_id": "x", "mime_type": "image/jpeg", "filename": "shop.jpg",
+                                               "stored": str(f)}))
+    db.commit()
+    db.close()
+    return str(f)
+
+
+def test_one_chat_s_messages_come_newest_first_every_kind_with_files_linked(client, keys, tmp_path):
+    _open_window("+919000000001", hours_ago=2)
+    stored = _photo(tmp_path)
+    db = TestingSessionLocal()
+    for i, (kind, sent_by) in enumerate([("text", "bot"), ("text", "reviewer@eko.co.in"), ("reaction", None),
+                                         ("system", None)]):
+        db.add(WhatsAppMessage(message_id=f"m-{i}", phone="+919000000001", direction="OUT" if sent_by else "IN",
+                               kind=kind, body=f"message {i}", sent_by=sent_by,
+                               created_at=inbox.now() - timedelta(minutes=30 - i)))
     db.commit()
     db.close()
     out = _get(client, f"{INBOX}/919000000001/messages").json()
     assert out["window_open"] is True
+    owner = client.get("/api/v1/inbox/conversations/919000000001").json()["messages"]
+    # Every message the owner's thread shows, of every kind, campaign ones too.
+    assert sorted(m["id"] for m in out["data"]) == sorted(m["id"] for m in owner)
+    assert {"campaign", "reaction", "system", "text", "image"} <= {m["kind"] for m in out["data"]}
     newest = out["data"][0]
-    assert newest["id"] == "m-photo" and newest["media"]["view"] == "open_in_disha"
-    assert "payload" not in newest and "/secret" not in str(out)
-    assert any(m["kind"] == "campaign" for m in out["data"])  # the campaign that reached them
+    assert newest["id"] == "m-photo" and newest["media"]["view_url"].startswith(
+        "https://disha.example.in/api/partner/v1/inbox/media/m-photo?caller=googleads&")
+    assert stored not in str(out)  # where it is kept is never said
     assert _get(client, f"{INBOX}/919999999999/messages").status_code == 404
+
+
+def test_a_chat_file_opens_view_only_through_its_signed_link(client, keys, tmp_path):
+    _photo(tmp_path)
+    m = _get(client, f"{INBOX}/919000000001/messages").json()["data"][0]
+    r = client.get(m["media"]["view_url"].replace("https://disha.example.in", ""))
+    assert r.status_code == 200 and r.content == b"\xff\xd8\xff photo bytes"
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.headers["content-disposition"].startswith("inline")
+    assert "no-store" in r.headers["cache-control"]
+    assert ("partner:googleads", "GET", 200, {"kind": "image"}) in _audit_rows("/inbox/media/m-photo")
+
+
+def test_a_chat_file_link_expired_changed_or_for_another_caller_is_refused(client, keys, tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from src.routers import partner_inbox
+    _photo(tmp_path)
+    _photo(tmp_path, "m-other")
+    url = urlparse(next(m for m in _get(client, f"{INBOX}/919000000001/messages").json()["data"]
+                        if m["id"] == "m-photo")["media"]["view_url"])
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    base = "/api/partner/v1/inbox/media"
+    assert client.get(f"{base}/m-other?caller=googleads&expires={q['expires']}&sig={q['sig']}").status_code == 403
+    assert client.get(f"{base}/m-photo?caller=googleads&expires={int(q['expires']) + 1}&sig={q['sig']}").status_code == 403
+    # Another partner, even with a signature made with its own key, gets no chat files.
+    exp = int(q["expires"])
+    for other in ("acquisition", "esaf"):
+        sig = partner_keys.sign(other, partner_inbox._media_id("m-photo"), exp)
+        assert client.get(f"{base}/m-photo?caller={other}&expires={exp}&sig={sig}").status_code == 403
+    # A document link's signature does not open a chat file with the same id.
+    doc_sig = partner_keys.sign("googleads", "m-photo", exp)
+    assert client.get(f"{base}/m-photo?caller=googleads&expires={exp}&sig={doc_sig}").status_code == 403
+    past = int(inbox.now().timestamp()) - 1
+    sig = partner_keys.sign("googleads", partner_inbox._media_id("m-photo"), past)
+    assert client.get(f"{base}/m-photo?caller=googleads&expires={past}&sig={sig}").status_code == 403
+    assert ("partner:acquisition", "GET", 403) in [r[:3] for r in _audit_rows("/inbox/media/m-photo")]
+    # A new key ends every link given with the old one.
+    monkeypatch.setenv("PARTNER_GOOGLEADS_API_KEY", "h" * 40)
+    assert client.get(url.path + "?" + url.query).status_code == 403
+
+
+def test_a_file_blocked_as_unsafe_gets_no_link_and_is_never_served(client, keys, tmp_path):
+    _photo(tmp_path, "m-zip", {"media_id": "z", "mime_type": "application/zip", "filename": "SOA.zip"})
+    db = TestingSessionLocal()
+    db.get(WhatsAppMessage, "m-zip").kind = "document"
+    db.commit()
+    db.close()
+    m = next(x for x in _get(client, f"{INBOX}/919000000001/messages").json()["data"] if x["id"] == "m-zip")
+    assert m["media"]["blocked"] and m["media"]["view_url"] is None
+    from src.routers import partner_inbox
+    exp = int(inbox.now().timestamp()) + 60
+    sig = partner_keys.sign("googleads", partner_inbox._media_id("m-zip"), exp)
+    assert client.get(f"/api/partner/v1/inbox/media/m-zip?caller=googleads&expires={exp}&sig={sig}").status_code == 403
 
 
 # ---- replies ------------------------------------------------------------------------------------
