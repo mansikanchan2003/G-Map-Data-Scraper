@@ -221,7 +221,7 @@ services:
       KIOSK_FORM_API_KEY: ${KIOSK_FORM_API_KEY:-}
       KIOSK_FORM_LEADS_URL: ${KIOSK_FORM_LEADS_URL:-https://kiosk.eko.in/api/leads/v1}
       # Kiosk-website lead nudges (src/services/website_nudges.py). Nothing is sent unless
-      # WEBSITE_NUDGES_ENABLED=1; without a consent field every lead is held.
+      # WEBSITE_NUDGES_ENABLED=1. WEBSITE_NUDGES_CONSENT_FIELD is optional (empty: not checked).
       WEBSITE_NUDGES_ENABLED: ${WEBSITE_NUDGES_ENABLED:-0}
       WEBSITE_NUDGES_CONSENT_FIELD: ${WEBSITE_NUDGES_CONSENT_FIELD:-}
       WEBSITE_NUDGES_LOOKBACK_DAYS: ${WEBSITE_NUDGES_LOOKBACK_DAYS:-7}

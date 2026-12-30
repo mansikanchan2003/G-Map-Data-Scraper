@@ -10,7 +10,7 @@ import { LauncherButton, LauncherPopup } from './LauncherButton';
  * Website-lead nudges (30 Dec 2026): DISHA's automatic WhatsApp reminders to people who
  * started an application on the Kiosk website and stopped (services/website_nudges.py).
  * Per source and bank: due now, sent, moved on the form after a nudge, stopped, and held
- * (template not approved, consent not recorded, bank or source without a template set);
+ * (template not approved, consent field false, bank or source without a template set);
  * the "No movement after 3 nudges" list; and a dry run of the next pass.
  */
 
@@ -62,7 +62,7 @@ const Panel: React.FC<{ summary: NudgeSummary; canAct: boolean; onReload: () => 
   const held = HELD(t);
   const reasons = [
     { key: 'held_not_approved', label: 'Template not approved yet', color: '#f9ab10', n: t.held_not_approved },
-    { key: 'held_no_consent', label: 'Consent not recorded', color: '#fb7185', n: t.held_no_consent },
+    { key: 'held_no_consent', label: 'No consent', color: '#fb7185', n: t.held_no_consent },
     { key: 'held_no_bank', label: 'Bank has no template set', color: '#a78bfa', n: t.held_no_bank },
     { key: 'held_no_source', label: 'Source has no template set', color: '#94a3b8', n: t.held_no_source },
   ];
@@ -119,13 +119,6 @@ const Panel: React.FC<{ summary: NudgeSummary; canAct: boolean; onReload: () => 
             <Icon name="link_off" className="text-[17px]" />The Kiosk form's leads API is not set up on this server, so there is nothing to nudge.</div>
         )}
         {summary.error && <div className="text-[12px] text-rose-300 flex items-center gap-1"><Icon name="error" className="text-[15px]" />{summary.error}</div>}
-        {!summary.consent_field && (
-          <div className="rounded-xl border border-rose-800/60 bg-rose-950 px-3 py-2 text-[12.5px] text-rose-300 flex items-start gap-2">
-            <Icon name="gpp_maybe" className="text-[17px] mt-px" />
-            <span>The Kiosk form does not record WhatsApp consent yet, so every lead is held as <b>Consent not recorded</b>.
-              Once the form stores it, set <code className="font-mono">WEBSITE_NUDGES_CONSENT_FIELD</code> to that field.</span>
-          </div>
-        )}
 
         <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
           {/* Source x bank heat grid */}

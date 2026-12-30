@@ -20,9 +20,8 @@ step and language (website_nudge_catalog), on Pranjal's schedule:
 
 Never sent:
 * to a number on the do-not-message list or blocked;
-* while the form records no WhatsApp consent: WEBSITE_NUDGES_CONSENT_FIELD names the form's
-  field that must be true. The form has none yet (checked 29 Dec 2026), so every lead is
-  held as "consent not recorded" until it does;
+* when WEBSITE_NUDGES_CONSENT_FIELD names a field of the form's lead and that field is not true
+  (optional: empty, as the owner decided on 30 Dec 2026, no consent field is checked);
 * with a template Meta has not approved (held as "not approved");
 * to a lead whose bank or source has no template set (held);
 * to a number in DISHA's own chat flow. Rule: a number DISHA's campaigns reached whose bot
@@ -223,7 +222,7 @@ def first_name(lead: Dict, language: str) -> str:
 def has_consent(lead: Dict) -> bool:
     field = consent_field()
     if not field:
-        return False
+        return True
     value = lead.get(field)
     if isinstance(value, str):
         return value.strip().lower() in ("1", "true", "yes", "y", "on", "agreed")
@@ -754,10 +753,53 @@ def submit(db: Session, by: str, source: Optional[str] = None) -> List[dict]:
     return results
 
 
+def adopt(db: Session, listing: Optional[List[dict]] = None) -> int:
+    """
+    Catalog templates already on Meta (submitted from outside this app, e.g. by a script, or before a
+    restore) get their row here, under their own name and with Meta's review state, so they are sent
+    once approved and never submitted twice. Meta's category is copied too: one Meta moved to
+    MARKETING is held, since only approved Utility templates are sent. Returns how many rows were added.
+    """
+    from src.models.whatsapp import WhatsAppTemplate
+    if listing is None:
+        from src.services.whatsapp_service import MetaWhatsAppService
+        result = MetaWhatsAppService().list_message_templates()
+        if result.get("status") != "success":
+            return 0
+        listing = result.get("templates") or []
+    on_meta = {(t.get("name") or ""): t for t in listing
+               if (t.get("language") or "").lower() == catalog.META_LANGUAGE.lower()}
+    mine = {t.name: t for t in db.query(WhatsAppTemplate).filter(WhatsAppTemplate.origin == ORIGIN).all()}
+    changed = False
+    for name, row in mine.items():
+        cat = (on_meta.get(name) or {}).get("category")
+        if cat and (row.category or "").upper() != cat.upper():
+            row.category, changed = cat.upper(), True
+    have = set(mine)
+    added = 0
+    for e in catalog.entries():
+        t = on_meta.get(e["meta_name"])
+        if t is None or e["meta_name"] in have:
+            continue
+        db.add(WhatsAppTemplate(template_id=uuid.uuid4().hex, name=e["meta_name"], meta_template_name=e["meta_name"],
+                                language_code=catalog.META_LANGUAGE, category=(t.get("category") or catalog.CATEGORY).upper(),
+                                header_type="NONE",
+                                body=e["body"], buttons=e["buttons"], origin=ORIGIN,
+                                status=(t.get("status") or "PENDING").upper(),
+                                generation={"variables": [v for v in e["variables"] if v not in ("name", "link")],
+                                            "examples": dict(e["samples"]), "catalog": True}))
+        added += 1
+    if added or changed:
+        db.commit()
+        logger.info(f"website_nudges event=ADOPTED count={added}")
+    return added
+
+
 def refresh(db: Session) -> None:
     """Bring the submitted templates' review states up to date from Meta."""
     from src.models.whatsapp import WhatsAppTemplate
     from src.services.sheet_templates import refresh_statuses
+    adopt(db)
     rows = db.query(WhatsAppTemplate).filter(WhatsAppTemplate.origin == ORIGIN).all()
     rows = [t for t in rows if (t.status or "").upper() not in ("APPROVED", "FAILED", "DRAFT")]
     if rows:

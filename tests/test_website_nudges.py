@@ -159,10 +159,11 @@ def test_an_unapproved_template_is_held_and_nothing_is_sent(db):
     assert run(db, [lead()]) == 0 and StubMeta.sent == []
 
 
-def test_without_a_consent_field_every_lead_is_held(db, monkeypatch):
+def test_consent_is_checked_only_when_a_field_is_named(db, monkeypatch):
+    # The owner's decision (30 Dec 2026): no consent field by default, so nobody is held for it.
     approve(db)
     monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "")
-    assert decision(db, lead())["reason"] == "no_consent"
+    assert decision(db, lead(whatsapp_consent=False))["outcome"] == "send"
     monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "whatsapp_consent")
     assert decision(db, lead(whatsapp_consent=False))["reason"] == "no_consent"
     assert run(db, [lead(whatsapp_consent=False)]) == 0 and StubMeta.sent == []
@@ -354,10 +355,9 @@ def test_the_same_application_or_number_is_never_sent_twice_in_one_pass(db):
 
 def test_the_summary_counts_by_source_and_bank(db, monkeypatch):
     approve(db)
-    monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "")
     s = wn.summary(db, leads=[lead(), lead(id="l2", partner_bank="esaf", utm_source="instagram", mobile="9812300002",
-                                           whatsapp="9812300002")], now=NOON)
-    assert s["grid"]["googleads"]["sbi"]["held_no_consent"] == 1
+                                           whatsapp="9812300002", whatsapp_consent=False)], now=NOON)
+    assert s["grid"]["googleads"]["sbi"]["held_no_consent"] == 0
     assert s["grid"]["instagram"]["esaf"]["held_no_consent"] == 1
     assert s["enabled"] is True and s["templates"]["total"] == 90 and s["templates"]["approved"] == 1
 
@@ -416,3 +416,28 @@ def test_the_dashboard_routes_answer_and_mask_nothing_for_the_admin(db, monkeypa
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(current_user, None)
     assert StubMeta.sent == []
+
+
+def test_templates_already_on_meta_are_adopted_once_with_their_review_state(db):
+    from src.models.whatsapp import WhatsAppTemplate
+    listing = [{"name": "kiosk_googleads_sbi_incomplete_hinglish", "language": "en", "status": "APPROVED"},
+               {"name": "kiosk_instagram_esaf_received", "language": "en", "status": "PENDING"},
+               {"name": "kiosk_googleads_sbi_incomplete_hinglish", "language": "hi", "status": "APPROVED"},
+               {"name": "someone_elses_template", "language": "en", "status": "APPROVED"}]
+    assert wn.adopt(db, listing) == 2
+    assert wn.adopt(db, listing) == 0                      # never twice
+    rows = {t.name: t for t in db.query(WhatsAppTemplate).filter(WhatsAppTemplate.origin == wn.ORIGIN)}
+    assert set(rows) == {"kiosk_googleads_sbi_incomplete_hinglish", "kiosk_instagram_esaf_received"}
+    assert rows["kiosk_googleads_sbi_incomplete_hinglish"].status.upper() == "APPROVED"
+    assert rows["kiosk_instagram_esaf_received"].status.upper() != "APPROVED"
+    assert decision(db, lead())["outcome"] == "send"       # the adopted, approved one is sent
+
+
+def test_a_template_meta_moved_to_marketing_is_held(db):
+    listing = [{"name": "kiosk_googleads_sbi_incomplete_hinglish", "language": "en", "status": "APPROVED",
+                "category": "MARKETING"}]
+    wn.adopt(db, listing)
+    assert decision(db, lead())["reason"] == "not_approved"
+    listing[0]["category"] = "UTILITY"                     # Meta's category is followed both ways
+    wn.adopt(db, listing)
+    assert decision(db, lead())["outcome"] == "send"
