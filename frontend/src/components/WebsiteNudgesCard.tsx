@@ -262,7 +262,7 @@ const Panel: React.FC<{ summary: NudgeSummary; canAct: boolean; onReload: () => 
         )}
         <p className="text-[11px] text-slate-500 flex items-center gap-1">
           <Icon name="shield" className="text-[14px]" />
-          Approved Utility templates only · never to the do-not-message list, a number in DISHA's chat flow, or one that heard from us in the last 24 hours ·
+          Approved templates only · never to the do-not-message list, a number in DISHA's chat flow, or one that heard from us in the last 24 hours ·
           new applications from the last {summary.lookback_days} days · at most {summary.daily_cap} a day.
         </p>
       </div>

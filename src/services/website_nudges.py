@@ -2,7 +2,7 @@
 Automatic WhatsApp nudges for Kiosk-website leads (30 Dec 2026).
 
 The Kiosk Application Form (kiosk.eko.in) is read, never written (kiosk_form_api). For each
-application that went quiet, DISHA sends the approved Utility template of its source, bank,
+application that went quiet, DISHA sends the approved template (Utility, or Marketing where Meta filed it so) of its source, bank,
 step and language (website_nudge_catalog), on Pranjal's schedule:
 
 * Step: "Qualifying" -> incomplete; "Ready to submit" -> pending_step (final submission);
@@ -276,7 +276,10 @@ def approved_index(db: Session) -> Dict[Tuple[str, str, str, str], object]:
     """(source, bank, step, language) -> the approved template to send, by name or by wording."""
     from src.services.sheet_templates import normalise
     rows = _templates(db)
-    by_name = {(t.meta_template_name or "").lower(): t for t in rows if (t.category or "UTILITY").upper() == "UTILITY"}
+    # Our own kiosk_... names are sent whether Meta filed them as Utility or Marketing (the owner's
+    # decision, 30 Dec 2026: Meta moved 18 of the 90 to Marketing). Matching by wording stays Utility only.
+    by_name = {(t.meta_template_name or "").lower(): t for t in rows
+               if (t.category or "UTILITY").upper() in ("UTILITY", "MARKETING")}
     by_words = {}
     for t in rows:
         if (t.category or "UTILITY").upper() == "UTILITY" and (t.language_code or "").lower().startswith("en"):
@@ -758,7 +761,7 @@ def adopt(db: Session, listing: Optional[List[dict]] = None) -> int:
     Catalog templates already on Meta (submitted from outside this app, e.g. by a script, or before a
     restore) get their row here, under their own name and with Meta's review state, so they are sent
     once approved and never submitted twice. Meta's category is copied too: one Meta moved to
-    MARKETING is held, since only approved Utility templates are sent. Returns how many rows were added.
+    MARKETING is still sent (the owner's decision, 30 Dec 2026). Returns how many rows were added.
     """
     from src.models.whatsapp import WhatsAppTemplate
     if listing is None:

@@ -433,11 +433,15 @@ def test_templates_already_on_meta_are_adopted_once_with_their_review_state(db):
     assert decision(db, lead())["outcome"] == "send"       # the adopted, approved one is sent
 
 
-def test_a_template_meta_moved_to_marketing_is_held(db):
+def test_a_template_meta_moved_to_marketing_is_still_sent(db):
+    # The owner's decision (30 Dec 2026): Marketing-filed catalog templates send too.
+    from src.models.whatsapp import WhatsAppTemplate
     listing = [{"name": "kiosk_googleads_sbi_incomplete_hinglish", "language": "en", "status": "APPROVED",
                 "category": "MARKETING"}]
     wn.adopt(db, listing)
-    assert decision(db, lead())["reason"] == "not_approved"
-    listing[0]["category"] = "UTILITY"                     # Meta's category is followed both ways
-    wn.adopt(db, listing)
+    row = db.query(WhatsAppTemplate).filter(WhatsAppTemplate.origin == wn.ORIGIN).one()
+    assert row.category == "MARKETING"
     assert decision(db, lead())["outcome"] == "send"
+    listing[0]["status"] = "PENDING"                       # but never before Meta approves it
+    row.status = "PENDING"; db.commit()
+    assert decision(db, lead())["reason"] == "not_approved"
