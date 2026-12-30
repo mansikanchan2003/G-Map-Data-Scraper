@@ -1020,6 +1020,14 @@ def test_nudge_tick_uses_one_typed_eligibility_worker_and_preserves_single_send(
     assert calls == [("nudges", template_workers.WorkerType.NUDGE_ELIGIBILITY,
                       PHONE, conv(db).bot_step)]
     assert len(StubMeta.sent) == before + 1
+    # If message timestamps tie or sort imperfectly, the old bot question can
+    # appear newer than the reminder. The persisted nudge marker still closes
+    # this unanswered pause.
+    reminder_id = conv(db).bot_data["nudge_message_id"]
+    reminder = db.query(WhatsAppMessage).filter(WhatsAppMessage.message_id == reminder_id).one_or_none()
+    assert reminder is not None
+    reminder.created_at = inbox.aware(conv(db).last_inbound_at) - timedelta(microseconds=1)
+    db.commit()
     assert nudges.tick(db, _hours_later(3)) == 0
     assert len(StubMeta.sent) == before + 1
 
@@ -1054,6 +1062,33 @@ def test_no_closure_without_a_reminder_first(db):
     db.commit()
     # The reminder goes first even this late; the closure only after it.
     assert nudges.tick(db, _hours_later(20.1)) == 1
+    assert onboarding_bot.ASK_EDUCATION in StubMeta.sent[-1][2]
+
+
+def test_a_marker_left_by_an_older_pause_neither_blocks_the_reminder_nor_closes_early(db):
+    # Before this release a reply never cleared nudge_message_id, so live chats
+    # carry ids from reminders long answered. They must not count for a new pause.
+    from src.services import nudge_messages
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    c = conv(db)
+    c.bot_data = {**(c.bot_data or {}), "nudge_message_id": "old-reminder-from-an-earlier-pause"}
+    db.commit()
+    assert nudges.tick(db, _hours_later(2.1)) == 1          # this pause still gets its reminder
+    assert onboarding_bot.ASK_EDUCATION in StubMeta.sent[-1][2]
+    assert StubMeta.sent[-1][2] != nudge_messages.QUIET_CLOSE["en"]
+
+
+def test_a_stale_marker_alone_does_not_send_the_closure(db):
+    from src.services import nudge_messages
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    c = conv(db)
+    c.bot_data = {**(c.bot_data or {}), "nudge_message_id": "old-reminder-from-an-earlier-pause"}
+    db.commit()
+    # 20 hours in with no reminder sent in this pause: the reminder goes, not the closure.
+    assert nudges.tick(db, _hours_later(20.1)) == 1
+    assert StubMeta.sent[-1][2] != nudge_messages.QUIET_CLOSE["en"]
     assert onboarding_bot.ASK_EDUCATION in StubMeta.sent[-1][2]
 
 

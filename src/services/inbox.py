@@ -339,6 +339,17 @@ def record_inbound(
     # other inbound message does.
     if kind != "reaction" and (conv.last_inbound_at is None or aware(conv.last_inbound_at) < at):
         conv.last_inbound_at = at
+        # A genuine reply starts a new pause. Clear the prior reminder markers
+        # here, where receipt order is known, rather than inferring it from
+        # second precision webhook timestamps or message row ordering.
+        data = dict(conv.bot_data or {})
+        changed = False
+        for key in ("nudge_message_id", "closure_message_id", "nudge_for", "closure_for"):
+            if key in data:
+                data.pop(key)
+                changed = True
+        if changed:
+            conv.bot_data = data
     if conv.last_message_at is None or aware(conv.last_message_at) < at:
         conv.last_message_at = at
     db.add(WhatsAppInboundTask(

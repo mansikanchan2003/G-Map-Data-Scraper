@@ -47,12 +47,35 @@ def _last_message(db: Session, phone: str) -> Optional[WhatsAppMessage]:
             .order_by(WhatsAppMessage.created_at.desc()).first())
 
 
+def _pause_key(last_in: datetime) -> str:
+    return inbox.aware(last_in).isoformat()
+
+
+def _marked(data: dict, kind: str, last_in: datetime) -> Optional[str]:
+    """
+    The reminder or closure sent in THIS pause (since their last reply), else None.
+
+    Each marker carries the reply it answers ("nudge_for"/"closure_for"). Markers
+    from an older pause, or saved before this field existed, do not count: the old
+    code never cleared them, so they can belong to a reply long gone.
+    """
+    if data.get(f"{kind}_for") != _pause_key(last_in):
+        return None
+    return data.get(f"{kind}_message_id")
+
+
 def due(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     """Whether this conversation should get its reminder now."""
     if conv.bot_step not in bot.NUDGE_STEPS or conv.bot_paused or conv.needs_attention:
         return False
     last_in = inbox.aware(conv.last_inbound_at)
     if not last_in or now >= last_in + inbox.REPLY_WINDOW - WINDOW_MARGIN:
+        return False
+    data = conv.bot_data or {}
+    # Keep one reminder/closure per pause even if SQLite ties message times
+    # and orders the earlier bot question after the nudge. A newer inbound
+    # clears these ids when it opens the next pause.
+    if _marked(data, "nudge", last_in) or _marked(data, "closure", last_in):
         return False
     # Their last reply said where they stand ("busy, call at 5", "not interested"): that
     # disposition's own follow-ups take it from here, not the bot's question again.
@@ -113,6 +136,8 @@ def nudge(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     data = dict(conv.bot_data or {})
     data["nudged_at"] = now.isoformat()
     data["nudge_message_id"] = msg.message_id
+    if conv.last_inbound_at:
+        data["nudge_for"] = _pause_key(conv.last_inbound_at)
     data["nudges"] = data.get("nudges", 0) + 1
     conv.bot_data = data
     logger.info(f"nudges event=NUDGED phone=...{conv.phone[-4:]} step={conv.bot_step} status={msg.status}")
@@ -126,15 +151,24 @@ def closure_due(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     last_in = inbox.aware(conv.last_inbound_at)
     if not last_in or now - last_in < CLOSE_AFTER or now >= last_in + inbox.REPLY_WINDOW - WINDOW_MARGIN:
         return False
+    data = conv.bot_data or {}
+    if _marked(data, "closure", last_in):
+        return False
     from src.services import dispositions as dz
     told = inbox.aware(conv.disposition_at)
     if conv.disposition and told and told >= last_in and dz.group(conv.disposition) != "positive":
         return False
-    data = conv.bot_data or {}
+    # A reminder sent in this pause (marked with this reply) is still unanswered.
+    # Not inferred from timestamp order: SQLite can place the question after the
+    # reminder when both share a timestamp.
+    if _marked(data, "nudge", last_in):
+        return True
+    # A marker saved before "nudge_for" existed: trust it only if the bot's last
+    # word is that reminder, as the old code did.
     last = _last_message(db, conv.phone)
-    # The bot's last word is its reminder, still unanswered.
-    return bool(last and last.direction == "OUT" and last.sent_by == "bot"
-                and data.get("nudge_message_id") and last.message_id == data.get("nudge_message_id"))
+    return bool(not data.get("nudge_for") and data.get("nudge_message_id") and last
+                and last.direction == "OUT" and last.sent_by == "bot"
+                and last.message_id == data.get("nudge_message_id"))
 
 
 def close(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
@@ -148,6 +182,8 @@ def close(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     data = dict(conv.bot_data or {})
     data["closed_at"] = now.isoformat()
     data["closure_message_id"] = msg.message_id
+    if conv.last_inbound_at:
+        data["closure_for"] = _pause_key(conv.last_inbound_at)
     conv.bot_data = data
     logger.info(f"nudges event=CLOSED phone=...{conv.phone[-4:]} step={conv.bot_step} status={msg.status}")
     return True
