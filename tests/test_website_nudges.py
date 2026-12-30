@@ -1,0 +1,418 @@
+"""
+Kiosk-website lead nudges: which step, when, how often, and when never.
+
+The form is stood in for by plain lead dicts (the leads API's own shape); Meta by a stub.
+"""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from src.database import Base
+from src.models import (  # noqa: F401  (registers the tables on Base)
+    OptOut, WebsiteNudge, WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppConversation,
+    WhatsAppMessage, WhatsAppTemplate,
+)
+from src.services import inbox, opt_out, website_nudge_catalog as catalog, website_nudges as wn
+
+engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base.metadata.create_all(bind=engine)
+
+# 11:00 IST on a weekday: outside quiet hours.
+NOON = datetime(2026, 12, 30, 5, 30, tzinfo=timezone.utc)
+PHONE = "+919812300001"
+
+
+class StubMeta:
+    sent = []
+
+    def send_template_message(self, to, name, language="en_US", components=None):
+        StubMeta.sent.append({"to": to, "name": name, "language": language, "components": components})
+        return True, f"wamid.{uuid.uuid4().hex}", "200", None, None
+
+    def send_text_message(self, to, body):
+        StubMeta.sent.append({"to": to, "text": body})
+        return True, f"wamid.{uuid.uuid4().hex}", "200", None, None
+
+    def send_button_message(self, to, body, buttons):
+        return self.send_text_message(to, body)
+
+
+@pytest.fixture
+def db(monkeypatch):
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    StubMeta.sent = []
+    monkeypatch.setattr(inbox, "MetaWhatsAppService", StubMeta)
+    monkeypatch.setenv("WEBSITE_NUDGES_ENABLED", "1")
+    monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "whatsapp_consent")
+    s = Session()
+    yield s
+    s.close()
+
+
+def lead(**kw):
+    base = {"id": "lead-1", "first_name": "ravi", "mobile": "9812300001", "whatsapp": "9812300001",
+            "mobile_verified": True, "stage": "Qualifying", "partner_bank": "sbi", "utm_source": "googleads",
+            "document_count": 0, "visit_count": 1, "submitted_at": None,
+            "created_at": (NOON - timedelta(hours=3)).isoformat(),
+            "changed_at": (NOON - timedelta(hours=2)).isoformat(), "whatsapp_consent": True}
+    base.update(kw)
+    return base
+
+
+def approve(db, source="googleads", bank="sbi", step="incomplete", language="hinglish", *, by_name=True):
+    e = catalog.entry(source, bank, step, language)
+    t = WhatsAppTemplate(template_id=uuid.uuid4().hex, name=e["meta_name"], status="APPROVED",
+                         meta_template_name=e["meta_name"] if by_name else "auto_abc123",
+                         language_code="en", category="UTILITY", header_type="NONE",
+                         body=e["body"] if by_name else catalog.typed_body(e["body"]),
+                         origin="website_nudge" if by_name else "sheet")
+    db.add(t)
+    db.commit()
+    return t
+
+
+def run(db, leads, at=NOON):
+    return wn.tick(db, now=at, leads=leads)
+
+
+def decision(db, one, at=NOON):
+    out = wn.plan(db, [one], at)
+    db.rollback()
+    return out[0]
+
+
+# --- Step, bank, source, language ------------------------------------------------------
+
+def test_the_step_follows_the_forms_stage():
+    assert wn.step_of(lead(stage="Qualifying")) == ("incomplete", None)
+    assert wn.step_of(lead(stage="Ready to submit")) == ("pending_step", "submit")
+    assert wn.step_of(lead(stage="Needs documents")) == ("pending_step", "documents")
+    assert wn.step_of(lead(stage="Submitted", document_count=2)) == ("received", None)
+    assert wn.step_of(lead(stage="Submitted", document_count=0)) == ("pending_step", "documents")
+    assert wn.step_of(lead(stage="Not pursuing")) == (None, None)
+
+
+def test_bank_source_and_number_are_read_from_the_lead():
+    assert wn.bank_of(lead(partner_bank="HDFC")) == "hdfc"
+    assert wn.bank_of(lead(partner_bank=None)) == "sbi"
+    assert wn.bank_of(lead(partner_bank="axis")) is None
+    assert wn.source_of(lead(utm_source="instagram"))[1] == "instagram"
+    assert wn.source_of(lead(utm_source="google"))[1] == "direct"
+    assert wn.source_of(lead(utm_source=None, fbclid="x"))[1] == "facebook"
+    assert wn.source_of(lead(utm_source="DISHA"))[1] is None
+    assert wn.phone_of(lead(whatsapp="+91 98123 00009")) == "+919812300009"
+    assert wn.phone_of(lead(whatsapp="", mobile="12345")) == ""
+
+
+def test_hinglish_unless_they_chatted_in_english(db):
+    assert wn.language_of(None) == "hinglish"
+    assert wn.language_of(WhatsAppConversation(phone=PHONE, bot_data={"lang": "en"})) == "en"
+    assert wn.language_of(WhatsAppConversation(phone=PHONE, bot_data={"lang": "gu"})) == "hinglish"
+
+
+def test_an_unknown_bank_or_source_is_held_and_disha_leads_are_left_to_disha(db):
+    assert decision(db, lead(partner_bank="axis"))["reason"] == "no_bank"
+    assert decision(db, lead(utm_source="newsletter"))["reason"] == "no_source"
+    assert decision(db, lead(utm_source="DISHA"))["reason"] == "disha_lead"
+    assert decision(db, lead(stage="Not pursuing"))["reason"] == "not_pursuing"
+    assert decision(db, lead(mobile_verified=False))["reason"] == "not_verified"
+
+
+# --- Sending -------------------------------------------------------------------------
+
+def test_a_quiet_lead_gets_its_approved_template_with_name_and_link(db):
+    approve(db)
+    assert run(db, [lead()]) == 1
+    sent = StubMeta.sent[-1]
+    assert sent["name"] == "kiosk_googleads_sbi_incomplete_hinglish" and sent["to"] == PHONE
+    params = [p["text"] for p in sent["components"][0]["parameters"]]
+    assert params == ["Ravi", "https://kiosk.eko.in/apply?bank=sbi"]
+    row = db.get(WebsiteNudge, "lead-1")
+    assert row.sent_count == 1 and row.status == "active"
+    msg = db.query(WhatsAppMessage).filter_by(phone=PHONE, direction="OUT").one()
+    assert msg.sent_by == "website_nudge" and "Ravi" in msg.body and "{{" not in msg.body
+
+
+def test_the_pending_step_carries_the_pending_item_in_metas_order(db):
+    approve(db, step="pending_step", language="hinglish")
+    run(db, [lead(stage="Needs documents")])
+    params = [p["text"] for p in StubMeta.sent[-1]["components"][0]["parameters"]]
+    assert params == ["Ravi", "documents upload", "https://kiosk.eko.in/apply?bank=sbi"]
+
+
+def test_a_template_uploaded_by_sheet_is_found_by_its_wording(db):
+    approve(db, source="instagram", bank="hdfc", step="incomplete", language="hinglish", by_name=False)
+    run(db, [lead(utm_source="instagram", partner_bank="hdfc")])
+    assert StubMeta.sent[-1]["name"] == "auto_abc123"
+
+
+def test_an_unapproved_template_is_held_and_nothing_is_sent(db):
+    d = decision(db, lead())
+    assert d["outcome"] == "held" and d["reason"] == "not_approved"
+    assert d["template"] == "kiosk_googleads_sbi_incomplete_hinglish"
+    assert run(db, [lead()]) == 0 and StubMeta.sent == []
+
+
+def test_without_a_consent_field_every_lead_is_held(db, monkeypatch):
+    approve(db)
+    monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "")
+    assert decision(db, lead())["reason"] == "no_consent"
+    monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "whatsapp_consent")
+    assert decision(db, lead(whatsapp_consent=False))["reason"] == "no_consent"
+    assert run(db, [lead(whatsapp_consent=False)]) == 0 and StubMeta.sent == []
+
+
+def test_with_the_kill_switch_off_nothing_is_sent_but_the_preview_shows_it(db, monkeypatch):
+    approve(db)
+    monkeypatch.delenv("WEBSITE_NUDGES_ENABLED", raising=False)
+    assert run(db, [lead()]) == 0
+    assert StubMeta.sent == [] and db.query(WebsiteNudge).count() == 0
+    items = wn.preview(db, leads=[lead()], now=NOON)
+    assert items[0]["outcome"] == "send" and items[0]["phone"] == "•••• 0001"
+
+
+# --- Schedule ------------------------------------------------------------------------
+
+def test_day_0_waits_an_hour_after_the_last_change(db):
+    approve(db)
+    fresh = lead(changed_at=(NOON - timedelta(minutes=20)).isoformat())
+    assert decision(db, fresh)["outcome"] == "deferred"
+    assert run(db, [fresh]) == 0
+
+
+def test_nothing_goes_in_quiet_hours_it_waits_for_9_am_ist(db):
+    approve(db)
+    night = datetime(2026, 12, 30, 17, 0, tzinfo=timezone.utc)      # 22:30 IST
+    d = decision(db, lead(changed_at=(night - timedelta(hours=3)).isoformat()), at=night)
+    assert d["outcome"] == "deferred" and d["reason"] == "quiet_hours"
+    assert d["due_at"] == datetime(2026, 12, 31, 3, 30, tzinfo=timezone.utc).isoformat()   # 09:00 IST
+    early = datetime(2026, 12, 30, 2, 0, tzinfo=timezone.utc)       # 07:30 IST
+    assert wn.quiet(early) and wn.next_morning(early) == datetime(2026, 12, 30, 3, 30, tzinfo=timezone.utc)
+
+
+def test_day_2_and_day_5_then_no_more_than_three(db):
+    approve(db)
+    one = lead()
+    assert run(db, [one]) == 1
+    assert run(db, [one], NOON + timedelta(days=1)) == 0
+    assert run(db, [one], NOON + timedelta(days=2)) == 1
+    assert run(db, [one], NOON + timedelta(days=4)) == 0
+    assert run(db, [one], NOON + timedelta(days=5)) == 1
+    for day in (7, 9, 12):
+        assert run(db, [one], NOON + timedelta(days=day)) == 0
+    row = db.get(WebsiteNudge, "lead-1")
+    assert row.sent_count == 3 and row.status == "exhausted"
+    assert len([s for s in StubMeta.sent if "name" in s]) == 3
+    listed = wn.summary(db, leads=[one], now=NOON + timedelta(days=12))["no_movement"]
+    assert [x["lead_id"] for x in listed] == ["lead-1"]
+
+
+def test_an_old_application_does_not_start_a_series(db):
+    approve(db)
+    old = lead(changed_at=(NOON - timedelta(days=30)).isoformat(), created_at=(NOON - timedelta(days=31)).isoformat())
+    assert decision(db, old)["reason"] == "old"
+
+
+def test_received_goes_once_soon_after_submitting(db):
+    approve(db, step="received")
+    sub = lead(stage="Submitted", document_count=3, submitted_at=(NOON - timedelta(hours=2)).isoformat(),
+               changed_at=(NOON - timedelta(hours=2)).isoformat())
+    assert run(db, [sub]) == 1
+    assert run(db, [sub], NOON + timedelta(days=2)) == 0
+    assert db.get(WebsiteNudge, "lead-1").status == "done"
+    late = lead(id="lead-2", stage="Submitted", document_count=3,
+                submitted_at=(NOON - timedelta(days=4)).isoformat(), changed_at=(NOON - timedelta(days=4)).isoformat())
+    assert decision(db, late)["reason"] == "too_late"
+
+
+def test_the_daily_cap_holds_the_rest_for_tomorrow(db, monkeypatch):
+    approve(db)
+    monkeypatch.setenv("WEBSITE_NUDGES_DAILY_CAP", "1")
+    two = [lead(), lead(id="lead-2", mobile="9812300002", whatsapp="9812300002")]
+    assert run(db, two) == 1
+    assert wn.plan(db, [two[1]], NOON)[0]["reason"] == "daily_cap"
+
+
+# --- Movement and stopping -----------------------------------------------------------
+
+def test_movement_on_the_form_ends_the_series_and_counts_as_moved(db):
+    approve(db)
+    run(db, [lead()])
+    visited = lead(visit_count=2, changed_at=(NOON + timedelta(hours=5)).isoformat())
+    assert run(db, [visited], NOON + timedelta(days=2)) == 0
+    row = db.get(WebsiteNudge, "lead-1")
+    assert row.status == "moved" and row.moved_after_nudge
+    assert wn.summary(db, leads=[visited], now=NOON + timedelta(days=2))["totals"]["moved"] == 1
+
+
+def test_a_new_step_starts_a_new_series_within_the_three(db):
+    approve(db)
+    approve(db, step="pending_step")
+    run(db, [lead()])
+    ready = lead(stage="Ready to submit", changed_at=(NOON + timedelta(hours=3)).isoformat())
+    # Not twice in a day to one number, even for a new step.
+    assert run(db, [ready], NOON + timedelta(hours=5)) == 0
+    assert db.get(WebsiteNudge, "lead-1").status == "active" and db.get(WebsiteNudge, "lead-1").step == "pending_step"
+    # A visit before the new series' first nudge does not end it.
+    ready = lead(stage="Ready to submit", visit_count=4, changed_at=(NOON + timedelta(hours=6)).isoformat())
+    assert run(db, [ready], NOON + timedelta(hours=7)) == 0
+    assert run(db, [ready], NOON + timedelta(hours=25)) == 1
+    assert StubMeta.sent[-1]["name"] == "kiosk_googleads_sbi_pending_step_hinglish"
+    params = [p["text"] for p in StubMeta.sent[-1]["components"][0]["parameters"]]
+    assert params[1] == "final submit"
+    assert db.get(WebsiteNudge, "lead-1").sent_count == 2
+
+
+def test_an_opted_out_number_gets_nothing(db):
+    approve(db)
+    opt_out.record(db, PHONE, opt_out.SAID_STOP, "test")
+    db.commit()
+    assert decision(db, lead())["reason"] == "opted_out"
+    assert run(db, [lead()]) == 0
+
+
+def _reply(db, body, kind="text"):
+    from src.services import onboarding_bot
+    conv = inbox.conversation(db, PHONE)
+    conv.last_inbound_at = inbox.now()
+    msg = WhatsAppMessage(message_id=uuid.uuid4().hex, phone=PHONE, direction="IN", kind=kind, body=body,
+                          created_at=inbox.now())
+    db.add(msg)
+    db.flush()
+    onboarding_bot.handle(db, conv, msg)
+    db.commit()
+    return conv
+
+
+def test_the_stop_button_opts_out_from_every_disha_campaign_and_confirms(db):
+    approve(db)
+    run(db, [lead()])
+    _reply(db, "Messages band karein", kind="button")
+    assert opt_out.is_out(db, PHONE)
+    assert db.get(WebsiteNudge, "lead-1").status == "stopped"
+    assert "STOP" not in StubMeta.sent[-1]["text"] and "START" in StubMeta.sent[-1]["text"]
+    assert run(db, [lead(visit_count=9)], NOON + timedelta(days=2)) == 0
+
+
+def test_typed_stop_also_stops(db):
+    approve(db)
+    run(db, [lead()])
+    _reply(db, "STOP")
+    assert opt_out.is_out(db, PHONE) and db.get(WebsiteNudge, "lead-1").status == "stopped"
+
+
+def test_need_help_goes_to_the_team(db):
+    approve(db)
+    run(db, [lead()])
+    conv = _reply(db, "Help chahiye", kind="button")
+    assert conv.needs_attention and "help" in conv.attention_reason.lower()
+    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+    assert not opt_out.is_out(db, PHONE)
+
+
+def test_a_number_that_heard_from_us_in_the_last_day_is_put_off(db):
+    approve(db)
+    inbox.conversation(db, PHONE)
+    db.add(WhatsAppMessage(message_id=uuid.uuid4().hex, phone=PHONE, direction="OUT", kind="text",
+                           body="reminder", sent_by="bot", created_at=NOON - timedelta(hours=3)))
+    db.commit()
+    assert decision(db, lead())["reason"] == "other_message"
+    assert run(db, [lead()]) == 0
+
+
+def test_a_number_mid_way_in_disha_s_own_flow_is_left_to_it(db, monkeypatch):
+    from src.services.onboarding_bot import NUDGE_STEPS
+    approve(db)
+    monkeypatch.setattr(inbox, "campaign_phones", lambda _db, phones=None: {PHONE})
+    conv = inbox.conversation(db, PHONE)
+    conv.bot_step = sorted(NUDGE_STEPS)[0]
+    conv.last_message_at = NOON - timedelta(days=1)
+    db.commit()
+    assert decision(db, lead())["reason"] == "in_disha_flow"
+    conv.last_message_at = NOON - timedelta(days=4)
+    db.commit()
+    assert decision(db, lead())["outcome"] == "send"
+
+
+def test_the_same_application_or_number_is_never_sent_twice_in_one_pass(db):
+    approve(db)
+    approve(db, bank="hdfc")
+    hdfc = lead(id="lead-9", partner_bank="hdfc")   # the same person's second application
+    assert run(db, [lead(), lead(), hdfc]) == 1
+    assert wn.plan(db, [hdfc], NOON)[0]["reason"] == "nudged_recently"
+    db.rollback()
+    # A second pass at once sends nothing more.
+    assert run(db, [lead()]) == 0
+    assert db.get(WebsiteNudge, "lead-1").sent_count == 1
+
+
+def test_the_summary_counts_by_source_and_bank(db, monkeypatch):
+    approve(db)
+    monkeypatch.setenv("WEBSITE_NUDGES_CONSENT_FIELD", "")
+    s = wn.summary(db, leads=[lead(), lead(id="l2", partner_bank="esaf", utm_source="instagram", mobile="9812300002",
+                                           whatsapp="9812300002")], now=NOON)
+    assert s["grid"]["googleads"]["sbi"]["held_no_consent"] == 1
+    assert s["grid"]["instagram"]["esaf"]["held_no_consent"] == 1
+    assert s["enabled"] is True and s["templates"]["total"] == 90 and s["templates"]["approved"] == 1
+
+
+def test_submitting_creates_rows_with_quick_replies_and_declared_variables(db, monkeypatch):
+    calls = []
+
+    class StubService:
+        def __init__(self, _db):
+            pass
+
+        def submit(self, row, category):
+            from src.services.whatsapp_service import template_placeholders
+            calls.append((row.meta_template_name, template_placeholders(row), row.buttons, category))
+            row.status = "PENDING"
+            return {"status": "success"}
+
+    monkeypatch.setattr("src.services.whatsapp_service.WhatsAppTemplateSubmissionService", StubService)
+    out = wn.submit(db, "ops@test", source="chatgpt")
+    assert len(out) == 18 and all(o["status"] == "PENDING" for o in out)
+    pending = [c for c in calls if c[0] == "kiosk_chatgpt_hdfc_pending_step"][0]
+    assert pending[1] == ["{{name}}", "{{pending_item}}", "{{link}}"]
+    assert [b["text"] for b in pending[2]] == ["Need help", "Stop messages"] and pending[3] == "UTILITY"
+    # Pressed again, nothing already submitted goes twice.
+    calls.clear()
+    wn.submit(db, "ops@test", source="chatgpt")
+    assert calls == []
+
+
+def test_the_dashboard_routes_answer_and_mask_nothing_for_the_admin(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.database import get_db
+    from src.main import app
+    from src.models.user import User
+    from src.routers.auth import current_user
+    from src.services import kiosk_form_api
+
+    approve(db)
+    monkeypatch.setattr(kiosk_form_api, "leads", lambda force=False: {"configured": True, "leads": [lead()],
+                                                                      "error": None, "read_at": None})
+    admin = User(user_id="u1", email="a@eko.co.in", full_name="A", password_hash="!", role="admin", status="APPROVED")
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[current_user] = lambda: admin
+    try:
+        client = TestClient(app)
+        s = client.get("/api/v1/website-nudges/summary")
+        assert s.status_code == 200 and s.json()["templates"]["total"] == 90
+        p = client.get("/api/v1/website-nudges/preview")
+        assert p.status_code == 200
+        t = client.get("/api/v1/website-nudges/templates")
+        assert t.status_code == 200 and len(t.json()) == 90
+        member = User(user_id="u2", email="m@eko.co.in", full_name="M", password_hash="!", role="member", status="APPROVED")
+        app.dependency_overrides[current_user] = lambda: member
+        assert client.post("/api/v1/website-nudges/templates/submit").status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(current_user, None)
+    assert StubMeta.sent == []

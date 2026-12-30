@@ -1582,6 +1582,10 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, out
     from src.services import opt_out as _opt_out
     if _opt_out.is_blocked(db, conv.phone):
         return
+    # A Kiosk-website lead we nudged: its Stop / Need help buttons and replies (services/website_nudges).
+    from src.services import website_nudges
+    if website_nudges.handle_reply(db, conv, msg, message_text(msg)):
+        return
     # The number is shared with other teams, who talk to people of their
     # own. The bot speaks only to people an AutoGMap campaign reached, and
     # only their questions are marked for attention; every other

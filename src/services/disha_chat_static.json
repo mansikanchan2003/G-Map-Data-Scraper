@@ -715,6 +715,17 @@
    "views": []
   },
   {
+   "doc": "Website-lead nudges (30 Dec 2026): DISHA's automatic WhatsApp reminders to people who",
+   "file": "frontend/src/components/WebsiteNudgesCard.tsx",
+   "name": "WebsiteNudgesCard",
+   "tabs": [
+    "applications"
+   ],
+   "views": [
+    "ApplicationsView"
+   ]
+  },
+  {
    "doc": "Phone Header",
    "file": "frontend/src/components/WhatsAppPreview.tsx",
    "name": "WhatsAppPreview",

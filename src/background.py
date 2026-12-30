@@ -48,6 +48,10 @@ def start() -> None:
     if roles.runs("nudges") and _switch("BOT_NUDGE_THREAD"):
         from src.services import nudges
         nudges.start()
+    # Nudges Kiosk-website leads who went quiet; sends only with WEBSITE_NUDGES_ENABLED=1.
+    if roles.runs("nudges") and _switch("WEBSITE_NUDGE_THREAD"):
+        from src.services import website_nudges
+        website_nudges.start()
     # Carries out what each disposition calls for: nudges, callbacks, next-day retries.
     if roles.runs("followups") and _switch("FOLLOWUP_THREAD"):
         from src.services import followups
@@ -84,8 +88,8 @@ def start() -> None:
 def stop() -> None:
     try:
         from src.services import (call_recordings, discovery_autopilot, followups, inbound_tasks, nudges,
-                                  photo_queue, work_queue)
-        for part in (discovery_autopilot, work_queue, photo_queue, nudges, followups,
+                                  photo_queue, website_nudges, work_queue)
+        for part in (discovery_autopilot, work_queue, photo_queue, nudges, website_nudges, followups,
                      call_recordings, inbound_tasks):
             part.stop()
     except Exception:

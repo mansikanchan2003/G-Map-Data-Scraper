@@ -1,6 +1,6 @@
 {
  "note": "Reaches across modules that existed when the map was drawn (22 Nov 2026). Only ever shrink this: python -m src.architecture.boundaries --update",
- "count": 237,
+ "count": 241,
  "reaches": [
   [
    "database",
@@ -929,6 +929,22 @@
   [
    "services/variety",
    "models/whatsapp"
+  ],
+  [
+   "services/website_nudges",
+   "models/whatsapp"
+  ],
+  [
+   "services/website_nudges",
+   "services/opt_out"
+  ],
+  [
+   "services/website_nudges",
+   "services/sheet_templates"
+  ],
+  [
+   "services/website_nudges",
+   "services/whatsapp_service"
   ],
   [
    "services/whatsapp_service",

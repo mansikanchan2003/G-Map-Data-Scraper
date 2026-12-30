@@ -458,15 +458,19 @@ def invoke_outbound_provider(provider, dispatch_kind: str, phone: str, body: str
 
 
 def send_template(db: Session, phone: str, meta_name: str, language: str, body: str, *,
-                  sent_by: str) -> WhatsAppMessage:
+                  sent_by: str, components: Optional[list] = None) -> WhatsAppMessage:
     """
     Send an approved template, for when the 24-hour window is shut, and record
     it in the thread with the words it carries. Recorded as sent or failed,
-    like send().
+    like send(). `components` carries the values of a template with placeholders.
     """
     if _blocked(db, phone):
         return _refused(db, phone, body, sent_by)
-    ok, provider_id, provider_status, error, _c = MetaWhatsAppService().send_template_message(phone, meta_name, language)
+    if components:
+        ok, provider_id, provider_status, error, _c = MetaWhatsAppService().send_template_message(
+            phone, meta_name, language, components)
+    else:
+        ok, provider_id, provider_status, error, _c = MetaWhatsAppService().send_template_message(phone, meta_name, language)
     conv = conversation(db, phone)
     msg = WhatsAppMessage(
         message_id=uuid.uuid4().hex, phone=phone, direction="OUT", kind="text", body=body,

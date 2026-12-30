@@ -28,7 +28,7 @@ logger = logging.getLogger("gmap_scraper.whatsapp_campaign")
 # sequence here must be the sequence used when sending.
 TEMPLATE_PLACEHOLDERS = ("{{name}}", "{{link}}")
 # Origins whose templates list their own blanks in generation["variables"].
-DECLARES_VARIABLES = ("sheet", "agent")
+DECLARES_VARIABLES = ("sheet", "agent", "website_nudge")
 # What a business record can fill, for audiences picked from scraped data.
 BUSINESS_FIELDS = ("name", "category", "district", "state", "tehsil")
 

@@ -8,6 +8,7 @@ from .app_setting import AppSetting
 from .chat import ChatQuestion
 from .user import User
 from .opt_out import OptOut
+from .website_nudge import WebsiteNudge
 from .audit import AuditEntry
 from .autopilot import DiscoveryRound
 from .work_queue import QueuedTask
@@ -76,5 +77,6 @@ __all__ = [
     "StudioReferencePoster",
     "User",
     "OptOut",
+    "WebsiteNudge",
     "AuditEntry",
 ]

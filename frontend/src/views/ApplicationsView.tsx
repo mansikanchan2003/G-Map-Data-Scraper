@@ -18,6 +18,7 @@ import { useShowMore, ShowMoreButton } from '../components/ShowMore';
 import { EstimatedLeadsCard } from '../components/EstimatedLeadsCard';
 import { LeadPriorityLauncher } from '../components/LeadPriorityCard';
 import { DropoffRescuerLauncher } from '../components/DropoffRescuerCard';
+import { WebsiteNudgesLauncher } from '../components/WebsiteNudgesCard';
 import { Pager } from '../components/Pager';
 import { InterestChip, INTEREST } from '../components/InterestChip';
 import { DishaChip, KioskChip, KioskDetails, KioskSummary, KioskStage, KioskSource, KioskVerdict, KioskBank, kioskNextStep } from '../components/KioskFormLead';
@@ -422,6 +423,7 @@ export const ApplicationsView: React.FC<{ readOnly?: boolean; can?: (t: NavTab) 
           <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
             <LeadPriorityLauncher />
             <DropoffRescuerLauncher />
+            <WebsiteNudgesLauncher canAct={!readOnly && !demo} />
             {!demo && <LeadsLauncher leads={leads} onOpen={openRow} />}
             {!demo && <CallTodayLauncher onOpen={openRow} />}
             {!readOnly && <TestRecordingsCard />}

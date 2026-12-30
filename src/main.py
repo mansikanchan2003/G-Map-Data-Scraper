@@ -298,6 +298,8 @@ from src.routers import demo as demo_router  # noqa: E402
 app.include_router(demo_router.router)
 from src.routers import chat as chat_router  # noqa: E402
 app.include_router(chat_router.router)
+from src.routers import website_nudges as website_nudges_router  # noqa: E402
+app.include_router(website_nudges_router.router)
 # The document upload page, opened from WhatsApp by people with no account.
 # Outside /api/, so the session gate never applies to it.
 app.include_router(onboarding.router)
