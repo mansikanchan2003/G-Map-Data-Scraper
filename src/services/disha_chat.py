@@ -39,6 +39,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from src.services import disha_chat_index as dci
+from src.services import disha_chat_kb as kb
 from src.services import disha_chat_live as dcl
 from src.services import disha_chat_rank as rank
 
@@ -54,8 +55,8 @@ HEARTBEAT_EVERY = timedelta(seconds=20)
 ASK_TIMEOUT = timedelta(minutes=3)
 KEEP_DONE = timedelta(minutes=15)
 PER_RUN = 2
-TOP_K = 8
-MAX_CONTEXT_CHARS = 12_000   # about 3,000 tokens
+TOP_K = 12   # 8 until 30 Dec 2026: a paraphrased question missed the entry it needed
+MAX_CONTEXT_CHARS = 11_500   # the facts, about 2,900 tokens: with the rules the prompt stays under 3,500 tokens
 MAX_QUESTION = 500
 MAX_ANSWER = 1_500
 WAITING_PER_USER = 3
@@ -138,6 +139,19 @@ _DEV.update({
     "जॉब्स": "jobs", "पार्टनर": "partner", "पार्टनर्स": "partners", "अप्रूवल्स": "approvals", "स्टूडियो": "studio",
     "क्वालिटी": "quality", "कंट्रोल्स": "controls", "व्हाट्सएप": "whatsapp", "वॉट्सऐप": "whatsapp",
     "व्हाट्सऐप": "whatsapp", "सीएसपी": "csp", "डीसी": "dc",
+})
+# Everyday "can I / how do I" words (30 Dec 2026): "क्या मैं दिशा का नाम चेंज कर सकती हूं" found nothing.
+_DEV.update({
+    "मैं": "main", "मै": "main", "हम": "hum", "दिशा": "disha", "नाम": "naam", "चेंज": "change", "चेन्ज": "change",
+    "बदल": "badal", "बदलना": "badalna", "बदलें": "badle", "बदले": "badle", "बदलूं": "badlu", "बदलूँ": "badlu",
+    "बदलो": "badlo", "रीनेम": "rename", "एडिट": "edit", "सकती": "sakti", "सकता": "sakta", "सकते": "sakte",
+    "हूं": "hoon", "हूँ": "hoon", "सेटिंग": "setting", "सेटिंग्स": "settings", "सेटिंग्ज": "settings", "लोगो": "logo",
+    "रंग": "rang", "थीम": "theme", "ब्रांड": "brand", "अपलोड": "upload", "एक्सेल": "excel", "रिजल्ट": "result",
+    "रिजल्ट्स": "results", "नतीजे": "natije", "नतीजा": "natija", "परिणाम": "parinam", "रिपोर्ट": "report",
+    "कैसे": "kaise", "क्यों": "kyun", "क्यूं": "kyun", "देखूं": "dekhu", "देखूँ": "dekhu", "देखें": "dekhe",
+    "देखना": "dekhna", "देख": "dekh", "टीम": "team", "जोड": "jod", "जोडूं": "jodu", "जोडूँ": "jodu", "जोडना": "jodna",
+    "जोडें": "jodo", "पासवर्ड": "password", "भाषा": "bhasha", "फ्लो": "flow", "बिल्डर": "builder", "नंबर": "number",
+    "कनेक्ट": "connect", "टूर": "tour", "सीखूं": "seekhu", "गलती": "galti", "एरर": "error", "फेल": "fail",
 })
 _DEV.update({k: v for k, v in dcl.DEV.items() if k not in _DEV})   # live questions (25 Dec 2026)
 _NUKTA = "\u093c"
@@ -264,6 +278,44 @@ def words(text: str) -> List[str]:
         w = _DEV.get(w, w).lower()
         out.extend(p for p in w.split("_") if p)
     return out
+
+
+# The question in English for searching (30 Dec 2026): the index and the packs are written in English, so
+# "naam badal", "नाम चेंज" and "rename" all have to reach "name" and "change". Words of the sentence itself
+# ("main", "sakti", "hoon") are left out, or "main" finds src/main.py.
+EN_WORDS: Dict[str, List[str]] = {
+    "naam": ["name"], "nam": ["name"], "rename": ["rename", "name", "change"], "badal": ["change"],
+    "badalna": ["change"], "badle": ["change"], "badlu": ["change"], "badlo": ["change"], "badalni": ["change"],
+    "badalte": ["change"], "badla": ["change"], "change": ["change", "edit"], "edit": ["edit", "change"],
+    "kaise": ["how"], "kese": ["how"], "kyun": ["why"], "kyon": ["why"], "kyu": ["why"], "dekh": ["see"],
+    "dekhu": ["see"], "dekhe": ["see"], "dekhna": ["see"], "dekhun": ["see"], "natije": ["results"],
+    "natija": ["results"], "nateeja": ["results"], "parinam": ["results"], "result": ["results"], "rang": ["colour"],
+    "color": ["colour"], "jod": ["add"], "jodo": ["add"], "jodu": ["add"], "jodna": ["add"], "jodun": ["add"],
+    "bhasha": ["language"], "upload": ["upload", "sheet"], "excel": ["sheet", "excel"], "logo": ["logo", "branding"],
+    "brand": ["brand", "branding"], "theme": ["theme", "branding"], "setting": ["settings"], "settings": ["settings"],
+    "team": ["team", "user"], "bhej": ["send"], "bhejo": ["send"], "bhejna": ["send"], "bheju": ["send"],
+    "banao": ["create"], "banana": ["create"], "banau": ["create"], "sikhao": ["teach"], "seekhu": ["learn", "tour"],
+    "galti": ["error"], "fail": ["failed", "error"], "connect": ["connect", "connection"],
+}
+SENTENCE = {"main", "mai", "hum", "hoon", "hu", "hun", "sakti", "sakta", "sakte", "sakun", "sakoon", "kya", "can", "i",
+            "do", "how", "where", "why", "what", "my", "our", "the", "a", "an", "is", "are", "to", "please", "mujhe",
+            "humein", "apna", "apni", "apne", "kaise", "kahan", "kyun", "kab"}
+
+
+def search_words(question: str) -> List[str]:
+    """words() with each word's English beside it, for searching the index and the packs."""
+    out: List[str] = []
+    for w in words(question):
+        for x in ([w] if w not in SENTENCE else []) + EN_WORDS.get(w, []):
+            if x not in out and x not in SENTENCE:
+                out.append(x)
+    return out
+
+
+def search_text(question: str) -> str:
+    """The question with its English search words added, for the knowledge packs' matching."""
+    extra = [w for w in search_words(question) if w not in (question or "").lower()]
+    return (question or "") + (" " + " ".join(extra) if extra else "")
 
 
 def ident_tokens(text: str) -> List[str]:
@@ -458,8 +510,9 @@ def _agent_rows(db: Session, idx: dict) -> List[List]:
 
 def _help(lang: str) -> dict:
     return _card(lang, L(lang,
-                         "I know DISHA's code: its modules, files and functions, every table, API route, agent and worker. "
-                         "Ask me how many, which table holds what, what something does and where it is. An admin can switch agents on or off from here.",
+                         "Hi! I'm here to help with DISHA: how to do things, where each screen is, today's numbers, and its code "
+                         "(modules, files, every table, API route, agent and worker). Ask me anything, in English, Hinglish or हिंदी. "
+                         "An admin can switch agents on or off from here.",
                          "Mujhe DISHA ka poora code pata hai: modules, files, functions, har table, API route, agent aur worker. "
                          "Poochho kitne hain, kaunsi table mein kya hai, kya karta hai aur kahan hai. Admin yahin se agent on/off kar sakti hain.",
                          "मुझे DISHA का पूरा कोड पता है: मॉड्यूल, फ़ाइलें, फ़ंक्शन, हर टेबल, API रूट, एजेंट और वर्कर। पूछिए कितने हैं, कौन-सी टेबल में क्या है, क्या करता है और कहाँ है।"),
@@ -672,6 +725,19 @@ SCREENS: Dict[str, Tuple[str, str, List[str]]] = {
     "dc-data": ("District coordinators and the CSPs near each DC.",
                 "District coordinators aur har DC ke paas ke CSPs.", ["dc", "csp", "coordinator"]),
 }
+PRODUCT_MAP_CHARS = 1_600   # the always-on map of the screens in Claude's prompt
+
+
+def product_map(idx: dict) -> str:
+    """Every screen of this app and what it is for, in one line: Claude always knows where things are."""
+    parts = []
+    for t in idx["tabs"]:
+        about = SCREENS.get(t["id"], ("", "", []))[0]
+        if about.lower().startswith(t["label"].lower() + ":"):
+            about = about.split(": ", 1)[1]
+        parts.append(f"{t['label']} ({t['id']}): {about.rstrip('.')}" if about else f"{t['label']} ({t['id']})")
+    line = "[screens] " + "; ".join(parts) + "."
+    return line if len(line) <= PRODUCT_MAP_CHARS else line[:PRODUCT_MAP_CHARS].rsplit(";", 1)[0] + "."
 
 
 def _match_screen(idx: dict, ws: List[str]) -> Tuple[Optional[dict], int]:
@@ -728,6 +794,41 @@ KNOWN = (COUNT | TABLE | AGENT_W | WORKER | ROUTE | MODULE | TAB | FILE | FUNC |
 STRONG = 6.0   # a search result this good is an answer; below it, Claude is asked
 
 
+def eko_card(question: str, lang: str) -> Optional[dict]:
+    """An Eko question answered from knowledge/eko-kiosk.md, citing kiosk.eko.in; None when the
+    question is not about Eko (or names DISHA's own words)."""
+    if not kb.eko_allowed() or not kb.wants_eko(question):
+        return None
+    found = kb.eko_answer(question)
+    if not found or found[0] < kb.STRONG:
+        return None
+    sec = found[1]
+    intro = L(lang, "", "Eko ki website (kiosk.eko.in) ke hisaab se:", "Eko की वेबसाइट (kiosk.eko.in) के अनुसार:")
+    text = (intro + "\n" if intro else "") + kb.card_text(sec) + "\n\n_Source: " + kb.source_label(sec) + "_"
+    return _card(lang, text, sources=["kiosk.eko.in: " + sec["title"]], intent="eko")
+
+
+APP_STRONG = 6.0   # two key words of a how-to (knowledge/disha-app.md) answer it instantly
+
+
+def app_card(question: str, lang: str) -> Optional[dict]:
+    """An everyday "can I / how do I / where do I" question answered from knowledge/disha-app.md, warmly,
+    with the screen to open; None when no how-to matches well."""
+    found = kb.best("app", search_text(question))
+    if not found or found[0][0] < APP_STRONG:
+        return None
+    sec = found[0][1]
+    intro = L(lang, "Happy to help!", "Zaroor, batati hoon!", "ज़रूर, बताती हूँ!")
+    text = f"{intro}\n{kb.card_text(sec)}"
+    links = []
+    screen = (sec.get("source") or "").replace("Screen: ", "").strip().rstrip(".").lower()
+    tab = next((t for t in dci.get()["tabs"] if t["label"].lower() == screen), None)
+    if tab:
+        links.append(_tab_link(dci.get(), tab["id"]))
+    return _card(lang, text, links=[l for l in links if l], sources=["knowledge/disha-app.md: " + sec["title"]],
+                 intent="howto_app")
+
+
 def instant(db: Session, question: str, user=None) -> Optional[dict]:
     """The answer from the index alone, or None when only Claude could answer it."""
     started = time.perf_counter()
@@ -766,6 +867,11 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     found = dcl.wants_define(lw, question)
     if found and not named_agent:
         return dcl.define_card(db, found, lang, user)
+    # Eko and its offers, from kiosk.eko.in (30 Dec 2026): knowledge/eko-kiosk.md (disha_chat_kb).
+    if not named_agent:
+        card = eko_card(question, lang)
+        if card:
+            return card
     found = dcl.wants_why(lw)
     if found:
         return dcl.why_card(db, found, lang, user)
@@ -880,6 +986,12 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     # 10. Routes, modules, or anything else in the index; a name written exactly comes first.
     kinds = {"route"} if wset & ROUTE else {"file"} if wset & MODULE else None
     named = _named(idx, question)
+    # 9b. The everyday how-tos (30 Dec 2026): "can I rename DISHA", "how do I upload a sheet", after every
+    #     rule above and before the code search, unless the question names something in the code.
+    if not named and not kinds and not (wset & (TABLE | FUNC | FILE | COMPONENT)):
+        card = app_card(question, lang)
+        if card:
+            return card
     found = named + [f for f in search(idx, ws, kinds, k=8) if all(f[1] is not n[1] for n in named)]
     if found and found[0][0] >= STRONG:
         return _results_card(idx, lang, found)
@@ -929,20 +1041,41 @@ def _entry_line(e: dict) -> str:
     return " ".join(line.split())[:420]
 
 
+# How Claude answers (30 Dec 2026, the owner: "such a simple question it was, but even Claude couldn't answer
+# this ... fix this for every question type, reply in a warm and pleasant tone"). The old rule, "use ONLY the
+# facts; if they do not cover the question, say so in one line", turned every near miss into a cold refusal.
+WARM_RULES = (
+    "Tone: warm, friendly and helpful, like a kind colleague who knows the app well. A short friendly opener is fine "
+    "(no fluff). In Hindi, use आप and stay polite; in Hinglish, use aap.\n"
+    "Answer directly. For how-to questions give concrete steps: which screen, which card or button, what to click. "
+    "Use the facts below first; the [screens] line says what every screen is for, so when the facts point to a screen, "
+    "reason from it. When the answer is no (for example a thing that cannot be changed), say so kindly and say what "
+    "they can do instead.\n"
+    "Never reply with a bare 'I don't know' or 'this is not in my information'. If you are not sure, say what you do "
+    "know, the best screen to look at, and that the team is happy to help.\n"
+    "Never invent files, tables, figures, prices or settings. Never write names, phone numbers or emails.\n")
+
+
 def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str, int]:
     """The compact prompt for Claude: rules, the top index entries for this question, today's
     counts (numbers only, limited to what this account may see), the question."""
     idx = dci.get()
     ws = words(question)
-    found = search(idx, ws, k=TOP_K)
-    lines = [_entry_line(e) for _, e in found]
+    found = search(idx, search_words(question), k=TOP_K)
+    how = search_text(question)
+    app = kb.best("app", how)
+    lines = kb.prompt_lines("app", how, k=3, limit=2_400, min_score=kb.STRONG) + [_entry_line(e) for _, e in found]
+    # Eko's facts when the question is about Eko, or matches Eko better than any how-to of the app.
+    eko = kb.prompt_lines("eko", question) if kb.eko_allowed() and (kb.wants_eko(question) or any(
+        s >= kb.STRONG and s > (app[0][0] if app else 0) for s, _ in kb.best("eko", question))) else []
+    lines = eko + lines
     c = idx["counts"]
     head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
             f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "
             f"{c['workers']} worker types, {c['tabs']} tabs ({', '.join(t['id'] for t in idx['tabs'])}).")
     if set(ws) & (AGENT_W | WORKER | OFF | ON):
         head += " [agents] " + "; ".join(f"{s['key']}={s['label']}" for s in idx["agents"]["switches"])
-    facts = [head]
+    facts = [head, product_map(idx)]
     try:
         live = dcl.prompt_summary(db, user)
     except Exception:
@@ -965,12 +1098,13 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
         used += len(line)
     language = {"hi": "Hindi (Devanagari)", "hinglish": "Hinglish (Hindi in Latin letters)", "en": "English"}[lang]
     prompt = (
-        "You answer the DISHA team's questions about their own app: its code, screens and today's numbers. Use ONLY "
-        "the facts below (the [live] line holds today's counts); if they do not cover the question, say so in one line "
-        "and name the tab to look at. Never invent files, tables or figures. Never write names, phone numbers or emails.\n"
+        "You are Chat with DISHA. You answer the DISHA team's questions about their own app: how to use it, its "
+        "screens, its code and today's numbers (the [live] line holds today's counts).\n"
+        + WARM_RULES + (EKO_RULES if eko else "") +
         f"Reply in {language}, at most 120 words, plain text (**bold** allowed).\n"
-        "You cannot change anything. If the user asks to turn an agent or a context source on or off, or to open a "
-        "screen, propose it as the action and the app will ask them to confirm.\n"
+        "Only when the user asks you to change something: kindly say you cannot change it from the chat yourself, say "
+        "where they can, and if they asked to turn an agent or a context source on or off, or to open a screen, "
+        "propose it as the action and the app will ask them to confirm.\n"
         'Reply with one JSON object only, no code fence and no other text: {"answer": "...", "action": null} where action may be '
         '{"kind": "agent"|"context", "key": "<key from the facts>", "on": true|false} or {"kind": "open", "tab": "<tab id>"}.\n'
         "Facts:\n" + "\n".join(f"- {f}" for f in facts) + f"\nQuestion: {question}\n"
@@ -1042,6 +1176,10 @@ def claude_status(db: Session) -> dict:
             "left_today": room, "available": switched_on and alive and room > 0}
 
 
+EKO_RULES = ("Facts marked [eko] are about Eko and its banking-agent offers, from Eko's public site kiosk.eko.in: answer "
+             "Eko questions from them and say they come from kiosk.eko.in. Never give an ESAF commission or earnings figure; "
+             "never say zero investment, free, guaranteed, RBI approved or official; give SBI earnings only as the site's "
+             "range and say it is not a promise; HDFC's offer is the HDFC Bank Kiosk Operator, never a Banking Touch Point.\n")
 LIVE_CHARS = 1200   # the [live] counts line in Claude's prompt
 RESULTS_CHARS = 700   # the [campaign results] line: top templates, campaigns and states
 
@@ -1053,16 +1191,19 @@ def _look_links(idx: dict, question: str, user) -> List[dict]:
 
 def _unavailable(lang: str, st: dict) -> str:
     if not st["enabled"]:
-        return L(lang, "I could not find this in the project index, and Claude is turned off for the chat.",
-                 "Project index mein iska jawab nahi mila, aur chat ke liye Claude band hai.",
-                 "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और चैट के लिए Claude बंद है।")
+        return L(lang, "I don't have a ready answer for this one, and Claude is turned off for the chat. The closest "
+                       "things I found and the screens to look at are below, and the team is happy to help.",
+                 "Iska ready jawab mere paas nahi hai, aur chat ke liye Claude band hai. Sabse kareeb jo mila aur kahan "
+                 "dekhein, woh neeche hai; team bhi khushi se madad karegi.",
+                 "इसका तैयार जवाब मेरे पास नहीं है, और चैट के लिए Claude बंद है। सबसे क़रीब जो मिला और कहाँ देखें, वह नीचे है; "
+                 "टीम भी ख़ुशी से मदद करेगी।")
     if not st["bridge_alive"]:
-        return L(lang, "I could not find this in the project index, and Claude is not reachable right now (the server's Claude bridge is not running). Instant answers still work.",
-                 "Project index mein iska jawab nahi mila, aur Claude abhi nahi mil raha (server par Claude bridge nahi chal raha). Instant answers chalte rahenge.",
-                 "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और Claude अभी उपलब्ध नहीं है (सर्वर पर Claude bridge नहीं चल रहा)। Instant जवाब चलते रहेंगे।")
-    return L(lang, "I could not find this in the project index, and today's Claude budget for the chat is used up. Instant answers still work.",
-             "Project index mein iska jawab nahi mila, aur aaj ka chat ka Claude budget khatam ho gaya. Instant answers chalte rahenge.",
-             "प्रोजेक्ट इंडेक्स में इसका जवाब नहीं मिला, और आज का चैट का Claude बजट ख़त्म हो गया। Instant जवाब चलते रहेंगे।")
+        return L(lang, "I don't have a ready answer for this one, and Claude is not reachable right now (the server's Claude bridge is not running). The closest things I found are below; quick answers still work.",
+                 "Iska ready jawab mere paas nahi hai, aur Claude abhi nahi mil raha (server par Claude bridge nahi chal raha). Sabse kareeb jo mila woh neeche hai; instant answers chalte rahenge.",
+                 "इसका तैयार जवाब मेरे पास नहीं है, और Claude अभी उपलब्ध नहीं है (सर्वर पर Claude bridge नहीं चल रहा)। सबसे क़रीब जो मिला वह नीचे है; Instant जवाब चलते रहेंगे।")
+    return L(lang, "I don't have a ready answer for this one, and today's Claude budget for the chat is used up. The closest things I found are below; quick answers still work, and Claude is back tomorrow.",
+             "Iska ready jawab mere paas nahi hai, aur aaj ka chat ka Claude budget khatam ho gaya. Sabse kareeb jo mila woh neeche hai; instant answers chalte rahenge, aur Claude kal phir milega.",
+             "इसका तैयार जवाब मेरे पास नहीं है, और आज के चैट के Claude सवाल ख़त्म हो गए। सबसे क़रीब जो मिला वह नीचे है; Instant जवाब चलते रहेंगे, और Claude कल फिर मिलेगा।")
 
 
 def _fallback_items(idx: dict, question: str) -> List[dict]:
@@ -1437,7 +1578,7 @@ def summary(db: Session, user) -> dict:
     allowed, why = may_switch(user)
     return {"counts": idx["counts"], "version": idx["version"], "claude": claude_status(db),
             "today": dcl.today_tiles(db, user),
-            "can_switch": allowed, "why_not": why, "suggestions": SUGGESTIONS}
+            "can_switch": allowed, "why_not": why, "suggestions": SUGGESTIONS, "eko": kb.eko_allowed()}
 
 
 def main(argv: List[str]) -> int:

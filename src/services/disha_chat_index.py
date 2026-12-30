@@ -311,12 +311,19 @@ def build_static(repo: str = REPO) -> dict:
     kdir = os.path.join(repo, "knowledge")
     sources = ["README.md"] + ([f"knowledge/{f}" for f in sorted(os.listdir(kdir)) if f.endswith(".md")]
                                if os.path.isdir(kdir) else [])
+    # The knowledge packs (Eko's, the Super Admin portal's) are answers of their own, kept whole under
+    # "knowledge" (src/services/disha_chat_kb.py); Eko's is Eko's alone, so its headings are not docs.
+    from src.services import disha_chat_kb as kb
+    packs = set(kb.PACKS.values())
     for rel in sources:
+        if rel in packs:
+            continue
         for line in _read(os.path.join(repo, rel)).splitlines():
             m = re.match(r"^(#{1,3})\s+(.+)", line)
             if m:
                 docs.append({"file": rel, "level": len(m.group(1)), "heading": m.group(2).strip()[:200]})
-    return {"tabs": tabs, "views": view_rows, "components": components, "docs": docs}
+    knowledge = kb.build_static(lambda rel: _read(os.path.join(repo, rel)))
+    return {"tabs": tabs, "views": view_rows, "components": components, "docs": docs, "knowledge": knowledge}
 
 
 def load_static() -> dict:
@@ -324,7 +331,7 @@ def load_static() -> dict:
         with open(STATIC, encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
-        return {"tabs": [], "views": [], "components": [], "docs": []}
+        return {"tabs": [], "views": [], "components": [], "docs": [], "knowledge": {}}
 
 
 def write_static() -> dict:
@@ -349,6 +356,7 @@ def build(app=None) -> dict:
         "tables": scan_tables(), "routes": scan_routes(app), "agents": scan_agents(),
         "tabs": static.get("tabs", []), "views": static.get("views", []),
         "components": static.get("components", []), "docs": static.get("docs", []),
+        "knowledge": static.get("knowledge", {}),
     }
     blob = json.dumps(idx, sort_keys=True, default=str).encode()
     idx["version"] = hashlib.sha1(blob).hexdigest()[:12]

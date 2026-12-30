@@ -23,7 +23,7 @@ import type { NavTab } from './Header';
 import { askDisha, cachedSummary, chatQuestion, chatSummary, confirmSwitch, summaryAge } from '../api/chat';
 import type { ChatCard, ChatSummary, ClaudeState } from '../api/chat';
 import { AnswerBody, FollowUps, Icon, Text } from './chat/ChatCards';
-import { useVoice } from './chat/useVoice';
+import { useVoice, VOICE_BROWSERS } from './chat/useVoice';
 
 interface Msg {
   id: string;
@@ -56,6 +56,9 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
 const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
 /** The example questions on the welcome screen, in the three kinds of thing the chat answers. */
+/** Eko and its offers, from kiosk.eko.in (30 Dec 2026). */
+const EKO_EXAMPLES = { title: 'About Eko', icon: 'account_balance', tint: 'disha-grp-amber', qs: ['What is Eko?', 'ESAF registration fee?', 'Documents for SBI kiosk operator'] };
+
 const EXAMPLES: { title: string; icon: string; tint: string; qs: string[] }[] = [
   { title: 'Numbers today', icon: 'monitoring', tint: 'disha-grp-sky', qs: ['How many leads today?', 'How many documents were submitted today?', 'How did the last campaign do?', 'How many replies did we get on WhatsApp today?'] },
   { title: 'How do I…', icon: 'school', tint: 'disha-grp-violet', qs: ['How do I start a campaign?', 'How can I see a lead\'s documents?', 'How do I teach the bot a new FAQ?'] },
@@ -581,7 +584,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
               {/* Example questions, grouped by what they ask. */}
               <div className="space-y-3">
                 <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Try asking</p>
-                {EXAMPLES.map(g => (
+                {(summary?.eko ? [...EXAMPLES, EKO_EXAMPLES] : EXAMPLES).map(g => (
                   <div key={g.title}>
                     <div className="mb-1.5 flex items-center gap-1.5 px-1">
                       <span className={`h-5 w-5 rounded-md flex items-center justify-center text-white ${g.tint}`}><Icon name={g.icon} className="text-[13px]" /></span>
@@ -600,7 +603,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
               <p className="flex items-center justify-center gap-1.5 text-[11.5px] text-slate-500">
                 {voice.supported
                   ? <><Icon name="mic" className="text-[15px] text-rose-400" />Tap the mic to speak: हिंदी, Hinglish or English</>
-                  : <><Icon name="translate" className="text-[15px] text-sky-400" />Type in हिंदी, Hinglish or English</>}
+                  : <span title={VOICE_BROWSERS} className="inline-flex items-center gap-1.5"><Icon name="translate" className="text-[15px] text-sky-400" />Type in हिंदी, Hinglish or English · {VOICE_BROWSERS}</span>}
               </p>
             </div>
           )}
@@ -696,7 +699,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
             <button
               onClick={() => (voice.listening ? voice.stop() : voice.start())}
               disabled={!voice.supported || sending}
-              title={!voice.supported ? 'Speaking a question needs Chrome or Edge'
+              title={!voice.supported ? VOICE_BROWSERS
                 : voice.listening ? 'Stop' : `Speak (${voice.lang === 'hi-IN' ? 'हिंदी' : 'English'})`}
               aria-label={voice.listening ? 'Stop listening' : 'Speak your question'}
               className={`relative h-9 w-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 transition-colors ${

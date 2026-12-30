@@ -81,6 +81,8 @@ export interface ChatSummary {
   can_switch: boolean;
   why_not: string;
   suggestions: string[];
+  /** The chat also answers about Eko and its offers, from kiosk.eko.in. */
+  eko?: boolean;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {

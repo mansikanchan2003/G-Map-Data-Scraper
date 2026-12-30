@@ -536,6 +536,7 @@ body, aside, header, .bg-slate-900, .bg-slate-950, .bg-slate-800 {
 .disha-grp-sky { background: linear-gradient(135deg, #0284c7, #22d3ee); }
 .disha-grp-violet { background: linear-gradient(135deg, #6d28d9, #c026d3); }
 .disha-grp-emerald { background: linear-gradient(135deg, #047857, #34d399); }
+.disha-grp-amber { background: linear-gradient(135deg, #b45309, #f59e0b); }
 
 /* Status colours (the header is dark in both themes, so these are fixed). */
 .disha-tone-dot-emerald { background: #34d399; }

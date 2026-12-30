@@ -919,6 +919,555 @@
    "level": 2
   }
  ],
+ "knowledge": {
+  "app": [
+   {
+    "keys": [
+     "rename",
+     "name",
+     "app name",
+     "change name",
+     "naam",
+     "naam badal",
+     "badal",
+     "badalna",
+     "change",
+     "नाम",
+     "बदल",
+     "चेंज",
+     "logo",
+     "colour",
+     "color",
+     "theme",
+     "brand",
+     "branding",
+     "white label",
+     "look"
+    ],
+    "source": "Screen: header.",
+    "text": "DISHA's name and look are the same for the whole team and are not changed from the app: there is no setting for them.\nIf you would like a change, the DISHA team (the admin) can take it up. What each person can change is the light or dark\ntheme, from the switch in the app's header.",
+    "title": "Change DISHA's name, logo or colours"
+   },
+   {
+    "keys": [
+     "upload",
+     "sheet",
+     "excel",
+     "csv",
+     "xlsx",
+     "import",
+     "branches",
+     "sbi branches",
+     "spreadsheet",
+     "file",
+     "upload karna",
+     "अपलोड",
+     "शीट"
+    ],
+    "source": "Screen: WhatsApp Campaign.",
+    "text": "Each sheet has its own screen. **People to message**: WhatsApp Campaign → choose the upload option and drop a CSV or\nExcel file of numbers. **Your own message wording**: Template Studio → \"From a messages sheet\" turns a sheet of\nwritten-out messages into one template. **SBI branches**: Configuration → \"Add branches from a sheet\" takes the bank's Excel or CSV\nsheet.",
+    "title": "Upload a sheet"
+   },
+   {
+    "keys": [
+     "campaign results",
+     "results",
+     "result",
+     "report",
+     "performance",
+     "delivered",
+     "read",
+     "replied",
+     "clicked",
+     "how did",
+     "natije",
+     "nateeja",
+     "रिजल्ट",
+     "नतीजे",
+     "परिणाम",
+     "insights",
+     "history"
+    ],
+    "source": "Screen: Campaign History.",
+    "text": "**Campaign History** lists every campaign sent with how many were delivered, read, replied and clicked; open one for\neach person's status and Meta's reason when a message failed. **Campaign Insights** shows how each campaign did through\nthe funnel, which templates and places bring the most leads, and the growth plan. The Dashboard has today's numbers.",
+    "title": "See campaign results"
+   },
+   {
+    "keys": [
+     "send campaign",
+     "campaign",
+     "bhejo",
+     "bhejna",
+     "launch",
+     "broadcast",
+     "bulk",
+     "message many",
+     "भेजना",
+     "कैंपेन"
+    ],
+    "source": "Screen: WhatsApp Campaign.",
+    "text": "Open **WhatsApp Campaign**: pick the template and the audience (businesses DISHA found, or a sheet you upload), preview,\nthen Launch. Large campaigns wait for a second person's approval. Replies come back to the Inbox.",
+    "title": "Send a WhatsApp campaign"
+   },
+   {
+    "keys": [
+     "template",
+     "new template",
+     "create template",
+     "poster",
+     "draft",
+     "meta approval",
+     "submit template",
+     "टेम्पलेट",
+     "banao"
+    ],
+    "source": "Screen: Template Studio.",
+    "text": "In **Template Studio**, the agents draft the text and the poster; you review and approve before anything goes to Meta.\n**Templates** then shows each template's Meta approval status.",
+    "title": "Make a new WhatsApp template"
+   },
+   {
+    "keys": [
+     "add user",
+     "add member",
+     "team",
+     "invite",
+     "colleague",
+     "access",
+     "join",
+     "new user",
+     "role",
+     "permission",
+     "टीम",
+     "जोड़",
+     "jodo",
+     "jodna"
+    ],
+    "source": "Screen: Access Requests.",
+    "text": "A new person clicks **Request access** on the sign-in page. The admin approves or revokes it on **Access Requests** and\nchooses the role: member (view only), operator or manager (do the work).",
+    "title": "Add a person to the team"
+   },
+   {
+    "keys": [
+     "bot",
+     "bot message",
+     "faq",
+     "teach the bot",
+     "questions",
+     "reply",
+     "answer",
+     "बॉट",
+     "sikhao"
+    ],
+    "source": "Screen: Inbox.",
+    "text": "Open a chat in the **Inbox** and use **Teach the bot** to add an FAQ answer from a real question. The bot's flow and\nrules themselves are changed by the DISHA team. Agent Quality shows each agent's switch and what it learned.",
+    "title": "Change what the bot says"
+   },
+   {
+    "keys": [
+     "password",
+     "forgot password",
+     "reset password",
+     "sign in",
+     "login",
+     "log in",
+     "cannot login",
+     "पासवर्ड",
+     "bhool gaya"
+    ],
+    "source": "Screen: sign-in page.",
+    "text": "On the sign-in page, click **Forgot password** and type your email; a reset link arrives in your inbox. A new account\nwaits until the admin approves it on Access Requests.",
+    "title": "Forgot password or cannot sign in"
+   }
+  ],
+  "eko": [
+   {
+    "keys": [
+     "eko",
+     "company",
+     "about",
+     "who",
+     "kya hai",
+     "kaun",
+     "bharat",
+     "ventures",
+     "since",
+     "2009",
+     "trust",
+     "csps",
+     "districts",
+     "business correspondent",
+     "tagline"
+    ],
+    "source": "Source: kiosk.eko.in, home page (header, stats and footer), read 2026-12-30.",
+    "text": "Eko (Eko Bharat Ventures Private Limited) has worked on financial inclusion since 2009. Through Eko, local shop owners\nbecome banking agents who serve their own village or area: an SBI Kiosk Operator, or an ESAF Banking Agent. The site\ncounts 17+ years of trust, 1,100+ CSPs in 160+ districts, 44+ products and services, and calls Eko a top-ranked\nBusiness Correspondent. Its tagline is \"Grow every entrepreneur daily\".",
+    "title": "What is Eko"
+   },
+   {
+    "keys": [
+     "compare",
+     "difference",
+     "farak",
+     "offers",
+     "options",
+     "which",
+     "sbi vs esaf",
+     "kiosk operator",
+     "banking agent",
+     "banking outlet",
+     "touch point",
+     "products"
+    ],
+    "source": "Source: kiosk.eko.in, home page, \"Quick compare\", read 2026-12-30.",
+    "text": "- **SBI Kiosk Operator** (\"Open a Banking Outlet\"): 12th pass, a dedicated SBI kiosk, 44+ SBI services, and a one-time\n  set-up investment.\n- **ESAF Banking Agent** (\"Open a Banking Touch Point\"): 10th pass, works from the shop you already have, offers AEPS,\n  Micro-ATM, money transfer and recharge, with a ₹2,100 registration.\n- **HDFC Bank Kiosk Operator** (\"Open a Banking Outlet\"): not offered on kiosk.eko.in yet (see the HDFC section).",
+    "title": "The offers side by side"
+   },
+   {
+    "keys": [
+     "csp",
+     "customer service point",
+     "kiosk",
+     "banking kiosk",
+     "bank mitra",
+     "outlet",
+     "doorstep banking"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"What you do\", and FAQ, SBI tab, read 2026-12-30.",
+    "text": "A CSP (Customer Service Point) is a small banking point a local operator runs for a bank, so people nearby can bank\nwithout going to a branch. As an SBI Kiosk Operator you run an authorised SBI CSP: cash deposits and withdrawals,\naccount opening, transfers and government schemes, close to home.",
+    "title": "What a CSP is"
+   },
+   {
+    "keys": [
+     "sbi",
+     "kiosk operator",
+     "devices",
+     "laptop",
+     "printer",
+     "passbook",
+     "micro atm",
+     "biometric",
+     "scanner",
+     "branding",
+     "training",
+     "what you do",
+     "setup kit"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"What you do\", read 2026-12-30.",
+    "text": "Eko sets the operator up with a laptop, a passbook printer, a Micro-ATM, a biometric scanner, a branded kiosk and\nbilingual training. The operator offers doorstep banking and becomes a trusted point for the community.",
+    "title": "SBI Kiosk Operator: what you get and do"
+   },
+   {
+    "keys": [
+     "sbi",
+     "steps",
+     "process",
+     "journey",
+     "how to become",
+     "how to join",
+     "kaise bane",
+     "apply",
+     "approval",
+     "certification",
+     "onboarding"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI journey, and FAQ, SBI tab \"How do I become an operator\", read 2026-12-30.",
+    "text": "1. Submit your documents. 2. SBI approves the application. 3. Devices are delivered and set up. 4. Digital training in\nHindi (financial literacy, the CRM, compliance, risk and audit). 5. IIBF and DRA certification. 6. Start serving\ncustomers.",
+    "title": "SBI Kiosk Operator: the steps to start"
+   },
+   {
+    "keys": [
+     "sbi",
+     "services",
+     "44",
+     "what services",
+     "cash deposit",
+     "withdrawal",
+     "transfer",
+     "imps",
+     "neft",
+     "account opening",
+     "pmjdy",
+     "aadhaar seeding",
+     "kyc",
+     "debit card",
+     "fd",
+     "rd",
+     "ppf",
+     "sukanya",
+     "pmsby",
+     "pmjjby",
+     "apy",
+     "loan",
+     "insurance",
+     "bbps",
+     "fastag",
+     "recharge"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"Services\", read 2026-12-30.",
+    "text": "44 SBI services, grouped as: everyday banking (cash deposit and withdrawal, fund transfer, balance, mini statement,\npassbook update, IMPS and NEFT); accounts (PMJDY and savings account opening, Aadhaar seeding, Re-KYC, reactivating an\ninoperative account, nomination, AePS registration); cards and cheques (debit card, green PIN, blocking a card, cheque\nbook, stop payment); deposits (term and recurring deposits, renewals, PPF and Sukanya Samriddhi); government schemes\n(PMSBY, PMJJBY, APY); loan, insurance and investment leads; bill payments (BBPS, mobile and DTH, FASTag); and service\nrequests such as complaints and statements.",
+    "title": "SBI Kiosk Operator: services"
+   },
+   {
+    "keys": [
+     "sbi",
+     "earnings",
+     "earn",
+     "income",
+     "kamai",
+     "commission",
+     "payout",
+     "how much",
+     "salary",
+     "paisa",
+     "kitna"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"Earnings\", and FAQ, SBI tab, read 2026-12-30.",
+    "text": "The site says SBI operators earn from banking commissions and government-scheme incentives, in a range of about\n₹15,000 to ₹1,00,000+ a month, paid into the operator's SBI savings account before the 10th of each month. This is\nnot a promise: the site's calculator shows the average of the top 10 of 521 CSPs, and it says most CSPs earn\nconsiderably less. Women CSPs earn 10% higher commissions, according to the FAQ.",
+    "title": "SBI Kiosk Operator: earnings (not a promise)"
+   },
+   {
+    "keys": [
+     "sbi",
+     "cost",
+     "investment",
+     "fee",
+     "setup",
+     "set-up",
+     "charges",
+     "kharcha",
+     "paise",
+     "how much to invest",
+     "breakdown"
+    ],
+    "source": "Source: kiosk.eko.in, FAQ, SBI tab (set-up cost), read 2026-12-30.",
+    "text": "SBI needs a one-time set-up investment, for the Micro-ATM, the biometric scanner and the branding. The onboarding\ncoordinator shares the full breakdown before you commit.",
+    "title": "SBI Kiosk Operator: set-up cost"
+   },
+   {
+    "keys": [
+     "sbi",
+     "eligibility",
+     "eligible",
+     "who can apply",
+     "qualification",
+     "12th",
+     "education",
+     "cibil",
+     "age",
+     "shop",
+     "space",
+     "requirements",
+     "kaun apply"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"Eligibility & documents\", read 2026-12-30.",
+    "text": "12th pass; a CIBIL score of 0 (no history) or 700+; basic computer knowledge; a smartphone, tablet or laptop; your own\nshop or space (or access to one) in a market or residential area, preferably rural or semi-urban. You must not work for\na bank or financial institution, and must not be a member of a political party.",
+    "title": "SBI Kiosk Operator: who can apply"
+   },
+   {
+    "keys": [
+     "sbi",
+     "documents",
+     "docs",
+     "kagaz",
+     "kaagaz",
+     "papers",
+     "kyc",
+     "pan",
+     "aadhaar",
+     "police verification",
+     "pvr",
+     "address proof",
+     "cibil report",
+     "photo",
+     "passbook",
+     "required"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"Eligibility & documents\", read 2026-12-30.",
+    "text": "PAN card, Aadhaar card, a Police Verification Certificate (PVR), your SBI savings account details, an address proof\n(for example an electricity bill or registry papers), your CIBIL report and a passport-size photo.",
+    "title": "SBI Kiosk Operator: documents"
+   },
+   {
+    "keys": [
+     "sbi",
+     "coverage",
+     "states",
+     "where",
+     "area",
+     "location",
+     "districts",
+     "kahan",
+     "available"
+    ],
+    "source": "Source: kiosk.eko.in, home page, SBI tab \"Coverage\", read 2026-12-30.",
+    "text": "Himachal Pradesh, Punjab, Haryana, Jammu and Kashmir, Uttar Pradesh, Bihar, Rajasthan, Maharashtra, Jharkhand, Delhi\nNCR, Gujarat and Karnataka: 160+ districts in all.",
+    "title": "SBI Kiosk Operator: where"
+   },
+   {
+    "keys": [
+     "safe",
+     "safety",
+     "security",
+     "compliance",
+     "audit",
+     "ekyc",
+     "uidai",
+     "npci",
+     "insurance",
+     "complaint",
+     "overcharging",
+     "iibf",
+     "cyber",
+     "rules"
+    ],
+    "source": "Source: kiosk.eko.in, home page, compliance section, and FAQ, SBI tab (security), read 2026-12-30.",
+    "text": "Customer e-KYC uses UIDAI biometric tokenisation; AePS transactions are GPS-tagged as NPCI requires; cash limits and\nfidelity insurance apply; complaints are lodged digitally under a zero-overcharging policy; the set-up follows the RBI's\n2024-25 directions on cyber resilience; there are regular and surprise audits; and operators finish IIBF certification\nwithin 9 months of starting.",
+    "title": "Safety and compliance"
+   },
+   {
+    "keys": [
+     "esaf",
+     "banking agent",
+     "touch point",
+     "bc agent",
+     "kiosk connect",
+     "what is esaf",
+     "esaf kya hai",
+     "small finance bank",
+     "own shop"
+    ],
+    "source": "Source: kiosk.eko.in, home page, ESAF section, and FAQ, ESAF tab, read 2026-12-30.",
+    "text": "Become an ESAF Small Finance Bank banking agent with Kiosk Connect, part of the Eko family, and serve customers from\nthe shop you already have: no shop rent, no stock to buy, no big investment. The offer is called \"Open a Banking Touch\nPoint\".",
+    "title": "ESAF Banking Agent: what it is"
+   },
+   {
+    "keys": [
+     "esaf",
+     "services",
+     "aeps",
+     "micro atm",
+     "matm",
+     "money transfer",
+     "imps",
+     "recharge",
+     "bills",
+     "devices",
+     "biometric",
+     "pin pad",
+     "app"
+    ],
+    "source": "Source: kiosk.eko.in, home page, ESAF tab \"What you do\", and FAQ, ESAF tab (devices), read 2026-12-30.",
+    "text": "Four services: Aadhaar cash withdrawal (AEPS), Micro-ATM withdrawals with any bank's debit card, money transfer by IMPS\nwith eKYC, and recharges and bill payments. You use the ESAF app and a biometric device; a Bluetooth PIN pad is\noptional, and the team advises what to take.",
+    "title": "ESAF Banking Agent: services and devices"
+   },
+   {
+    "keys": [
+     "esaf",
+     "fee",
+     "fees",
+     "registration",
+     "cost",
+     "charges",
+     "2100",
+     "2",
+     "100",
+     "matm",
+     "micro atm price",
+     "gst",
+     "paise",
+     "investment"
+    ],
+    "source": "Source: kiosk.eko.in, FAQ, ESAF tab (cost) and home page \"Quick compare\", read 2026-12-30; the Micro-ATM price is the owner's standing rule (not on the site).",
+    "text": "A one-time registration of ₹2,100 is required. A Micro-ATM, for those who want one, costs ₹1,300 + GST and is optional.\nNo shop rent and no stock, so no big investment.",
+    "title": "ESAF Banking Agent: cost"
+   },
+   {
+    "keys": [
+     "esaf",
+     "eligibility",
+     "who can apply",
+     "10th",
+     "education",
+     "steps",
+     "how to join",
+     "process",
+     "register",
+     "shop visit",
+     "verification",
+     "go live",
+     "agreement"
+    ],
+    "source": "Source: kiosk.eko.in, home page, ESAF tab \"How to join\", and FAQ, ESAF tab (who can join), read 2026-12-30.",
+    "text": "Who: a shop owner, 10th pass or above, with Aadhaar, PAN and a bank account in their own name, who pays the ₹2,100\nregistration and passes a field visit. Steps: 1. Register (name, mobile, shop name, ₹2,100). 2. Documents. 3. Shop\nvisit (field verification). 4. Go live: sign the agent agreement and start on the ESAF app.",
+    "title": "ESAF Banking Agent: who can apply and the steps"
+   },
+   {
+    "keys": [
+     "esaf",
+     "documents",
+     "docs",
+     "kagaz",
+     "papers",
+     "aadhaar",
+     "pan",
+     "bank proof",
+     "passbook",
+     "10th certificate",
+     "marksheet",
+     "photo",
+     "agreement",
+     "application form"
+    ],
+    "source": "Source: kiosk.eko.in, FAQ, ESAF tab (documents), read 2026-12-30.",
+    "text": "Self-attested Aadhaar (front and back), PAN card, bank proof, 10th certificate, a photo of you at your shop, the\napplication form and the agent agreement.",
+    "title": "ESAF Banking Agent: documents"
+   },
+   {
+    "keys": [
+     "esaf",
+     "earnings",
+     "earn",
+     "commission",
+     "income",
+     "kamai",
+     "how much"
+    ],
+    "source": "Source: owner's standing rule (no ESAF commission figures, ever), 2026-12-30.",
+    "text": "ESAF agents earn a commission on every transaction. We do not quote any figure for ESAF earnings or commissions.",
+    "title": "ESAF Banking Agent: earnings"
+   },
+   {
+    "keys": [
+     "hdfc",
+     "hdfc bank",
+     "kiosk operator",
+     "banking outlet",
+     "himachal"
+    ],
+    "source": "Source: kiosk.eko.in/apply?bank=hdfc and home page, read 2026-12-30.",
+    "text": "Eko also works with HDFC Bank: the \"HDFC Bank Kiosk Operator\" offer (\"Open a Banking Outlet\"). On 30 December 2026 it was\nnot open on kiosk.eko.in yet: the apply page (kiosk.eko.in/apply?bank=hdfc) still offered only SBI and ESAF. Ask the\nEko team for the latest.",
+    "title": "HDFC Bank Kiosk Operator"
+   },
+   {
+    "keys": [
+     "apply",
+     "contact",
+     "phone",
+     "whatsapp",
+     "email",
+     "address",
+     "office",
+     "gurugram",
+     "reach",
+     "call",
+     "number",
+     "help",
+     "support"
+    ],
+    "source": "Source: kiosk.eko.in, home page, contact section and footer, read 2026-12-30.",
+    "text": "Apply at kiosk.eko.in. Eko's public contact details: email kiosk@eko.co.in; phone and WhatsApp +91 8527931552; office\n68, Phase IV, Udyog Vihar, Sector 18, Gurugram, Haryana 122015.",
+    "title": "How to apply and contact Eko"
+   }
+  ]
+ },
  "tabs": [
   {
    "icon": "dashboard",

@@ -2,9 +2,14 @@
  * Voice for Chat with DISHA (24 Dec 2026): speak a question instead of typing it.
  *
  * The browser's own Web Speech API (SpeechRecognition, webkitSpeechRecognition in Chrome, Edge and
- * Safari). Chrome sends the audio to Google's speech service to turn it into text; Firefox has no
- * SpeechRecognition, so the mic is shown disabled there. The words heard so far appear in the input
- * as the person speaks (interim results); the final text is sent exactly like a typed question.
+ * Safari). Chrome sends the audio to Google's speech service to turn it into text. Firefox has no
+ * SpeechRecognition; Brave and Opera have webkitSpeechRecognition but no speech service behind it, so
+ * it fails with a "network" error (30 Dec 2026). On all three the mic is shown disabled with the hint
+ * "Voice works in Chrome, Edge or Safari" (Brave is told by navigator.brave.isBrave(), which answers
+ * later, so the mic turns off a moment after the chat opens). A browser that still fails at run time
+ * (network, not-allowed) shows the same hint in its error. Typing and the speaker work everywhere.
+ * The words heard so far appear in the input as the person speaks (interim results); the final text
+ * is sent exactly like a typed question.
  *
  * Speaking answers aloud (speechSynthesis) is off unless the person turns the speaker on.
  */
@@ -37,20 +42,45 @@ function recognitionCtor(): RecognitionCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+/** Browsers whose speech recognition does not work (Opera: no speech service behind it). Brave is
+ * checked separately (braveBrowser), as its answer comes later. */
+export function voiceBlockedBrowser(w: { navigator?: { userAgent?: string }; opr?: unknown } | undefined =
+  typeof window === 'undefined' ? undefined : (window as unknown as { navigator: { userAgent: string }; opr?: unknown })): boolean {
+  if (!w) return true;
+  return !!w.opr || /\bOPR\//.test(w.navigator?.userAgent || '');
+}
+
+/** True in Brave (navigator.brave.isBrave()), false elsewhere or when it cannot tell. */
+export async function braveBrowser(): Promise<boolean> {
+  try {
+    const brave = (navigator as unknown as { brave?: { isBrave?: () => Promise<boolean> } }).brave;
+    return !!(brave && typeof brave.isBrave === 'function' && await brave.isBrave());
+  } catch {
+    return false;
+  }
+}
+
+/** The mic's tooltip where voice does not work, and the same in Hinglish for the chat's error line. */
+export const VOICE_BROWSERS = 'Voice works in Chrome, Edge or Safari';
+export const VOICE_BROWSERS_HINGLISH = 'Bolkar poochna Chrome, Edge ya Safari mein chalta hai; yahan type karke poochiye.';
+
 const LANG_KEY = 'disha-chat-voice-lang';
 const SPEAK_KEY = 'disha-chat-speak';
 
 const ERRORS: Record<string, string> = {
-  'not-allowed': 'Mic ki permission nahi mili. Browser ke address bar mein 🔒 → Microphone → Allow karein.',
-  'service-not-allowed': 'Mic ki permission nahi mili. Browser ke address bar mein 🔒 → Microphone → Allow karein.',
+  'not-allowed': `Mic ki permission nahi mili. Browser ke address bar mein 🔒 → Microphone → Allow karein. ${VOICE_BROWSERS_HINGLISH}`,
+  'service-not-allowed': `Is browser mein awaaz ki service nahi hai. ${VOICE_BROWSERS_HINGLISH}`,
   'no-speech': 'Kuch sunai nahi diya. Mic dabakar phir boliye.',
   'audio-capture': 'Koi microphone nahi mila. Mic lagakar phir koshish karein.',
-  network: 'Awaaz ko text mein badalne ke liye internet chahiye. Connection dekhkar phir boliye.',
+  network: `Awaaz ko text mein badalne ke liye internet chahiye; connection theek hai to yeh browser awaaz nahi badal sakta. ${VOICE_BROWSERS_HINGLISH}`,
   'language-not-supported': 'Yeh bhasha is browser mein nahi chalti. EN chunkar dekhiye.',
 };
 
 export function useVoice(onFinal: (text: string) => void) {
-  const Ctor = recognitionCtor();
+  const [brave, setBrave] = useState(false);
+  useEffect(() => { let live = true; braveBrowser().then(b => { if (live) setBrave(b); }); return () => { live = false; }; }, []);
+  const found = recognitionCtor();
+  const Ctor = found && !brave && !voiceBlockedBrowser() ? found : null;
   const supported = !!Ctor;
   const [lang, setLangState] = useState<VoiceLang>(() =>
     (localStorage.getItem(LANG_KEY) as VoiceLang) === 'en-IN' ? 'en-IN' : 'hi-IN');
