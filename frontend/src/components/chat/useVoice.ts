@@ -159,6 +159,8 @@ export function useVoice(onFinal: (text: string) => void) {
     r.continuous = false;
     r.maxAlternatives = 1;
     let sent = false;
+    let failed = false;
+    let lastHeard = '';  // Safari often ends without ever marking a result final
     r.onstart = () => setListening(true);
     r.onresult = e => {
       let heard = '';
@@ -168,7 +170,8 @@ export function useVoice(onFinal: (text: string) => void) {
         if (res.isFinal) final += res[0].transcript;
         else heard += res[0].transcript;
       }
-      setInterim((final + heard).trim());
+      lastHeard = (final + heard).trim();
+      setInterim(lastHeard);
       if (final.trim() && !sent) {
         sent = true;
         setInterim('');
@@ -176,9 +179,18 @@ export function useVoice(onFinal: (text: string) => void) {
       }
     };
     r.onerror = e => {
+      failed = true;  // cancelled or broken: never send half a sentence
       if (e.error !== 'aborted') setError(ERRORS[e.error] || `Awaaz nahi pakdi gayi (${e.error}).`);
     };
-    r.onend = () => { setListening(false); rec.current = null; };
+    r.onend = () => {
+      setListening(false);
+      rec.current = null;
+      if (!sent && !failed && lastHeard) {  // what was heard is the question, final or not
+        sent = true;
+        setInterim('');
+        finalRef.current(lastHeard);
+      }
+    };
     rec.current = r;
     try {
       r.start();
