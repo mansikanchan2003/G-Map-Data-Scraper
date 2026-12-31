@@ -76,6 +76,52 @@ const ERRORS: Record<string, string> = {
   'language-not-supported': 'Yeh bhasha is browser mein nahi chalti. EN chunkar dekhiye.',
 };
 
+/** Turns a markdown answer into plain sentences to read aloud, in pieces of at most `max` characters.
+ *  Code blocks and web addresses are skipped (they sound like noise); link text, list items and table
+ *  cells are kept. Every line becomes its own sentence, so a list is read item by item. */
+export function speechChunks(markdown: string, max = 200): string[] {
+  const lines = markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .split('\n')
+    .map(l => l
+      .replace(/^\s*\|?\s*:?-{3,}.*$/, '')              // table divider rows
+      .replace(/^\s{0,3}(#{1,6}|>|[-*+•])\s+/, '')      // heading, quote, bullet marks
+      .replace(/\|/g, ', ')
+      .replace(/\*\*|__|`|~~/g, '')
+      .replace(/(^|\s)[*_](\S[^*_]*?)[*_](?=\s|[.,!?]|$)/g, '$1$2')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+,/g, ',')
+      .replace(/^[,\s]+|[,\s]+$/g, '')
+      .trim())
+    .filter(Boolean)
+    .map(l => (/[.!?।:;]$/.test(l) ? l : `${l}.`));
+  const sentences = lines.join(' ').match(/[^.!?।]+[.!?।]+["')\]]*|[^.!?।]+$/g) ?? [];
+  const pieces: string[] = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) pieces.push(cur.trim()); cur = ''; };
+  for (const raw of sentences) {
+    const s = raw.trim();
+    if (!s) continue;
+    if (s.length > max) {                                // one very long sentence: split at commas, then words
+      push();
+      let part = '';
+      for (const word of s.split(/(?<=,)\s+|\s+/)) {
+        if (part && (part + ' ' + word).length > max) { pieces.push(part.trim()); part = ''; }
+        part += (part ? ' ' : '') + word;
+      }
+      if (part.trim()) pieces.push(part.trim());
+      continue;
+    }
+    if (cur && (cur + ' ' + s).length > max) push();
+    cur += (cur ? ' ' : '') + s;
+  }
+  push();
+  return pieces;
+}
+
 export function useVoice(onFinal: (text: string) => void) {
   const [brave, setBrave] = useState(false);
   useEffect(() => { let live = true; braveBrowser().then(b => { if (live) setBrave(b); }); return () => { live = false; }; }, []);
@@ -143,19 +189,24 @@ export function useVoice(onFinal: (text: string) => void) {
 
   useEffect(() => () => { rec.current?.abort(); window.speechSynthesis?.cancel(); }, []);
 
-  /** Reads a short answer aloud in the chosen language, when the speaker is on. */
+  /** Reads the whole answer aloud in the chosen language, when the speaker is on. The answer is spoken
+   *  as a queue of short pieces: browsers (Chrome above all) stop a single long utterance part-way. */
   const say = useCallback((markdown: string) => {
     if (!speak || !('speechSynthesis' in window)) return;
-    const text = markdown.replace(/\*\*|`/g, '').split('\n')[0].slice(0, 260);
-    if (!text.trim()) return;
-    const u = new SpeechSynthesisUtterance(text);
-    const answerLang = /[\u0900-\u097F]/.test(text) ? 'hi-IN' : lang;
-    u.lang = answerLang;
-    const voice = window.speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(answerLang.slice(0, 2)));
-    if (voice) u.voice = voice;
-    u.rate = 1.02;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
+    const pieces = speechChunks(markdown);
+    if (!pieces.length) return;
+    const synth = window.speechSynthesis;
+    const voices = synth.getVoices();
+    synth.cancel();
+    for (const piece of pieces) {
+      const u = new SpeechSynthesisUtterance(piece);
+      const pieceLang = /[\u0900-\u097F]/.test(piece) ? 'hi-IN' : lang;
+      u.lang = pieceLang;
+      const voice = voices.find(v => v.lang.replace('_', '-').startsWith(pieceLang.slice(0, 2)));
+      if (voice) u.voice = voice;
+      u.rate = 1.02;
+      synth.speak(u);
+    }
   }, [speak, lang]);
 
   return { supported, lang, setLang, speak, setSpeak, listening, interim, error, setError, start, stop, say,
