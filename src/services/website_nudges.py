@@ -14,8 +14,12 @@ step and language (website_nudge_catalog), on Pranjal's schedule:
 * Movement on the form (stage, documents, visits, a change) ends the series and is counted
   as "moved after nudge". A new series starts only when the step itself changed.
 * STOP (typed or the button) puts the number on DISHA's do-not-message list (opt_out), so no
-  other DISHA campaign reaches it either. "Need help" hands the chat to the team. Any other
-  reply also goes to the team, and the series ends.
+  other DISHA campaign reaches it either. "Need help" and every other reply are answered
+  (services/website_replies, 31 Dec 2026): from the FAQ or an approved Claude answer, the
+  series going on (the next nudge waits 24 hours after their message); asking for a person,
+  upset, or a question nothing answers goes to the team with a ticket, and the series ends;
+  "not interested" or "later" is closed politely, and the series ends. Answering never puts
+  them in DISHA's own journey, follow-ups or reminders.
 * After three nudges and no movement, the application is listed as "No movement after 3 nudges".
 
 Never sent:
@@ -57,6 +61,8 @@ from src.services.lead_source import canonical, last10
 logger = logging.getLogger("gmap_scraper.website_nudges")
 
 SENT_BY = "website_nudge"
+# Answers to their replies (services/website_replies): not another campaign's message.
+REPLY_BY = "website_reply"
 ORIGIN = "website_nudge"
 CHECK_EVERY_SECONDS = 300
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -336,7 +342,7 @@ def busy_reason(db: Session, phone: str, conv: Optional[WhatsAppConversation], n
     other = db.query(WhatsAppMessage.message_id).filter(
         WhatsAppMessage.phone == phone, WhatsAppMessage.direction == "OUT",
         WhatsAppMessage.created_at >= now - OTHER_MESSAGE_GAP,
-        (WhatsAppMessage.sent_by.is_(None)) | (WhatsAppMessage.sent_by != SENT_BY)).first()
+        (WhatsAppMessage.sent_by.is_(None)) | (WhatsAppMessage.sent_by.notin_((SENT_BY, REPLY_BY)))).first()
     if other:
         return "other_message"
     # Our own nudges, by when this engine sent them (any application on this number).
@@ -564,19 +570,22 @@ def _row_for_phone(db: Session, phone: str) -> Optional[WebsiteNudge]:
 def handle_reply(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, said: Optional[str]) -> bool:
     """
     A reply from someone we nudged who is not one of DISHA's campaign leads (the bot answers
-    those). STOP or the Stop button: on the do-not-message list and told so. Need help or any
-    other message: the chat goes to the team. Returns True when it handled the message.
+    those). STOP or the Stop button: on the do-not-message list and told so. START: back on.
+    Anything else, the Need help button included, is answered the way the bot answers our own
+    leads (services/website_replies, 31 Dec 2026): from the FAQ, an approved Claude answer, or
+    what the reply stands for; the team gets a ticket only when they ask for a person, are
+    upset, or nothing can answer. Returns True when it handled the message.
     """
     row = _row_for_phone(db, conv.phone)
     if row is None or inbox.from_campaign(db, conv.phone):
         return False
-    from src.services import opt_out
-    from src.services.onboarding_bot import flag
+    from src.services import opt_out, website_replies
+    typed = msg.kind in ("text", "audio")
     text_said = (said if said is not None else (msg.body if msg.kind in ("button", "interactive") else "")) or ""
     tapped = text_said.strip().lower()
     lang = row.language if row.language in catalog.LANGUAGES else catalog.HINGLISH
     stops = {v.lower() for v in catalog.STOP_BUTTON.values()}
-    helps = {v.lower() for v in catalog.HELP_BUTTON.values()} | {"help", "madad"}
+    helps = {v.lower() for v in catalog.HELP_BUTTON.values()} | {"help", "madad", "need help"}
     if tapped in stops or opt_out.says_stop(text_said):
         if not opt_out.is_out(db, conv.phone):
             opt_out.record(db, conv.phone, opt_out.SAID_STOP, SENT_BY,
@@ -590,17 +599,10 @@ def handle_reply(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, 
             opt_out.remove(db, conv.phone, SENT_BY, "They wrote START")
             inbox.send(db, conv.phone, ACK["start"][lang], sent_by=SENT_BY)
         return True
-    if tapped in helps:
-        flag(conv, f"Kiosk-website lead asked for help ({catalog.BANK_LABELS.get(row.bank, row.bank)} application, "
-                   f"{catalog.STEP_LABELS.get(row.step, row.step)})")
-        inbox.send(db, conv.phone, ACK["help"][lang], sent_by=SENT_BY)
-        _end_all(db, conv.phone, "replied")
-        return True
-    if msg.kind in ("text", "audio", "button", "interactive") and text_said.strip():
-        flag(conv, f"Kiosk-website lead replied to a nudge: {text_said.strip()[:200]}")
-        _end_all(db, conv.phone, "replied")
-        return True
-    return False
+    if msg.kind not in ("text", "audio", "button", "interactive"):
+        return False
+    return website_replies.answer(db, conv, msg, row, text_said if typed or tapped not in helps else "",
+                                  tapped_help=tapped in helps, end_series=lambda status: _end_all(db, conv.phone, status))
 
 
 def _end_all(db: Session, phone: str, status: str) -> None:

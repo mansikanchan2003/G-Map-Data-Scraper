@@ -308,12 +308,14 @@ def test_typed_stop_also_stops(db):
     assert opt_out.is_out(db, PHONE) and db.get(WebsiteNudge, "lead-1").status == "stopped"
 
 
-def test_need_help_goes_to_the_team(db):
+def test_need_help_is_answered_with_their_next_step_not_a_ticket(db):
     approve(db)
     run(db, [lead()])
     conv = _reply(db, "Help chahiye", kind="button")
-    assert conv.needs_attention and "help" in conv.attention_reason.lower()
-    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+    assert not conv.needs_attention and _open_ticket(db) is None
+    said = StubMeta.sent[-1]["text"]
+    assert "https://kiosk.eko.in/apply?bank=sbi" in said and "SBI Kiosk Operator" in said and "Call me" in said
+    assert db.get(WebsiteNudge, "lead-1").status == "active"
     assert not opt_out.is_out(db, PHONE)
 
 
@@ -445,3 +447,175 @@ def test_a_template_meta_moved_to_marketing_is_still_sent(db):
     listing[0]["status"] = "PENDING"                       # but never before Meta approves it
     row.status = "PENDING"; db.commit()
     assert decision(db, lead())["reason"] == "not_approved"
+
+
+# --- Replies are answered our way (31 Dec 2026) ----------------------------------------
+
+def _open_ticket(db):
+    from src.services import tickets
+    return tickets.open_ticket(db, PHONE)
+
+
+def _nudged(db, bank="sbi", language="hinglish"):
+    # The first nudge goes in Hinglish (no chat yet); the row then holds the language they read.
+    approve(db, bank=bank, language="hinglish")
+    if language != "hinglish":
+        approve(db, bank=bank, language=language)
+    run(db, [lead(partner_bank=bank)])
+    row = db.get(WebsiteNudge, "lead-1")
+    if row.language != language:
+        row.language = language
+        db.commit()
+    return row
+
+
+def _not_in_disha_s_journey(db, conv):
+    from src.models import FollowUp
+    assert conv.bot_step is None and conv.disposition is None
+    assert "campaign" not in (conv.bot_data or {}) and "partner" not in (conv.bot_data or {})
+    assert db.query(FollowUp).filter(FollowUp.phone == PHONE).count() == 0
+
+
+def test_an_english_question_is_answered_from_the_faq_and_no_ticket_is_left_open(db):
+    from src.models import AttentionTicket
+    _nudged(db, language="en")
+    conv = _reply(db, "How much investment is needed?")
+    said = StubMeta.sent[-1]["text"]
+    assert "₹3–5 lakh" in said
+    assert not conv.needs_attention and _open_ticket(db) is None
+    # Counted as a ticket the bot solved itself, as for our own leads.
+    solved = db.query(AttentionTicket).filter(AttentionTicket.phone == PHONE).one()
+    assert solved.resolved_by == "bot" and solved.bot_answer == said
+    assert db.get(WebsiteNudge, "lead-1").status == "active"
+    _not_in_disha_s_journey(db, conv)
+
+
+def test_a_hindi_question_is_answered_in_hindi(db):
+    _nudged(db)
+    conv = _reply(db, "इसमें कितना निवेश लगेगा?")
+    said = StubMeta.sent[-1]["text"]
+    assert "₹3–5" in said and "लाख" in said
+    assert not conv.needs_attention and _open_ticket(db) is None
+
+
+def test_a_hinglish_question_gets_hinglish(db):
+    _nudged(db, language="en")
+    conv = _reply(db, "apply karne ki fees kitni hai?")
+    said = StubMeta.sent[-1]["text"]
+    assert "Apply karne ki koi fee nahi" in said and "free" not in said.lower()
+    assert not conv.needs_attention
+
+
+def test_an_esaf_lead_gets_esaf_s_figures_and_never_sbi_s(db):
+    _nudged(db, bank="esaf")
+    conv = _reply(db, "registration fee kitni hai?")
+    said = StubMeta.sent[-1]["text"]
+    assert "₹2,100" in said and "₹1,300 + GST" in said and "10th" in said
+    assert "3–5 lakh" not in said and "zero" not in said.lower() and "free" not in said.lower()
+    assert not conv.needs_attention
+    # Earnings: never a commission figure for ESAF.
+    _reply(db, "kitni kamaai hogi?")
+    said = StubMeta.sent[-1]["text"]
+    assert "commission" in said.lower() and "₹" not in said
+
+
+def test_an_hdfc_lead_is_offered_a_call_for_figures(db):
+    _nudged(db, bank="hdfc", language="en")
+    conv = _reply(db, "How much investment is needed?")
+    said = StubMeta.sent[-1]["text"]
+    assert "HDFC Bank Kiosk Operator" in said and "₹" not in said and "Call me" in said
+    assert "Touch" not in said and not conv.needs_attention
+
+
+def test_asking_for_a_person_still_raises_a_ticket(db):
+    _nudged(db, language="en")
+    conv = _reply(db, "I want to talk to a person")
+    assert conv.needs_attention and _open_ticket(db) is not None
+    assert "team" in StubMeta.sent[-1]["text"]
+    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+    _not_in_disha_s_journey(db, conv)
+
+
+def test_call_me_in_hindi_raises_a_ticket_and_says_we_will_call(db):
+    _nudged(db)
+    conv = _reply(db, "mujhe call karo")
+    assert conv.needs_attention and _open_ticket(db) is not None
+    assert "call" in StubMeta.sent[-1]["text"].lower()
+    _not_in_disha_s_journey(db, conv)
+
+
+def test_an_upset_reply_goes_to_the_team(db):
+    _nudged(db)
+    conv = _reply(db, "link nahi khul raha, bahut problem ho rahi hai")
+    assert conv.needs_attention and _open_ticket(db) is not None
+
+
+def test_a_question_nothing_can_answer_goes_to_the_team_and_to_claude_for_a_draft(db):
+    _nudged(db, bank="esaf", language="en")
+    conv = _reply(db, "Can my brother in Dubai run the counter for me while I travel?")
+    assert conv.needs_attention and _open_ticket(db) is not None
+    ask = conv.bot_data["claude_ask"]
+    assert ask["state"] == "waiting" and ask["programme"] == "esaf"
+    assert "Our team will answer" in StubMeta.sent[-1]["text"]
+    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+    _not_in_disha_s_journey(db, conv)
+
+
+def test_an_sbi_only_answer_is_never_sent_to_an_hdfc_lead(db):
+    _nudged(db, bank="hdfc", language="en")
+    conv = _reply(db, "What is the CIBIL score needed?")
+    assert "700" not in StubMeta.sent[-1].get("text", "")
+
+
+def test_ok_and_thanks_get_a_warm_line_once_and_never_a_ticket(db):
+    _nudged(db, language="en")
+    before = len(StubMeta.sent)
+    conv = _reply(db, "ok thanks")
+    assert len(StubMeta.sent) == before + 1 and "kiosk.eko.in/apply" in StubMeta.sent[-1]["text"]
+    _reply(db, "ok")
+    assert len(StubMeta.sent) == before + 1
+    assert not conv.needs_attention and _open_ticket(db) is None
+    assert db.get(WebsiteNudge, "lead-1").status == "active"
+
+
+def test_not_interested_is_closed_politely_and_the_series_ends(db):
+    _nudged(db, language="en")
+    conv = _reply(db, "not interested")
+    assert "not message you about this application again" in StubMeta.sent[-1]["text"]
+    assert not conv.needs_attention and _open_ticket(db) is None
+    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+    assert not opt_out.is_out(db, PHONE)
+
+
+def test_after_an_answer_only_their_own_nudges_go_on_by_their_own_rules(db):
+    from src.services import followups, nudges
+    _nudged(db, language="en")
+    conv = _reply(db, "How much investment is needed?")
+    # Pin the reply and our answer to known times.
+    conv.last_inbound_at = NOON + timedelta(hours=1)
+    for m in db.query(WhatsAppMessage).filter(WhatsAppMessage.phone == PHONE,
+                                              WhatsAppMessage.sent_by == "website_reply").all():
+        m.created_at = NOON + timedelta(hours=1)
+    db.commit()
+    # Nothing of DISHA's own is due or sent to them.
+    sent = len(StubMeta.sent)
+    nudges.tick(db, now=NOON + timedelta(days=2, hours=2))
+    followups.tick(db, now=NOON + timedelta(days=2, hours=2))
+    assert len(StubMeta.sent) == sent
+    _not_in_disha_s_journey(db, conv)
+    # Their own series: waits a day after their message, then Day 2 goes as planned.
+    assert decision(db, lead(), NOON + timedelta(hours=3))["reason"] in ("replied_recently", "waiting")
+    assert run(db, [lead()], NOON + timedelta(days=2, hours=2)) == 1
+    assert StubMeta.sent[-1]["name"] == catalog.meta_name("googleads", "sbi", "incomplete", "en")
+    assert db.get(WebsiteNudge, "lead-1").sent_count == 2
+
+
+def test_a_disha_campaign_lead_is_left_to_disha_s_bot(db, monkeypatch):
+    _nudged(db, language="en")
+    monkeypatch.setattr(inbox, "campaign_phones", lambda _db, phones=None: {PHONE})
+    conv = inbox.conversation(db, PHONE)
+    msg = WhatsAppMessage(message_id=uuid.uuid4().hex, phone=PHONE, direction="IN", kind="text",
+                          body="How much investment is needed?", created_at=inbox.now())
+    db.add(msg)
+    db.flush()
+    assert wn.handle_reply(db, conv, msg, msg.body) is False

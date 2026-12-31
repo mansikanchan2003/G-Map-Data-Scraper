@@ -22,7 +22,9 @@ class WebsiteNudge(Base):
     step = Column(String(20), nullable=False)          # incomplete, pending_step, received
     pending_item = Column(String(20), nullable=True)   # documents, submit
     # active (series running), moved (form changed after a nudge), stopped (STOP), replied
-    # (wrote back: the team takes over), exhausted (three nudges, no movement), done.
+    # (wrote back and the team took over, or they said not interested / later; a reply the bot
+    # answered leaves the series active, services/website_replies), exhausted (three nudges,
+    # no movement), done.
     status = Column(String(20), nullable=False, default="active", index=True)
     sent_count = Column(Integer, nullable=False, default=0)      # every nudge, all steps (max 3)
     series_sent = Column(Integer, nullable=False, default=0)     # nudges of the current step
