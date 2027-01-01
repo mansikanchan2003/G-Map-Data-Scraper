@@ -30,3 +30,8 @@ cryptography
 faster-whisper==1.1.1
 # faster-whisper 1.1 opens audio with an option PyAV dropped in later versions.
 av==12.3.0
+# Files dropped into Chat with DISHA (services/setup_files): old .xls sheets, PDF text, and XML read
+# without entities or DTDs (Word files). A rulebook for the bot's rules is read with these.
+xlrd==2.0.2
+pypdf==6.21.4
+defusedxml==0.7.1

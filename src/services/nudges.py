@@ -29,7 +29,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from src.models.inbox import WhatsAppConversation, WhatsAppMessage
-from src.services import inbox
+from src.services import harness, inbox
 from src.services import onboarding_bot as bot
 from src.services import template_workers
 
@@ -122,6 +122,8 @@ def nudge(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     if not asked:
         return False
     question, options = asked
+    if _capped(db, conv, now):
+        return False
     # The opener in turn with its accepted versions (bot_coach), fixed for each person and reminder.
     from src.services import learning_loop
     lang = bot._lang(db, conv)
@@ -139,6 +141,7 @@ def nudge(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     if conv.last_inbound_at:
         data["nudge_for"] = _pause_key(conv.last_inbound_at)
     data["nudges"] = data.get("nudges", 0) + 1
+    _log_sent(db, data, now)
     conv.bot_data = data
     logger.info(f"nudges event=NUDGED phone=...{conv.phone[-4:]} step={conv.bot_step} status={msg.status}")
     return True
@@ -178,8 +181,11 @@ def close(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     lang = bot._lang(db, conv)
     key = "hinglish" if lang == "hi" and (conv.bot_data or {}).get("script") == "latin" else lang
     body = nudge_messages.QUIET_CLOSE.get(key) or nudge_messages.QUIET_CLOSE["en"]
+    if _capped(db, conv, now):
+        return False
     msg = inbox.send(db, conv.phone, body, sent_by="bot")
     data = dict(conv.bot_data or {})
+    _log_sent(db, data, now)
     data["closed_at"] = now.isoformat()
     data["closure_message_id"] = msg.message_id
     if conv.last_inbound_at:
@@ -187,6 +193,36 @@ def close(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
     conv.bot_data = data
     logger.info(f"nudges event=CLOSED phone=...{conv.phone[-4:]} step={conv.bot_step} status={msg.status}")
     return True
+
+
+def _recent_sends(data: dict, now: datetime) -> list:
+    out = []
+    for at in data.get("nudge_log") or []:
+        try:
+            when = inbox.aware(datetime.fromisoformat(at))
+        except (TypeError, ValueError):
+            continue
+        if when and now - when < timedelta(hours=24):
+            out.append(at)
+    return out
+
+
+def _capped(db: Session, conv: WhatsAppConversation, now: datetime) -> bool:
+    """The harness's reminder cap (services/harness.nudge_cap): reached for this lead in the last 24 hours.
+    None until Eko sets one (Eko's reminders keep their timing: harness.founding_exempt)."""
+    cap = harness.nudge_cap(db)
+    if cap is None:
+        return False
+    if len(_recent_sends(conv.bot_data or {}, now)) >= cap:
+        harness.note_held(db, "workspace.max_nudges_per_day")
+        return True
+    return False
+
+
+def _log_sent(db: Session, data: dict, now: datetime) -> None:
+    """Kept only where a cap applies, so a chat with none carries nothing new."""
+    if harness.nudge_cap(db) is not None:
+        data["nudge_log"] = _recent_sends(data, now)[-10:] + [now.isoformat()]
 
 
 def tick(db: Session, now: Optional[datetime] = None) -> int:
@@ -197,6 +233,8 @@ def tick(db: Session, now: Optional[datetime] = None) -> int:
     from src.services import agent_controls
     if not agent_controls.is_on(db, "bot_nudges"):
         return 0  # turned off by the admin
+    if harness.quiet_now(db, now):
+        return 0  # Eko's own quiet hours in the harness (none until Eko sets them): they go once these end
     sent = 0
     candidates = (db.query(WhatsAppConversation)
                   .filter(WhatsAppConversation.bot_step.in_(bot.NUDGE_STEPS)).all())

@@ -39,7 +39,7 @@ from src.models.whatsapp import (
     WhatsAppButtonClick, WhatsAppCampaign, WhatsAppCampaignRecipient,
     WhatsAppLinkClick, WhatsAppTemplate, HUMAN_LINK_CLICK,
 )
-from src.services import agent_telemetry, bank_partners, eko_knowledge, partner_copy
+from src.services import agent_telemetry, bank_partners, eko_knowledge, harness, partner_copy
 from src.services import campaign_buttons, creative_brief, image_prompts, poster_renderer, real_photos, variety
 from src.services.gemini_client import GeminiClient, GeminiError, ImageUnavailable
 
@@ -540,7 +540,7 @@ FACTS — the only claims allowed:
 {bank.knowledge or eko_knowledge.agent_section()}
 
 RULES:
-{bullets(bank.copy_rules)}
+{bullets(list(bank.copy_rules) + harness.copy_rule_lines())}
 
 {GRAMMAR_HEADING.format(lang=lang['name'])}
 {refs}
@@ -779,6 +779,11 @@ def validate_copy(variant: dict, language_code: str) -> List[str]:
     for name, text in [("body", body)] + [(f"poster {k}", str(poster.get(k) or "")) for k in POSTER_FIELDS]:
         for problem in eko_knowledge.vocabulary_problems(text):
             errors.append(f"{name} {problem}")
+        # The harness (1 Jan 2027): the platform's rules, Eko's standing rules and Eko's own.
+        for problem in harness.copy_problems(text):
+            errors.append(f"{name} {problem}")
+    for problem in harness.copy_required_problems(body):
+        errors.append(f"body {problem}")
 
     # Script: everything a recipient reads must be in the state's script.
     texts = {"body": body, "footer": variant.get("footer"),

@@ -20,6 +20,8 @@ from .inbox import (AICall, AttentionTicket, CallRecording, ChatActivity, Follow
                     LeadJourneyStep, WhatsAppConversation, WhatsAppMessage, WhatsAppInboundTask,
                     WhatsAppInboundTaskReview, WhatsAppInboundEffect, WhatsAppOutboundIntent,
                     OnboardingDocument, DocumentFile)
+from .harness import HarnessEvent, HarnessVersion
+from .chat_changes import ChatChange, ChatUpload
 from .application import ApplicationComment, ApplicationRemoval, QualifiedLead
 from .whatsapp import WhatsAppAccount, WhatsAppTemplate, WhatsAppCampaign, WhatsAppCampaignRecipient, WhatsAppDispatchAttempt, WhatsAppUsageEvent, WhatsAppCampaignLog, WhatsAppLinkClick, WhatsAppButtonClick, WhatsAppReply, NumberActivity
 
@@ -79,4 +81,8 @@ __all__ = [
     "OptOut",
     "WebsiteNudge",
     "AuditEntry",
+    "HarnessEvent",
+    "HarnessVersion",
+    "ChatChange",
+    "ChatUpload",
 ]

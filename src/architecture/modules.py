@@ -36,6 +36,12 @@ MODULES: Dict[str, List[str]] = {
         # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
         # and DISHA's share of the Claude CLI plan, which every Claude user in the app keeps to.
         "services/disha_chat_index", "services/disha_chat", "services/disha_chat_kb", "services/disha_chat_live", "services/claude_budget", "routers/chat", "models/chat",
+        # Bot rules, the harness (1 Jan 2027): DISHA's platform rules, Eko's standing rules and Eko's own,
+        # kept to by the bot, reminders and template agents; and changes made by asking Chat with DISHA
+        # (a preview card, Apply, undo), with the files it reads.
+        "services/harness", "services/harness_text", "routers/harness", "models/harness",
+        "services/chat_changes", "services/chat_harness", "services/setup_files", "services/setup_classify",
+        "models/chat_changes",
         "routers/auth", "routers/system", "routers/agents",
         "models/__init__", "models/user", "models/audit", "models/app_setting", "models/agent_runs",
         "models/work_queue",
@@ -73,7 +79,7 @@ MODULES: Dict[str, List[str]] = {
     "conversation": [
         "services/inbox", "services/lead_source", "services/onboarding_bot", "services/bot_messages", "services/eko_knowledge",
         "services/inbound_tasks", "services/outbound_outbox",
-        "services/faq_learning", "services/chat_documents", "services/chat_summary", "services/tickets",
+        "services/faq_learning", "services/chat_actions_inbox", "services/chat_documents", "services/chat_summary", "services/tickets",
         "services/nudges", "services/nudge_messages", "services/nudge_templates", "services/auto_replies",
         "services/website_nudge_catalog", "services/website_nudges", "services/website_replies", "routers/website_nudges",
         "models/website_nudge",
@@ -108,7 +114,7 @@ MODULES: Dict[str, List[str]] = {
     ],
     # What works and what to do next: campaign insights, the growth plan, business figures.
     "insights": [
-        "services/campaign_insights", "services/growth_plan", "services/business_context",
+        "services/campaign_insights", "services/growth_plan", "services/business_context", "services/chat_actions_goal",
         "services/insights_cache",
         # DISHA's daily agents on what to do next: the Campaign Planner and the Daily Brief (24 Dec 2026).
         "services/campaign_planner", "services/daily_brief",

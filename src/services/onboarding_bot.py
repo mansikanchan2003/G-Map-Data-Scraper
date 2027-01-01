@@ -551,6 +551,7 @@ def _say(db, conv, body, *, outbox_task_context=None, outbox_effect_key: Optiona
                 raise ValueError("gated onboarding outbox path requires an active inbound task")
             if kw:
                 raise ValueError("gated onboarding outbox path supports text only")
+            body = inbox.harness_checked(db, conv.phone, body)
             message, _intent = outbound_outbox.prepare(
                 db,
                 task_sequence_id=outbox_task_context.sequence_id,
@@ -1843,9 +1844,34 @@ def _reply_disposition(db, conv, msg) -> bool:
     return True
 
 
+def _harness_took(db, conv, msg) -> bool:
+    """
+    The harness first (services/harness, 1 Jan 2027): abuse, a legal threat or a money-loss complaint
+    (the platform's), or one of Eko's own escalation keywords, hands the chat to a person with the bot
+    paused and the handover message; a question in Eko's own harness FAQ gets its answer. Anything else
+    goes on to the bot as before.
+    """
+    from src.services import harness
+    said = message_text(msg) if msg.kind == "text" else ""
+    if not (said or "").strip():
+        return False
+    act = harness.inbound(db, said)
+    if not act:
+        return False
+    if act["action"] == "escalate":
+        flag(conv, act["reason"])
+        conv.bot_paused = True
+        _say(db, conv, harness.handover_message(db))
+        return True
+    _say(db, conv, act["answer"])
+    return True
+
+
 def _handle(db: Session, conv: WhatsAppConversation, msg, cfg: dict, *, outbox_task_context=None) -> None:
     # A reaction is not a message to answer.
     if msg.kind == "reaction":
+        return
+    if _harness_took(db, conv, msg):
         return
 
     tapped = (msg.payload or {}).get("id") if msg.kind == "interactive" else None

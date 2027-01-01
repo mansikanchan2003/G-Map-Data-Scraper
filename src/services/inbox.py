@@ -383,6 +383,10 @@ def send(
     """
     if _blocked(db, phone):
         return _refused(db, phone, body, sent_by)
+    if sent_by in HARNESS_CHECKED:
+        checked = harness_checked(db, phone, body, buttons=buttons, link=link, source=sent_by)
+        if checked != body:
+            body, buttons, link = checked, None, None
     meta = MetaWhatsAppService()
     if buttons:
         kind, payload = "buttons", buttons
@@ -419,6 +423,37 @@ def send(
     if not ok:
         logger.warning(f"inbox event=SEND_FAILED phone=...{phone[-4:]} by={sent_by} reason={msg.error_reason}")
     return msg
+
+
+# Who sends automatically (the bot, its reminders, the Kiosk-website nudges and replies): what they send
+# is checked by the harness first (services/harness, 1 Jan 2027). The team's own replies are not.
+HARNESS_CHECKED = ("bot", "website_nudge", "website_reply")
+
+
+def harness_checked(db: Session, phone: str, body: str, *, buttons: Optional[list] = None,
+                    link: Optional[dict] = None, source: str = "bot") -> str:
+    """
+    An automatic message as the harness lets it go: the body when no rule of the platform, Eko's standing
+    rules or Eko's own fires (its buttons' and link's words are read too), else the handover message, and
+    the chat goes to a person with the bot paused. Logged by rule id only, never the words.
+    """
+    from src.services import harness
+    words = [body or ""]
+    words += [str(b.get("title") or "") for b in buttons or [] if isinstance(b, dict)]
+    if link:
+        words.append(str(link.get("text") or ""))
+    verdict = harness.check_outgoing(db, "\n".join(w for w in words if w), source[:20])
+    if verdict.ok:
+        return body
+    conv = conversation(db, phone)
+    conv.needs_attention = True
+    conv.attention_reason = verdict.reason[:500]
+    conv.attention_at = now()
+    conv.attention_resolved_by = None
+    conv.attention_resolved_at = None
+    conv.bot_paused = True
+    logger.info(f"inbox event=HARNESS_REPLACED phone=...{phone[-4:]} rules={[f['rule_id'] for f in verdict.fired]}")
+    return verdict.text
 
 
 def _blocked(db: Session, phone: str) -> bool:

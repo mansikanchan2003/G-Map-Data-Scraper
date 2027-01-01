@@ -33,7 +33,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.models.whatsapp import WhatsAppTemplate
-from src.services import agent_telemetry, bank_partners, eko_knowledge, partner_copy
+from src.services import agent_telemetry, bank_partners, eko_knowledge, harness, partner_copy
 from src.services import campaign_buttons, creative_brief, image_prompts, sheet_templates, variety
 from src.services.gemini_client import GeminiClient, GeminiError, ImageUnavailable
 from src.services import template_studio as studio
@@ -66,7 +66,7 @@ _BUTTON_LINK_RULE = "The message body carries no URL"
 
 
 def _copy_rules() -> List[str]:
-    return [r for r in partner_copy.current().copy_rules if not r.startswith(_BUTTON_LINK_RULE)] + [
+    return [r for r in partner_copy.current().copy_rules if not r.startswith(_BUTTON_LINK_RULE)] + harness.copy_rule_lines() + [
         "Write {{link}} exactly once, where the reader is asked to apply — it becomes each "
         "business's own tracked link. Never write a web address yourself.",
         "Put {{link}} on its own line after a call to action, and keep writing after it (the "
@@ -319,6 +319,9 @@ def validate(variant: dict, language_code: str, allowed: List[str]) -> List[str]
     errors += [f"body {p}" for p in eko_knowledge.vocabulary_problems(body)]
     # What the bank this is for must never say (HDFC: no figures; ESAF: no "zero investment"). None for SBI.
     errors += [f"body {p}" for p in partner_copy.problems(body)]
+    # The harness (1 Jan 2027): the platform's rules, Eko's standing rules and Eko's own.
+    errors += [f"body {p}" for p in harness.copy_problems(body)]
+    errors += [f"body {p}" for p in harness.copy_required_problems(body)]
 
     used = TOKEN.findall(body)
     unknown = sorted(set(used) - set(allowed) - {"link"})
