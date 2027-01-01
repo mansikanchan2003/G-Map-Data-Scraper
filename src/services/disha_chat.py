@@ -434,7 +434,7 @@ def _card(lang: str, text: str, **kw) -> dict:
             **{k: kw[k] for k in CARD_FIELDS if kw.get(k) is not None}}
 
 
-CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live", "rank")
+CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live", "rank", "change")
 
 
 def _tab_link(idx: dict, tab: str) -> Optional[dict]:
@@ -718,6 +718,9 @@ SCREENS: Dict[str, Tuple[str, str, List[str]]] = {
                      "Dispositions: har chat ka outcome category ke hisaab se, kisne record kiya, aur action items.", ["outcome", "disposition"]),
     "agent-quality": ("Agent Quality: every agent's switch, how often people accepted its work, and what it learned.",
                       "Agent Quality: har agent ka switch, logon ne uska kaam kitna accept kiya, aur usne kya seekha.", ["control", "controls", "learning"]),
+    "harness": ("Bot Rules: DISHA's platform rules, Eko's standing rules and Eko's own, kept by the bot, reminders and template agents.",
+                "Bot Rules: DISHA ke platform rules, Eko ke standing rules aur Eko ke apne, jo bot, reminders aur template agents maante hain.",
+                ["rule", "rules", "harness", "quiet", "blocked", "phrase"]),
     "partners": ("Partner organisations and their keys for the leads API.",
                  "Partner organisations aur leads API ke unke keys.", ["partner", "organisation"]),
     "approvals": ("Access requests: who asked to sign in, approved or revoked by the admin.",
@@ -1232,6 +1235,11 @@ def ask(db: Session, user, question: str) -> dict:
     """The chat's answer: instant when the index settles it, else from the cache, else queued for
     Claude ({"pending": id}), else a polite note with the closest index entries."""
     question = " ".join((question or "").split())[:MAX_QUESTION]
+    # A change asked for in words (1 Jan 2027, services/chat_changes): a card to Apply, never saved here.
+    from src.services import chat_changes
+    card = chat_changes.command(db, user, question)
+    if card is not None:
+        return card
     card = instant(db, question, user)
     if card is not None:
         return card

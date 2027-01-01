@@ -1,15 +1,16 @@
 """
 Chat with DISHA (services/disha_chat): the chat button on every screen. Ask, wait for Claude
-when needed, and confirm the one kind of change it offers (an agent switch, admins only).
+when needed, confirm an agent switch (admins only), and Apply or Undo a change asked for in words
+(services/chat_changes: bot rules, teaching the bot, bot settings, the revenue goal, a rulebook file).
 """
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from src.database import get_db
 from src.models.user import User
 from src.routers.auth import current_user
-from src.services import audit, disha_chat
+from src.services import audit, chat_changes, disha_chat
 
 router = APIRouter(prefix="/api/v1/chat", tags=["Chat with DISHA"])
 
@@ -57,3 +58,47 @@ def confirm(req: ConfirmRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=403, detail=str(e))
     except KeyError:
         raise HTTPException(status_code=404, detail="No such agent or context source")
+
+
+class DecideRequest(BaseModel):
+    decision: str = Field(..., pattern="^(apply|skip)$")
+
+
+def _problem(p: chat_changes.ActionProblem):
+    return HTTPException(status_code=p.status, detail=p.detail)
+
+
+@router.get("/changes")
+def changes(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """The change waiting for this person's Apply, and their recent ones (only their own)."""
+    return {"pending": chat_changes.pending(db, user), "history": chat_changes.history(db, user),
+            "actions": chat_changes.actions()}
+
+
+@router.post("/changes/{change_id}/decide")
+def decide(change_id: str, req: DecideRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Apply or skip a proposed change. Applying checks this person's rights again, as its page does."""
+    try:
+        row = chat_changes.decide(db, user, change_id, req.decision)
+    except chat_changes.ActionProblem as p:
+        raise _problem(p)
+    return {"change": row, "card": chat_changes.decided_card(disha_chat.lang_of(""), row)}
+
+
+@router.post("/changes/{change_id}/undo")
+def undo(change_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    try:
+        row = chat_changes.undo(db, user, change_id)
+    except chat_changes.ActionProblem as p:
+        raise _problem(p)
+    return {"change": row, "card": chat_changes.decided_card(disha_chat.lang_of(""), row)}
+
+
+@router.post("/uploads")
+async def upload(file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A rulebook or FAQ file dropped into the chat: read safely (services/setup_files), proposed as a card."""
+    from src.services import setup_files
+    data = await file.read(setup_files.MAX_BYTES + 1)
+    if len(data) > setup_files.MAX_BYTES:
+        raise HTTPException(status_code=413, detail="The file is larger than 5 MB.")
+    return chat_changes.upload(db, user, data, file.filename or "file")
