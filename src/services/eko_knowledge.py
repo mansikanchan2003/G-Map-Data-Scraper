@@ -53,30 +53,31 @@ FAQ: List[dict] = [
         "keys": ["fees", "fee", "registration", "apply karne", "apply ka", "allotment", "paise dene", "charge apply", "फीस", "शुल्क", "ફી", "ਫੀਸ"],
         "answer": {
             # "Free che?" was read as "the whole business is free" (TKT-00050, 20 Nov 2026), so the
-            # answer says what SBI's kiosk costs and that ESAF Small Finance Bank's needs no investment,
-            # only its registration fee (the user, 21 Nov 2026).
-            "hinglish": "Apply karna free hai. Allotment ke naam par kisi ko paise na dein.\n\n"
+            # answer says what SBI's kiosk costs and that ESAF Small Finance Bank's needs no big investment,
+            # only its registration fee (the user, 21 Nov 2026). Never "free" or "no investment" (the owner,
+            # 31 Dec 2026): "no fee to apply", and ESAF's "no big investment".
+            "hinglish": "Apply karne ki koi fee nahi hai. Allotment ke naam par kisi ko paise na dein.\n\n"
                         "SBI Kiosk Banking Outlet shuru karne mein location ke hisaab se ₹3–5 lakh lagte hain. "
                         "Agar itna nahi lagana, to *ESAF Small Finance Bank* ka Banking Agent banne ka option hai: "
-                        "usme koi investment nahi, bas ek baar ₹2,100 ki registration fee hai. Micro ATM device "
+                        "usme koi bada investment nahi, bas ek baar ki ₹2,100 registration fee (zaroori) hai. Micro ATM device "
                         "lena ho to uske ₹1,300 + GST alag.",
-            "en": "Applying is free. Do not pay anyone in the name of an allotment.\n\n"
+            "en": "There is no fee to apply. Do not pay anyone in the name of an allotment.\n\n"
                   "Starting an SBI Kiosk Banking Outlet takes ₹3–5 lakh, depending on the location. If that is too "
-                  "much, you can become a Banking Agent of *ESAF Small Finance Bank*: you do not have to invest "
-                  "anything, there is only a one-time registration fee of ₹2,100. A Micro ATM device, if you want "
+                  "much, you can become a Banking Agent of *ESAF Small Finance Bank*: there is no big investment, "
+                  "just a one-time registration fee of ₹2,100 (required). A Micro ATM device, if you want "
                   "one, costs ₹1,300 + GST.",
-            "hi": "अप्लाई करना फ्री है। अलॉटमेंट के नाम पर किसी को पैसे न दें।\n\n"
+            "hi": "अप्लाई करने की कोई फ़ीस नहीं है। अलॉटमेंट के नाम पर किसी को पैसे न दें।\n\n"
                   "SBI कियोस्क बैंकिंग आउटलेट शुरू करने में लोकेशन के हिसाब से ₹3–5 लाख लगते हैं। अगर इतना नहीं "
-                  "लगाना, तो *ESAF Small Finance Bank* का बैंकिंग एजेंट बनने का विकल्प है: उसमें कोई निवेश नहीं, "
-                  "बस एक बार ₹2,100 की रजिस्ट्रेशन फ़ीस है। Micro ATM डिवाइस लेना हो तो उसके ₹1,300 + GST अलग।",
-            "gu": "અરજી કરવી મફત છે. ફાળવણીના નામે કોઈને પૈસા ન આપો.\n\n"
+                  "लगाना, तो *ESAF Small Finance Bank* का बैंकिंग एजेंट बनने का विकल्प है: उसमें कोई बड़ा निवेश नहीं, "
+                  "बस एक बार की ₹2,100 की रजिस्ट्रेशन फ़ीस (ज़रूरी) है। Micro ATM डिवाइस लेना हो तो उसके ₹1,300 + GST अलग।",
+            "gu": "અરજી કરવાની કોઈ ફી નથી. ફાળવણીના નામે કોઈને પૈસા ન આપો.\n\n"
                   "SBI કિઓસ્ક બેંકિંગ આઉટલેટ શરૂ કરવામાં લોકેશન પ્રમાણે ₹3–5 લાખ લાગે છે. જો એટલું ન રોકવું હોય, "
-                  "તો *ESAF Small Finance Bank*ના બેંકિંગ એજન્ટ બનવાનો વિકલ્પ છે: તેમાં કોઈ રોકાણ નથી, ફક્ત એક વાર "
-                  "₹2,100ની રજિસ્ટ્રેશન ફી છે. Micro ATM ડિવાઇસ લેવું હોય તો તેના ₹1,300 + GST અલગ.",
-            "pa": "ਅਪਲਾਈ ਕਰਨਾ ਮੁਫ਼ਤ ਹੈ। ਅਲਾਟਮੈਂਟ ਦੇ ਨਾਮ 'ਤੇ ਕਿਸੇ ਨੂੰ ਪੈਸੇ ਨਾ ਦਿਓ।\n\n"
+                  "તો *ESAF Small Finance Bank*ના બેંકિંગ એજન્ટ બનવાનો વિકલ્પ છે: તેમાં કોઈ મોટું રોકાણ નથી, ફક્ત એક વાર "
+                  "₹2,100ની રજિસ્ટ્રેશન ફી (જરૂરી) છે. Micro ATM ડિવાઇસ લેવું હોય તો તેના ₹1,300 + GST અલગ.",
+            "pa": "ਅਪਲਾਈ ਕਰਨ ਦੀ ਕੋਈ ਫ਼ੀਸ ਨਹੀਂ ਹੈ। ਅਲਾਟਮੈਂਟ ਦੇ ਨਾਮ 'ਤੇ ਕਿਸੇ ਨੂੰ ਪੈਸੇ ਨਾ ਦਿਓ।\n\n"
                   "SBI ਕਿਓਸਕ ਬੈਂਕਿੰਗ ਆਊਟਲੈੱਟ ਸ਼ੁਰੂ ਕਰਨ ਵਿੱਚ ਲੋਕੇਸ਼ਨ ਮੁਤਾਬਕ ₹3–5 ਲੱਖ ਲੱਗਦੇ ਹਨ। ਜੇ ਇੰਨਾ ਨਹੀਂ ਲਾਉਣਾ, "
-                  "ਤਾਂ *ESAF Small Finance Bank* ਦਾ ਬੈਂਕਿੰਗ ਏਜੰਟ ਬਣਨ ਦਾ ਵਿਕਲਪ ਹੈ: ਇਸ ਵਿੱਚ ਕੋਈ ਨਿਵੇਸ਼ ਨਹੀਂ, ਸਿਰਫ਼ "
-                  "ਇੱਕ ਵਾਰ ₹2,100 ਦੀ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਫ਼ੀਸ ਹੈ। Micro ATM ਡਿਵਾਈਸ ਲੈਣਾ ਹੋਵੇ ਤਾਂ ਉਸਦੇ ₹1,300 + GST ਵੱਖਰੇ।",
+                  "ਤਾਂ *ESAF Small Finance Bank* ਦਾ ਬੈਂਕਿੰਗ ਏਜੰਟ ਬਣਨ ਦਾ ਵਿਕਲਪ ਹੈ: ਇਸ ਵਿੱਚ ਕੋਈ ਵੱਡਾ ਨਿਵੇਸ਼ ਨਹੀਂ, ਸਿਰਫ਼ "
+                  "ਇੱਕ ਵਾਰ ₹2,100 ਦੀ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਫ਼ੀਸ (ਜ਼ਰੂਰੀ) ਹੈ। Micro ATM ਡਿਵਾਈਸ ਲੈਣਾ ਹੋਵੇ ਤਾਂ ਉਸਦੇ ₹1,300 + GST ਵੱਖਰੇ।",
         },
     },
     {
@@ -171,11 +172,11 @@ FAQ: List[dict] = [
         "id": "earnings", "question": "Kamaai kitni hogi?",
         "keys": ["kamaai", "kamai", "kamayi", "kamaenge", "kamayenge", "earning", "earnings", "income", "commission", "profit", "munafa", "kitna milega", "कमाई", "आमदनी", "कमीशन", "मुनाफा", "કમાણી", "આવક", "કમિશન", "ਕਮਾਈ", "ਆਮਦਨ", "ਕਮਿਸ਼ਨ"],
         "answer": {
-            "hinglish": "Har seva aur har enrolment par commission, aur goals poore karne par incentive. Kamaai mehnat aur location par nirbhar hai. Koi guaranteed income nahi.",
-            "en": "Commission on every service and every enrolment, and incentives for meeting goals. Earnings depend on your effort and location. There is no guaranteed income.",
-            "hi": "हर सेवा और हर एनरोलमेंट पर कमीशन, और लक्ष्य पूरे करने पर इंसेंटिव। कमाई मेहनत और लोकेशन पर निर्भर है। कोई गारंटीड आमदनी नहीं।",
-            "gu": "દરેક સેવા અને દરેક નોંધણી પર કમિશન, અને લક્ષ્ય પૂરા કરવા પર ઇન્સેન્ટિવ. કમાણી મહેનત અને સ્થાન પર આધારિત છે. કોઈ ગેરંટીવાળી આવક નથી.",
-            "pa": "ਹਰ ਸੇਵਾ ਅਤੇ ਹਰ ਐਨਰੋਲਮੈਂਟ 'ਤੇ ਕਮਿਸ਼ਨ, ਅਤੇ ਟੀਚੇ ਪੂਰੇ ਕਰਨ 'ਤੇ ਇੰਸੈਂਟਿਵ। ਕਮਾਈ ਮਿਹਨਤ ਅਤੇ ਲੋਕੇਸ਼ਨ 'ਤੇ ਨਿਰਭਰ ਹੈ। ਕੋਈ ਗਾਰੰਟੀਸ਼ੁਦਾ ਆਮਦਨ ਨਹੀਂ।",
+            "hinglish": "Har seva aur har enrolment par commission, aur goals poore karne par incentive. Kamaai mehnat aur location par nirbhar hai. Income fix nahi hai, aur neeche ke figures koi vaada nahi hain.",
+            "en": "Commission on every service and every enrolment, and incentives for meeting goals. Earnings depend on your effort and location. Income is not fixed, and the figures below are not a promise.",
+            "hi": "हर सेवा और हर एनरोलमेंट पर कमीशन, और लक्ष्य पूरे करने पर इंसेंटिव। कमाई मेहनत और लोकेशन पर निर्भर है। कोई तय आमदनी नहीं, और नीचे के आँकड़े कोई वादा नहीं हैं।",
+            "gu": "દરેક સેવા અને દરેક નોંધણી પર કમિશન, અને લક્ષ્ય પૂરા કરવા પર ઇન્સેન્ટિવ. કમાણી મહેનત અને સ્થાન પર આધારિત છે. કોઈ નક્કી આવક નથી, અને નીચેના આંકડા કોઈ વચન નથી.",
+            "pa": "ਹਰ ਸੇਵਾ ਅਤੇ ਹਰ ਐਨਰੋਲਮੈਂਟ 'ਤੇ ਕਮਿਸ਼ਨ, ਅਤੇ ਟੀਚੇ ਪੂਰੇ ਕਰਨ 'ਤੇ ਇੰਸੈਂਟਿਵ। ਕਮਾਈ ਮਿਹਨਤ ਅਤੇ ਲੋਕੇਸ਼ਨ 'ਤੇ ਨਿਰਭਰ ਹੈ। ਕੋਈ ਤੈਅ ਆਮਦਨ ਨਹੀਂ, ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਅੰਕੜੇ ਕੋਈ ਵਾਅਦਾ ਨਹੀਂ ਹਨ।",
         },
     },
     {
@@ -995,7 +996,7 @@ AVOID = [
     (r"\b(guaranteed?|fixed (pay|income)|pakka)\b|गारंटी|गारंटीड|पक्की कमाई|ગેરંટી|ਗਾਰੰਟੀ",
      "promises guaranteed or fixed income; say commission on every service and month-on-month growth"),
     (r"zero investment|no investment|bina nivesh|limited seats?|aaj hi payment|शून्य निवेश|ज़ीरो निवेश|सीमित सीटें",
-     "uses a pressure or zero-investment line; say the real investment and \"apply free\""),
+     "uses a pressure or zero-investment line; say the real investment and \"no fee to apply\""),
     (r"\b(bank employee|bank officer|appointed|hired|mini bank|micro[- ]branch|branch manager|manager sahab)\b|मिनी बैंक|बैंक कर्मचारी",
      "makes the operator a bank employee or the outlet a branch; say Kiosk Operator, Banking Outlet"),
     (r"\bEKO\b|\beko\b", "writes Eko wrongly; it is always \"Eko\""),

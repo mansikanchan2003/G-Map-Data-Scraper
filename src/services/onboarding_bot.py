@@ -1464,11 +1464,17 @@ def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
     if doubts and "real" not in faq:
         faq = ["real"] + list(faq)
     asked = looks_like_question(said) or voice or bool(faq)
-    if faq:
-        answer = eko_knowledge.reply(faq, _lang(db, conv), said, campaign=latest_campaign_name(db, conv.phone))
+    # The answer for the programme they chose (the owner, 31 Dec 2026): an ESAF or HDFC lead never
+    # gets an SBI-only answer, and no answer breaking the word rules goes out. None: the next tier
+    # (a learned answer, then the team) takes the question.
+    from src.services import website_replies
+    bank = partner_of(conv)
+    answer = website_replies.bot_answer(faq, bank, _lang(db, conv), said,
+                                        campaign=latest_campaign_name(db, conv.phone)) if faq else None
+    if answer:
         if kind_intro:
             answer = f"{_t(db, conv, 'guidance_intro')} {answer}"
-        if "investment" in faq:
+        if "investment" in faq and bank == bank_partners.SBI:
             # How much, then what the money is for: it stays theirs. A Gujarat
             # campaign's lead gets the video after the answer instead of the text.
             video = agent_controls_on_video(db) and invest_video_for(db, conv, said)
@@ -1530,7 +1536,10 @@ def _fallback(db, conv, body, gap=FALLBACK_GAP, kind_intro=False, **kw):
         # ticket, and to Claude CLI, which answers within a few minutes if it can.
         from src.services import claude_answers
         learned = claude_answers.match(db, said) if said and not voice and claude_answers.on(db) else None
-        reused = claude_answers.answer_in(learned, _lang(db, conv), said) if learned else ""
+        # Only an answer learned for the same programme, and only if it keeps the word rules.
+        reused = website_replies.learned_for(learned, bank, _lang(db, conv), said)
+        if learned and (learned.get("programme") or bank_partners.SBI) != bank:
+            learned = None   # another programme's answer: Claude is asked afresh, not added to it
         if reused:
             from src.services import learning_loop, tickets
             tickets.answered_by_bot(db, conv, said, reused, by=claude_answers.BY)

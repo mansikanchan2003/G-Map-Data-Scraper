@@ -519,12 +519,16 @@ def test_an_esaf_lead_gets_esaf_s_figures_and_never_sbi_s(db):
     assert "commission" in said.lower() and "₹" not in said
 
 
-def test_an_hdfc_lead_is_offered_a_call_for_figures(db):
+def test_an_hdfc_lead_gets_hdfc_s_set_up_and_a_call_for_the_rest(db):
+    """31 Dec 2026: HDFC's ₹1–3 lakh set-up and 12th pass; earnings only on a call."""
     _nudged(db, bank="hdfc", language="en")
     conv = _reply(db, "How much investment is needed?")
     said = StubMeta.sent[-1]["text"]
+    assert "HDFC Bank Kiosk Operator" in said and "₹1–3 lakh" in said and "Call me" in said
+    assert "3–5" not in said and "Touch" not in said and not conv.needs_attention
+    _reply(db, "kitni kamaai hogi?")
+    said = StubMeta.sent[-1]["text"]
     assert "HDFC Bank Kiosk Operator" in said and "₹" not in said and "Call me" in said
-    assert "Touch" not in said and not conv.needs_attention
 
 
 def test_asking_for_a_person_still_raises_a_ticket(db):

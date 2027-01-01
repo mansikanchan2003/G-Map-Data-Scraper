@@ -1420,7 +1420,7 @@ def test_a_voice_note_answered_from_the_faq_is_still_checked_by_a_person(db, hea
     heard.update(text="apply karne ki fees kitni hai", language="hi")
     _voice(db, "vf")
     # Heard as Hindi in Latin letters, so answered in Hinglish.
-    assert StubMeta.sent[-1][2].startswith("Apply karna free hai.")
+    assert StubMeta.sent[-1][2].startswith("Apply karne ki koi fee nahi hai.")
     assert conv(db).needs_attention
 
 
@@ -6565,3 +6565,90 @@ def test_the_agent_quality_page_counts_claudes_answers(db, client):
     assert s["budget"]["questions_today"] == 1
     text = r.text + client.get("/api/v1/inbox/claude-answers").text
     assert PHONE not in text and PHONE.lstrip("+") not in text and "Ravi" not in text and "holiday" not in text
+
+
+# --- Answers for the programme the lead chose (31 Dec 2026) -----------------------------------
+
+def _on_programme(db, bank):
+    """A DISHA lead moved to ESAF (said yes after "SBI investment No") or brought by an HDFC campaign."""
+    from sqlalchemy.orm.attributes import flag_modified
+    tap_campaign(db)
+    c = conv(db)
+    c.bot_data = {**(c.bot_data or {}), **({"esaf": True} if bank == "esaf" else {"partner": bank})}
+    flag_modified(c, "bot_data")
+    db.commit()
+
+
+_COMMISSION_FIGURE = re.compile(r"₹\s?\d[\d,]*\s*(/|a |per |mahina|month|महीना)|33,768|15,000|1 lakh\+")
+
+
+def test_an_esaf_lead_asking_the_fees_gets_esaf_s_answer_and_never_no_investment(db):
+    from src.services import website_replies
+    _on_programme(db, "esaf")
+    say(db, "Apply karne ki fees kitni hai?")
+    said = StubMeta.sent[-1][2]
+    assert "₹2,100" in said and "₹1,300 + GST" in said and "10th" in said
+    assert "3–5" not in said and "SBI" not in said and not website_replies.breaks_rules(said)
+    assert "koi investment nahi" not in said.lower() and "no investment" not in said.lower()
+    # Earnings: a commission on every transaction, never a figure.
+    say(db, "kitni kamaai hogi?")
+    said = StubMeta.sent[-1][2]
+    assert "commission" in said.lower() and "₹" not in said and not _COMMISSION_FIGURE.search(said)
+
+
+def test_an_hdfc_lead_gets_hdfc_s_answer_and_never_banking_touch_point(db):
+    _on_programme(db, "hdfc")
+    say(db, "How much investment is needed?")
+    said = StubMeta.sent[-1][2]
+    assert "HDFC Bank Kiosk Operator" in said and "₹1–3 lakh" in said
+    assert "3–5" not in said and "touch point" not in said.lower() and "touchpoint" not in said.lower()
+    say(db, "Who can apply, what is the eligibility?")
+    said = StubMeta.sent[-1][2]
+    assert "12th" in said and all(d in said for d in ("Hamirpur", "Sirmaur", "Una", "Bilaspur", "Mandi"))
+    assert "touch point" not in said.lower() and "700" not in said
+
+
+def test_an_sbi_lead_s_fee_answer_keeps_its_figures_without_banned_words(db):
+    from src.services import website_replies
+    tap_campaign(db)
+    say(db, "Apply karne ki fees kitni hai?")
+    said = StubMeta.sent[-1][2]
+    assert said.startswith("Apply karne ki koi fee nahi hai.") and "₹3–5 lakh" in said and "₹2,100" in said
+    assert not website_replies.breaks_rules(said)
+
+
+def test_an_sbi_only_faq_entry_is_never_sent_to_an_esaf_lead(db):
+    """CIBIL 700+ is SBI's rule: an ESAF lead's question goes to the team instead."""
+    _on_programme(db, "esaf")
+    say(db, "CIBIL score kitna chahiye?")
+    assert "700" not in StubMeta.sent[-1][2] and conv(db).needs_attention
+
+
+def test_a_learned_answer_for_another_programme_or_breaking_the_word_rules_is_not_reused(db, monkeypatch):
+    from src.services import claude_answers
+    entry = {"id": "x1", "programme": "sbi", "answers": {"en": "Yes, the SBI branch is near you."}}
+    monkeypatch.setattr(claude_answers, "on", lambda db: True)
+    monkeypatch.setattr(claude_answers, "match", lambda db, said: entry)
+    _on_programme(db, "esaf")
+    say(db, "Is there a branch near my village?")
+    assert "SBI branch" not in StubMeta.sent[-1][2] and conv(db).needs_attention
+    assert conv(db).bot_data["claude_ask"]["learned_id"] is None
+
+
+def test_a_learned_answer_breaking_the_word_rules_is_not_sent(db, monkeypatch):
+    from src.services import claude_answers
+    entry = {"id": "x2", "programme": "sbi", "answers": {"en": "Yes, it is completely free and guaranteed."}}
+    monkeypatch.setattr(claude_answers, "on", lambda db: True)
+    monkeypatch.setattr(claude_answers, "match", lambda db, said: entry)
+    tap_campaign(db)
+    say(db, "Is there a branch near my village?")
+    assert "guaranteed" not in StubMeta.sent[-1][2] and conv(db).needs_attention
+
+
+def test_no_faq_text_in_eko_knowledge_uses_a_banned_word_in_any_language():
+    """The owner, 31 Dec 2026: never free, guaranteed, RBI approved, official, zero/no investment."""
+    from src.services import eko_knowledge, website_replies
+    for f in eko_knowledge.FAQ:
+        for lang in f["answer"]:
+            text = eko_knowledge.answer(f["id"], lang)
+            assert not website_replies.breaks_rules(text), (f["id"], lang, text)

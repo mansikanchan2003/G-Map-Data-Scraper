@@ -19,8 +19,8 @@ with STOP and START):
 3. A question Eko's confirmed FAQ answers (eko_knowledge), for their bank: ESAF's and HDFC's
    money, earnings, eligibility and documents have their own answers (ESAF ₹2,100 registration
    required, Micro ATM ₹1,300 + GST optional, 10th pass or above, never a commission figure;
-   HDFC Bank Kiosk Operator figures only on a call); an SBI-only answer is never sent to
-   them. Fearing a fraud: the answer about Eko, and a ticket so a person calls (as for our leads).
+   HDFC Bank Kiosk Operator: 12th pass, five Himachal districts, ₹1–3 lakh set-up, earnings
+   only on a call); an SBI-only answer is never sent to them. Fearing a fraud: the answer about Eko, and a ticket so a person calls (as for our leads).
 4. An answer a person approved earlier from Claude (claude_answers' learned answers), for
    the same bank.
 5. What their reply stands for (reply_dispositions' fixed rules): not interested, wrong
@@ -35,6 +35,10 @@ Every answer is in the language of their last message (English, Hindi, or Hindi 
 letters), and is checked against the word rules (never free, guaranteed, RBI approved,
 official, zero investment, Banking Touch Point) before it goes; one that breaks them is
 not sent and the next tier takes over.
+
+DISHA's own leads get the same per-bank answers and word rules (the owner, 31 Dec 2026):
+onboarding_bot asks bot_answer and learned_for for the programme the lead chose
+(bank_partners.of_conversation); SBI's answers stay eko_knowledge's own, with their figures.
 
 Website leads get only their own nudges (the owner, 31 Dec 2026): nothing here starts DISHA's
 journey for them. No bot step, no disposition, no handover (whose follow-ups would message
@@ -88,9 +92,15 @@ LATER = ("hold_later", "hold_after_date", "hold_financial")
 STATUS = ("dup_in_process",)
 SMALL = ("busy_busy", "ndm_unavailable")
 
-# Never in an answer to a website lead (Pranjal's rules and the owner's).
-_BANNED = re.compile(r"\bfree\b|zero investment|no investment|guarantee|rbi approved|\bofficial\b|"
-                     r"banking touch ?point|मुफ़्त|मुफ्त|फ्री|गारंटी|ज़ीरो निवेश|शून्य निवेश", re.I)
+# Never in an answer to a website lead or to one of DISHA's own leads (Pranjal's rules and the
+# owner's, 31 Dec 2026), in every language the FAQ is written in. "No big investment" is fine;
+# "no investment" in any wording is not.
+_BANNED = re.compile(
+    r"\bfree\b|zero investment|no investment|guarantee|rbi approved|\bofficial\b|banking touch ?point|"
+    r"\bkoi (investment|nivesh) nahi|\bbina (kisi )?(investment|nivesh)|not have to invest|no need to invest|"
+    r"without (any )?investment|"
+    r"मुफ़्त|मुफ्त|मोफत|फ्री|गारंटी|ज़ीरो निवेश|शून्य निवेश|कोई निवेश नहीं|बिना (किसी )?निवेश|"
+    r"મફત|ફ્રી|ગેરંટી|કોઈ રોકાણ નથી|ਮੁਫ਼ਤ|ਮੁਫਤ|ਫ੍ਰੀ|ਗਾਰੰਟੀ|ਕੋਈ ਨਿਵੇਸ਼ ਨਹੀਂ", re.I)
 
 # FAQ answers that hold for every bank; the rest are SBI's and go to SBI leads only.
 ALL_BANKS = {"job", "real", "promise", "salary", "customer_charges", "security", "audit", "ngo",
@@ -220,13 +230,37 @@ TEXTS: Dict[str, Dict[str, str]] = {
         HI: "ESAF बैंकिंग एजेंट बनने के लिए कम से कम 10वीं पास होना ज़रूरी है। एक बार की रजिस्ट्रेशन फ़ीस ₹2,100 है; "
             "Micro ATM (₹1,300 + GST) वैकल्पिक है।",
     },
+    # HDFC (the owner, 31 Dec 2026): "HDFC Bank Kiosk Operator" ("Open a Banking Outlet"), 12th pass,
+    # five districts of Himachal Pradesh, a ₹1–3 lakh set-up; earnings only on a call.
+    "hdfc_money": {
+        EN: "To open an HDFC Bank Kiosk Operator outlet (\"Open a Banking Outlet\") with Eko, the one-time set-up "
+            "is ₹1–3 lakh, depending on the location and the setup. Do not pay anyone in the name of an allotment. "
+            "Our team confirms the exact details for your village on a call: reply *Call me* if you would like one.",
+        HINGLISH: "Eko ke saath HDFC Bank Kiosk Operator (\"Open a Banking Outlet\") ke liye ek baar ka set-up "
+                  "₹1–3 lakh ka hai, location aur setup ke hisaab se. Allotment ke naam par kisi ko paise na dein. "
+                  "Aapke gaon ki sahi jaankari hamari team call par deti hai: call chahiye to *Call me* likhiye.",
+        HI: "Eko के साथ HDFC Bank Kiosk Operator (\"Open a Banking Outlet\") के लिए एक बार का सेट-अप ₹1–3 लाख का है, "
+            "लोकेशन और सेटअप के हिसाब से। अलॉटमेंट के नाम पर किसी को पैसे न दें। आपके गाँव की सही जानकारी हमारी टीम "
+            "कॉल पर देती है: कॉल चाहिए तो *Call me* लिखिए।",
+    },
+    "hdfc_eligibility": {
+        EN: "To become an HDFC Bank Kiosk Operator you need to have passed at least 12th. It is open in five districts "
+            "of Himachal Pradesh: Hamirpur, Sirmaur, Una, Bilaspur and Mandi. Our team confirms the rest for your "
+            "village on a call: reply *Call me* if you would like one.",
+        HINGLISH: "HDFC Bank Kiosk Operator banne ke liye kam se kam 12th pass hona zaroori hai. Yeh Himachal Pradesh "
+                  "ke paanch zilon mein hai: Hamirpur, Sirmaur, Una, Bilaspur aur Mandi. Baaki jaankari hamari team "
+                  "call par deti hai: call chahiye to *Call me* likhiye.",
+        HI: "HDFC Bank Kiosk Operator बनने के लिए कम से कम 12वीं पास होना ज़रूरी है। यह हिमाचल प्रदेश के पाँच ज़िलों में "
+            "है: हमीरपुर, सिरमौर, ऊना, बिलासपुर और मंडी। बाकी जानकारी हमारी टीम कॉल पर देती है: कॉल चाहिए तो "
+            "*Call me* लिखिए।",
+    },
     "hdfc_call": {
-        EN: "For the HDFC Bank Kiosk Operator, our team confirms the investment, fees, earnings and eligibility "
-            "with you on a call, so you get the exact details for your village. Reply *Call me* and we will call you.",
-        HINGLISH: "HDFC Bank Kiosk Operator ke liye investment, fees, kamaai aur eligibility hamari team aapko call "
-                  "par batati hai, taaki aapke gaon ki sahi jaankari mile. *Call me* likhiye, hum aapko call karenge.",
-        HI: "HDFC Bank Kiosk Operator के लिए निवेश, फ़ीस, कमाई और पात्रता हमारी टीम आपको कॉल पर बताती है, ताकि आपके "
-            "गाँव की सही जानकारी मिले। *Call me* लिखिए, हम आपको कॉल करेंगे।",
+        EN: "For the HDFC Bank Kiosk Operator, our team explains this with you on a call, so you get the exact "
+            "details for your village. Reply *Call me* and we will call you.",
+        HINGLISH: "HDFC Bank Kiosk Operator ke liye yeh jaankari hamari team aapko call par deti hai, taaki aapke gaon "
+                  "ki sahi jaankari mile. *Call me* likhiye, hum aapko call karenge.",
+        HI: "HDFC Bank Kiosk Operator के लिए यह जानकारी हमारी टीम आपको कॉल पर देती है, ताकि आपके गाँव की सही "
+            "जानकारी मिले। *Call me* लिखिए, हम आपको कॉल करेंगे।",
     },
     "sbi_fees": {
         EN: "There is no fee to apply, and nobody should ask you for money in the name of an allotment. Starting an "
@@ -261,6 +295,13 @@ def text(key: str, lang: str, **fields) -> str:
     texts = TEXTS[key]
     t = texts.get(lang) or (texts[HI] if lang == "mr" else texts[EN])
     return t.format(**fields) if fields else t
+
+
+def _bank_text(key: str, lang: str, strict: bool) -> Optional[str]:
+    """A bank's own answer; with `strict`, None in a language it is not written in (never English instead)."""
+    if strict and lang not in TEXTS[key] and lang != "mr":
+        return None
+    return text(key, lang)
 
 
 def breaks_rules(answer: str) -> bool:
@@ -306,7 +347,7 @@ def reply_language(said: Optional[str], row_language: str) -> str:
 
 # --- The knowledge tiers -------------------------------------------------------------
 
-def _documents(bank: str, lang: str) -> str:
+def _documents(bank: str, lang: str, link: bool = True) -> str:
     from src.services import onboarding_bot as bot
     docs = {"esaf": bot.ESAF_DOCUMENTS, "hdfc": bot.HDFC_DOCUMENTS}.get(bank, bot.DOCUMENTS)
     required = [d for d in docs if d["required"]]
@@ -315,25 +356,39 @@ def _documents(bank: str, lang: str) -> str:
     if optional:
         lines += ["", f"*{text('docs_more', lang)}*"]
         lines += [f"{i}. {d['label']}" for i, d in enumerate(optional, len(required) + 1)]
-    return "\n".join(lines) + "\n\n" + text("docs_where", lang, link=_link(bank))
+    out = "\n".join(lines)
+    # DISHA's own leads upload on the bot's page, which the bot sends at its step: no website link.
+    return out + "\n\n" + text("docs_where", lang, link=_link(bank)) if link else out
 
 
-def _one(faq_id: str, bank: str, lang: str, said: str) -> Optional[str]:
-    """One FAQ entry's answer for this bank and language; None when it does not hold for the bank."""
+def _one(faq_id: str, bank: str, lang: str, said: str, website: bool = True,
+         campaign: Optional[str] = None) -> Optional[str]:
+    """
+    One FAQ entry's answer for this bank and language; None when it does not hold for the bank.
+    `website` False is one of DISHA's own leads (bot_answer): SBI's answers as eko_knowledge has
+    them, ESAF's and HDFC's only in a language they are written in, and the link tagged as DISHA's.
+    """
     from src.services import eko_knowledge as ek
-    if faq_id == "documents":
-        return _documents(bank, lang)
+    strict = not website
+    if faq_id == "documents" and (website or bank != "sbi"):
+        if strict and lang not in (EN, HI, HINGLISH, "mr"):
+            return None
+        return _documents(bank, lang, link=website)
     if bank == "esaf":
         if faq_id in MONEY:
-            return text("esaf_money", lang)
+            return _bank_text("esaf_money", lang, strict)
         if faq_id in EARNINGS:
-            return text("esaf_earnings", lang)
+            return _bank_text("esaf_earnings", lang, strict)
         if faq_id == "eligibility":
-            return text("esaf_eligibility", lang)
+            return _bank_text("esaf_eligibility", lang, strict)
     elif bank == "hdfc":
-        if faq_id in MONEY | EARNINGS | {"eligibility", "cibil"}:
-            return text("hdfc_call", lang)
-    else:
+        if faq_id in MONEY:
+            return _bank_text("hdfc_money", lang, strict)
+        if faq_id == "eligibility":
+            return _bank_text("hdfc_eligibility", lang, strict)
+        if faq_id in EARNINGS | {"cibil"}:
+            return _bank_text("hdfc_call", lang, strict)
+    elif website:
         if faq_id == "fees":
             return text("sbi_fees", lang)
         if faq_id == "earnings":
@@ -344,9 +399,68 @@ def _one(faq_id: str, bank: str, lang: str, said: str) -> Optional[str]:
         return None
     # eko_knowledge reads Hindi in Latin letters from the words themselves.
     kl = HI if lang in (HI, HINGLISH) else lang
+    if not website:
+        return ek.reply([faq_id], kl, said if lang != HI else "", campaign=campaign)
     out = ek.reply([faq_id], kl, said if lang != HI else "")
     # They applied on the website already: its plain address, not the link tagged as DISHA's.
     return out.replace(ek.website_link(None), ek.WEBSITE)
+
+
+def _joined(parts: List[str]) -> str:
+    """The same bank answer for two entries (fees and investment) is said once."""
+    seen, out = set(), []
+    for p in parts:
+        if p not in seen:
+            seen.add(p)
+            out.append(p)
+    return "\n\n".join(out)
+
+
+def bot_language(lang: str, said: Optional[str]) -> str:
+    """The onboarding bot's language code, with Hindi in Latin letters read as Hinglish (as eko_knowledge does)."""
+    from src.services import eko_knowledge as ek
+    if lang == HI and said and ek._LATIN.search(said) and not _DEVANAGARI.search(said):
+        return HINGLISH
+    return lang
+
+
+def bot_answer(faq_ids: List[str], bank: str, lang: str, said: str = "",
+               campaign: Optional[str] = None) -> Optional[str]:
+    """
+    The FAQ answer for one of DISHA's own leads, for the programme they chose (the owner, 31 Dec
+    2026): SBI's from eko_knowledge as before; ESAF's and HDFC's from their own texts, never an
+    SBI-only answer. `lang` is the bot's language for them. None when an entry does not hold for
+    their bank or language, or the answer breaks the word rules: the next tier (a learned answer,
+    then the team) takes the question.
+    """
+    if not faq_ids:
+        return None
+    bank = bank if bank in ("esaf", "hdfc") else "sbi"
+    if bank == "sbi":
+        from src.services import eko_knowledge as ek
+        answer = ek.reply(list(faq_ids), lang, said, campaign=campaign)
+    else:
+        wl = bot_language(lang, said)
+        parts = [_one(i, bank, wl, said, website=False, campaign=campaign) for i in faq_ids]
+        if any(p is None for p in parts):
+            return None
+        answer = _joined(parts)
+    if breaks_rules(answer):
+        logger.warning(f"website_replies event=BOT_FAQ_HELD_BY_WORD_RULES bank={bank} ids={list(faq_ids)}")
+        return None
+    return answer
+
+
+def learned_for(entry: Optional[dict], bank: str, lang: str, said: str = "") -> str:
+    """
+    A learned answer (claude_answers) for one of DISHA's own leads: only one given for the same
+    programme, and only if it keeps the word rules; "" otherwise. `lang` is the bot's language.
+    """
+    from src.services import claude_answers
+    if not entry or (entry.get("programme") or "sbi") != (bank if bank in ("esaf", "hdfc") else "sbi"):
+        return ""
+    answer = claude_answers.answer_in(entry, lang, said)
+    return "" if not answer or breaks_rules(answer) else answer
 
 
 def faq_answer(db: Session, said: str, bank: str, lang: str) -> Tuple[Optional[str], List[str], bool]:
@@ -363,13 +477,7 @@ def faq_answer(db: Session, said: str, bank: str, lang: str) -> Tuple[Optional[s
     parts = [_one(i, bank, lang, said) for i in ids]
     if any(p is None for p in parts):
         return None, ids, doubts
-    # The same bank answer for two entries (fees and investment) is said once.
-    seen, out = set(), []
-    for p in parts:
-        if p not in seen:
-            seen.add(p)
-            out.append(p)
-    answer = "\n\n".join(out)
+    answer = _joined(parts)
     if breaks_rules(answer):
         logger.warning(f"website_replies event=FAQ_HELD_BY_WORD_RULES ids={ids}")
         return None, ids, doubts
