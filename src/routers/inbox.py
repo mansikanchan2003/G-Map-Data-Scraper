@@ -671,6 +671,14 @@ def list_tickets(status: Optional[str] = Query(None, pattern="^(open|resolved)$"
     return [t for t in tickets.history(db, status, include_tests=include_tests) if _may_see(db, t["phone"])]
 
 
+@router.get("/claude-answers")
+def claude_answers_summary(db: Session = Depends(get_db)):
+    """Claude CLI's drafts for hard questions, for the Agent quality page: asked, drafted, sent by
+    a person, left, waiting (counts only, no names or numbers)."""
+    from src.services import claude_answers
+    return claude_answers.stats(db)
+
+
 @router.get("/tickets/recently-resolved")
 def recently_resolved_tickets(db: Session = Depends(get_db)):
     """Tickets solved in the last two hours, announced across the app."""

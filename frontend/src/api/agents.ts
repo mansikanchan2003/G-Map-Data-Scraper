@@ -60,6 +60,30 @@ const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
 };
 
 export const fetchAgentQuality = (days = 30) => call<AgentQuality>(`/quality?days=${days}`);
+
+/** Claude CLI's drafts for hard inbox questions (counts only; claude_answers.stats). */
+export interface ClaudeAnswersStats {
+  on: boolean;
+  asked: { today: number; week: number };
+  drafts: { today: number; week: number };
+  sent: { today: number; week: number };
+  left: { today: number; week: number };
+  expired: { today: number; week: number };
+  waiting: number;
+  left_for_team_week: number;
+  reused_week: number;
+  by_source: { source: string; label: string; count: number }[];
+  budget: { questions_today: number; calls_today: number; per_day: number; room_now: number };
+  limits: { per_run: number; per_day: number; wait_hours: number };
+  warning: boolean;
+}
+// Served by the Inbox's router (claude_answers belongs to the conversation module).
+export const fetchClaudeAnswers = async (): Promise<ClaudeAnswersStats> => {
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/claude-answers`, { credentials: 'include' });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.detail || `Request failed (${res.status})`);
+  return json as ClaudeAnswersStats;
+};
 export const fetchAgentRuns = (agent?: string, outcome?: string, limit = 50, subject?: string) => {
   const q = new URLSearchParams({ limit: String(limit) });
   if (subject) q.set('subject', subject);

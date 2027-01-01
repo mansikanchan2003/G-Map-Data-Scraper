@@ -619,3 +619,54 @@ def test_a_disha_campaign_lead_is_left_to_disha_s_bot(db, monkeypatch):
     db.add(msg)
     db.flush()
     assert wn.handle_reply(db, conv, msg, msg.body) is False
+
+
+# --- Claude drafts for website leads left with the team (1 Jan 2027) -----------------------
+
+def test_a_bare_call_me_or_an_upset_reply_gets_no_claude_draft(db):
+    _nudged(db, language="en")
+    conv = _reply(db, "I want to talk to a person")
+    assert conv.needs_attention and "claude_ask" not in (conv.bot_data or {})
+    conv = _reply(db, "link nahi khul raha, bahut problem ho rahi hai")
+    assert conv.needs_attention and "claude_ask" not in (conv.bot_data or {})
+
+
+def test_asking_for_the_team_with_a_real_question_also_gets_a_claude_draft(db):
+    from src.services import claude_answers
+    _nudged(db, bank="esaf", language="en")
+    conv = _reply(db, "Please call me, what documents are needed for the bank agent?")
+    assert conv.needs_attention and _open_ticket(db) is not None
+    ask = conv.bot_data["claude_ask"]
+    assert ask["state"] == "waiting" and ask["source"] == "website_team" and ask["programme"] == "esaf"
+    assert "team" in StubMeta.sent[-1]["text"].lower() or "call" in StubMeta.sent[-1]["text"].lower()
+    assert [w["id"] for w in claude_answers.pending(db)] == [ask["id"]]
+    _not_in_disha_s_journey(db, conv)
+
+
+def test_an_upset_reply_with_a_question_gets_a_claude_draft(db):
+    _nudged(db)
+    conv = _reply(db, "link nahi khul raha, problem ho rahi hai, kya karna hoga?")
+    assert conv.needs_attention and _open_ticket(db) is not None
+    assert conv.bot_data["claude_ask"]["source"] == "website_upset"
+
+
+def test_a_website_lead_in_a_paused_chat_gets_a_ticket_and_a_claude_draft(db):
+    from src.services import claude_answers
+    _nudged(db, language="en")
+    conv = inbox.conversation(db, PHONE)
+    conv.bot_paused = True
+    db.commit()
+    sent = len(StubMeta.sent)
+    conv = _reply(db, "Can my brother in Dubai run the counter for me while I travel?")
+    assert len(StubMeta.sent) == sent                     # nobody automatic answers
+    assert conv.needs_attention and _open_ticket(db) is not None
+    ask = conv.bot_data["claude_ask"]
+    assert ask["source"] == "website_paused" and ask["programme"] == "sbi"
+    assert [w["id"] for w in claude_answers.pending(db)] == [ask["id"]]
+    assert db.get(WebsiteNudge, "lead-1").status == "replied"
+
+
+def test_a_website_question_is_labelled_with_its_source(db):
+    _nudged(db, bank="esaf", language="en")
+    conv = _reply(db, "Can my brother in Dubai run the counter for me while I travel?")
+    assert conv.bot_data["claude_ask"]["source"] == "website"

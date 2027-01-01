@@ -809,6 +809,16 @@ const SummaryCard: React.FC<{
 // Claude never writes to anyone: its answer waits here until a person reads it,
 // edits it if needed, and sends it. What they send is what the bot learns.
 
+// Where the question came from (claude_answers.SOURCES), when not the bot's own flow.
+const CLAUDE_SOURCE: Record<string, string> = {
+  bot_paused: 'Asked while the bot was paused',
+  not_campaign: 'Chat not from a campaign · programme unknown',
+  website: "Kiosk-website lead's question",
+  website_paused: 'Kiosk-website lead · bot paused',
+  website_team: 'Kiosk-website lead asked for the team',
+  website_upset: 'Kiosk-website lead had a problem',
+};
+
 const ClaudeDraftCard: React.FC<{ conv: ConversationDetail; onChanged: () => void }> = ({ conv, onChanged }) => {
   const ask = conv.bot_data?.claude_ask;
   const [text, setText] = useState<string>(ask?.answer || '');
@@ -832,6 +842,11 @@ const ClaudeDraftCard: React.FC<{ conv: ConversationDetail; onChanged: () => voi
         {ask.drafted_at && <span className="text-slate-500 ml-auto">{since(ask.drafted_at)} ago</span>}
       </div>
       {ask.question && <div className="text-slate-400 mb-1.5 break-words">They asked: <span className="text-slate-300">“{ask.question}”</span></div>}
+      {ask.source && ask.source !== 'bot' && CLAUDE_SOURCE[ask.source] && (
+        <div className="mb-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-950/70 text-violet-300 text-[10.5px]">
+          <span className="material-symbols-outlined text-[13px]">alt_route</span>{CLAUDE_SOURCE[ask.source]}
+        </div>
+      )}
       <textarea value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={900}
         className="w-full rounded-lg border border-violet-800/70 bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-100 outline-none focus:border-violet-500" />
       <div className="flex items-center gap-2 mt-1.5">

@@ -13,7 +13,9 @@ with STOP and START):
    and an invitation to write their question or reply "Call me". No ticket.
 2. They ask for a person ("call me", "talk to someone", a time to call, "I don't
    understand"), say they already run a CSP, or are upset (a problem, a complaint, angry
-   words): the team, with a ticket, and a short thank-you.
+   words): the team, with a ticket, and a short thank-you. When the message also asks a real
+   question (claude_answers.real_question; not a bare "call me"), Claude CLI drafts an answer for
+   the team as well (1 Jan 2027), as it does while the bot is paused in their chat.
 3. A question Eko's confirmed FAQ answers (eko_knowledge), for their bank: ESAF's and HDFC's
    money, earnings, eligibility and documents have their own answers (ESAF ₹2,100 registration
    required, Micro ATM ₹1,300 + GST optional, 10th pass or above, never a commission figure;
@@ -409,6 +411,14 @@ def _to_team(db: Session, conv: WhatsAppConversation, reason: str) -> None:
     email_attention(db, conv)
 
 
+def _draft_for_team(db: Session, conv: WhatsAppConversation, said: str, lang: str, bank: str, *,
+                    voice: bool, source: str, strict: bool = False) -> None:
+    """A question left with the team also goes to Claude for a draft (claude_answers; never sent by Claude)."""
+    from src.services import claude_answers
+    claude_answers.ask_if_question(db, conv, said, HI if lang in (HI, HINGLISH) else lang, voice=voice,
+                                   source=source, programme=bank, strict=strict)
+
+
 def _note(row, outcome: str) -> None:
     row.history = list(row.history or []) + [{"at": inbox.now().isoformat(), "reply": outcome}]
 
@@ -438,7 +448,11 @@ def answer(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, row, s
     # Nobody automatic answers while the bot is off or paused for this chat: the team, as before.
     if conv.bot_paused or not bot.get_settings(db)["enabled"]:
         if tapped_help or said or voice:
-            bot.flag(conv, f"Kiosk-website lead replied to a nudge ({where}): {said[:200] or 'Voice note'}")
+            # With its ticket, as every chat left for the team (1 Jan 2027: without one, Claude
+            # could never draft for it), and Claude drafts an answer to a typed question.
+            _to_team(db, conv, f"Kiosk-website lead replied to a nudge ({where}): {said[:200] or 'Voice note'}")
+            if not tapped_help:
+                _draft_for_team(db, conv, said, lang, row.bank, voice=voice, source="website_paused")
             end_series("replied")
             return True
         return False
@@ -463,6 +477,8 @@ def answer(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, row, s
     disposition = found[0] if found else None
     if wants_person(said) or disposition in FOR_THE_TEAM:
         _to_team(db, conv, f"Kiosk-website lead asked for the team ({where}): {said[:200]}")
+        # The team calls; Claude drafts an answer only to a real question in it, never to "call me".
+        _draft_for_team(db, conv, said, lang, row.bank, voice=voice, source="website_team", strict=True)
         _say(db, conv, text("call" if disposition in ("int_callback", "busy_at_time", "busy_later")
                             or "call" in said.lower() or "कॉल" in said or "फोन" in said or "फ़ोन" in said
                             else "team", lang))
@@ -470,6 +486,7 @@ def answer(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, row, s
         return True
     if is_upset(said):
         _to_team(db, conv, f"Kiosk-website lead has a problem ({where}): {said[:200]}")
+        _draft_for_team(db, conv, said, lang, row.bank, voice=voice, source="website_upset", strict=True)
         _say(db, conv, text("upset", lang))
         end_series("replied")
         return True
@@ -525,16 +542,10 @@ def answer(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, row, s
         from src.services import claude_answers
         _to_team(db, conv, f"Voice note: {said[:200]}" if voice else f"Kiosk-website lead asked ({where}): {said[:300]}")
         if not voice and claude_answers.on(db):
+            # Their bank, from the application: the chat has no programme of its own.
             claude_answers.ask(db, conv, said, HI if lang in (HI, HINGLISH) else lang,
                                learned_id=entry["id"] if entry and (entry.get("programme") or "sbi") == row.bank
-                               else None)
-            ask = dict((conv.bot_data or {}).get("claude_ask") or {})
-            if ask:
-                # Their bank, from the application: the chat has no programme of its own.
-                from sqlalchemy.orm.attributes import flag_modified
-                ask["programme"] = row.bank
-                conv.bot_data = {**(conv.bot_data or {}), "claude_ask": ask}
-                flag_modified(conv, "bot_data")
+                               else None, source="website", programme=row.bank)
         _say(db, conv, text("question", lang))
         end_series("replied")
         return True

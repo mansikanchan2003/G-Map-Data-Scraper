@@ -295,6 +295,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # Kept across a restart of either flow: what the person already told us.
 _REMEMBERED = ("lang", "lang_campaign", "campaign_lang", "webinar")
+# Kept as well when a button starts the questions over: a question already with the team and
+# Claude (claude_answers) is not lost by a tap (1 Jan 2027: a restart had wiped one).
+_KEPT_ON_RESTART = _REMEMBERED + ("claude_ask",)
 # Himachal Pradesh's PIN codes (171xxx to 177xxx), where HDFC's villages are: an HDFC lead there
 # is in the area whatever SBI's branch list says (29 Dec 2026).
 HDFC_PIN_PREFIXES = ("171", "172", "173", "174", "175", "176", "177")
@@ -932,7 +935,7 @@ def _guidance_reply(db, conv, msg) -> None:
     # application begins with it.
     if _only_a_pin(msg):
         _understood(conv)
-        kept = {k: v for k, v in (conv.bot_data or {}).items() if k in _REMEMBERED}
+        kept = {k: v for k, v in (conv.bot_data or {}).items() if k in _KEPT_ON_RESTART}
         conv.bot_data = {**kept, "trigger": "PIN during personal guidance"}
         _move(conv, AWAIT_PIN, pin_attempts=0)
         _on_pin(db, conv, msg)
@@ -1272,7 +1275,7 @@ def _start(db, conv, msg, flow: str, *, outbox_task_context=None):
         return
     # Tapping a button again starts over, but what the person already told
     # us (their language, their webinar answer) is kept.
-    kept = {k: v for k, v in (conv.bot_data or {}).items() if k in _REMEMBERED}
+    kept = {k: v for k, v in (conv.bot_data or {}).items() if k in _KEPT_ON_RESTART}
     conv.bot_data = {**kept, "trigger": msg.body}
     _note_partner(db, conv)
     if flow == WEBINAR:
@@ -1591,6 +1594,7 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, out
     # only their questions are marked for attention; every other
     # conversation is still shown in the inbox, and left to a person.
     if not (inbox.from_campaign(db, conv.phone) or inbox.being_sent(db, conv.phone)):
+        _not_from_a_campaign(db, conv, msg)
         return
     if not (conv.bot_data or {}).get("campaign"):
         # Remembered, so the chat is never shown as an enquiry of their own (handover.bot_disposition).
@@ -1657,6 +1661,11 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, out
             voice = getattr(msg, "voice", False) or msg.kind == "audio"
             if voice or looks_like_question(message_text(msg)):
                 flag(conv, message_text(msg) or "Voice note")
+                # And Claude drafts an answer for the person who takes it (1 Jan 2027): until
+                # now a paused chat's question never reached Claude. A draft only, never sent.
+                from src.services import claude_answers
+                claude_answers.ask_if_question(db, conv, message_text(msg), _lang(db, conv),
+                                               voice=voice, source="bot_paused")
         else:
             from src.services import dc_visit
             if msg.kind == "text" and _last_out_was_dc_offer(db, conv) and dc_visit.answer(db, conv, said):
@@ -1670,6 +1679,29 @@ def handle(db: Session, conv: WhatsAppConversation, msg: WhatsAppMessage, *, out
         from src.services import tickets
         tickets.raise_or_update(db, conv)
         email_attention(db, conv)
+
+
+def _not_from_a_campaign(db: Session, conv: WhatsAppConversation, msg) -> None:
+    """
+    A chat no DISHA campaign brought: the number is shared, so the bot says nothing and does not
+    mark it (other teams' chats are theirs). But one already left with DISHA's team (marked
+    before, while it was a campaign's) that asks a typed question gets a Claude draft for the
+    team too (1 Jan 2027), with its ticket, and no message to them. Claude is told the
+    programme is not known.
+    """
+    if msg.direction != "IN" or msg.kind != "text" or not conv.needs_attention:
+        return
+    said = message_text(msg)
+    if not looks_like_question(said):
+        return
+    from src.services import claude_answers, reply_language, tickets
+    flag(conv, said)
+    tickets.raise_or_update(db, conv)
+    # Their language from their own words: no campaign to take it from.
+    found = reply_language.of_text(said, "en")
+    lang = ("hinglish" if found[1] else found[0]) if found else "en"
+    claude_answers.ask_if_question(db, conv, said, lang if lang in claude_answers.LANGS else "en",
+                                   source="not_campaign", programme=claude_answers.UNKNOWN)
 
 
 def _last_out_was_dc_offer(db, conv) -> bool:

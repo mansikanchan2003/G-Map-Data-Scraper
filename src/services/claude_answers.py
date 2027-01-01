@@ -21,6 +21,13 @@ they sent joins the learning loop as an accepted entry, approved by them: the ne
 someone asks the same question, in other words too, the bot sends that approved answer
 itself (same matching as "Teach the bot"). Undoing the entry in the learning loop stops that.
 
+Since 1 Jan 2027 more questions left with the team get a draft (SOURCES): a chat whose bot is
+paused, a chat no campaign brought that is already with the team (the programme is then not
+known, and Claude is told so), and a Kiosk-website lead who asked for the team or had a problem
+when the message also asks a real question. A question that can no longer reach Claude (older
+than WAIT, the WhatsApp window closed, solved first) leaves "waiting" for "left" (expire_waits).
+The Agent quality page shows the counts (stats, /api/v1/agents/claude-answers).
+
 AGENT switch "claude_answers" on the Agent quality page turns it off.
 """
 import json
@@ -126,10 +133,52 @@ def on(db: Session) -> bool:
     return agent_controls.is_on(db, AGENT)
 
 
-def ask(db: Session, conv, said: str, lang: str, learned_id: Optional[str] = None) -> None:
+# Where a question for Claude came from (1 Jan 2027), shown on the draft in the Inbox and counted
+# on the Agent quality page. Only a label: no name, number or words of theirs.
+SOURCES = {
+    "bot": "The bot could not answer it",
+    "bot_paused": "Asked while the bot was paused in this chat",
+    "not_campaign": "A chat not from a campaign, already with the team",
+    "website": "A Kiosk-website lead's question",
+    "website_paused": "A Kiosk-website lead, while the bot was paused",
+    "website_team": "A Kiosk-website lead who asked for the team",
+    "website_upset": "A Kiosk-website lead who had a problem",
+}
+# The programme of a chat no campaign brought: Claude is told it is not known.
+UNKNOWN = "unknown"
+
+# Words that ask something for real. bot_messages.QUESTION_WORDS also counts "can", "help",
+# "know", "call"-like requests and the length of a message: right for leaving a chat with the
+# team, too loose to tell "please call me" from a question Claude could draft an answer for.
+_WEAK_WORDS = {
+    "can", "could", "will", "is", "are", "do", "does", "ask", "question", "questions", "query",
+    "doubt", "doubts", "help", "explain", "know", "details", "puchna", "poochna", "puchhna", "puchni",
+    "poochni", "puchne", "poochne", "puchhne", "puchh", "pooch", "sawal", "sawaal", "jaanna", "janna",
+    "jankari", "jaankari", "samjhao", "batao", "bataiye", "madad", "पूछना", "पूछनी", "पूछने", "पूछ",
+    "सवाल", "प्रश्न", "जानना", "जानकारी", "समझाइए", "बताइए", "बताओ", "मदद", "પૂછવું", "પ્રશ્ન", "સવાલ",
+    "જાણવું", "માહિતી", "મદદ", "ਪੁੱਛਣਾ", "ਸਵਾਲ", "ਜਾਣਨਾ", "ਜਾਣਕਾਰੀ", "ਮਦਦ",
+    # Marathi's "why" is Hindi's "of".
+    "का",
+}
+
+
+def real_question(said: Optional[str]) -> bool:
+    """
+    Whether a message asks something Claude could answer, beyond asking for a person: a
+    question word such as what, how, kitna, kya or कब ("call me" and "talk to someone" are not).
+    """
+    from src.services.bot_messages import QUESTION_WORDS
+    words = re.findall(r"[\w'\u0900-\u0DFF]+", (said or "").lower())
+    return any(w in QUESTION_WORDS and w not in _WEAK_WORDS for w in words)
+
+
+def ask(db: Session, conv, said: str, lang: str, learned_id: Optional[str] = None, *,
+        source: str = "bot", programme: Optional[str] = None) -> None:
     """
     A question the bot could not answer, already a ticket: queued for Claude. `learned_id` is
     a learned answer that has no version in this language yet: Claude's reply is added to it.
+    `source` says where it came from (SOURCES); `programme` overrides the chat's own (a
+    website lead's bank, or UNKNOWN for a chat no campaign brought).
     """
     from src.services import bot_coach, handover
     if not on(db) or not (said or "").strip():
@@ -137,9 +186,26 @@ def ask(db: Session, conv, said: str, lang: str, learned_id: Optional[str] = Non
     names = [n for n in (conv.profile_name or "").split() if len(n) > 2]
     conv.bot_data = {**(conv.bot_data or {}), "claude_ask": {
         "id": uuid.uuid4().hex[:16], "question": bot_coach.redact(said, names)[:600], "lang": lang,
-        "programme": handover.programme(conv), "at": _now().isoformat(), "state": "waiting",
-        "learned_id": learned_id}}
+        "programme": programme or handover.programme(conv), "at": _now().isoformat(), "state": "waiting",
+        "learned_id": learned_id, "source": source if source in SOURCES else "bot"}}
     flag_modified(conv, "bot_data")
+
+
+def ask_if_question(db: Session, conv, said: Optional[str], lang: str, *, voice: bool = False,
+                    source: str = "bot", programme: Optional[str] = None, strict: bool = False) -> bool:
+    """
+    A question left for a person also goes to Claude for a draft (1 Jan 2027): typed text only
+    (a voice transcript can be wrong), and only a question. `strict` asks for a real question
+    (real_question), for a message that mainly asks for a person. True if queued.
+    """
+    from src.services.onboarding_bot import looks_like_question
+    said = (said or "").strip()
+    if voice or not said or not on(db):
+        return False
+    if not (real_question(said) if strict else looks_like_question(said)):
+        return False
+    ask(db, conv, said, lang, source=source, programme=programme)
+    return True
 
 
 RULES = """RULES (Eko's, never break them):
@@ -151,11 +217,21 @@ RULES = """RULES (Eko's, never break them):
 - Do not invent facts. If the facts below do not answer it, or it needs a person (a complaint, their own case, money already paid), set can_answer to false."""
 
 
+def _programme_line(programme: Optional[str]) -> str:
+    if programme == UNKNOWN:
+        # A chat no campaign brought (1 Jan 2027): we do not know what they came for.
+        return ("Which programme they are in is NOT known (they did not come from one of our campaigns). Answer "
+                "only with general facts about Eko that are true for every programme, and never give a figure "
+                "for one programme as if it were theirs; if the answer depends on the programme, set can_answer "
+                "to false.")
+    return f"They are in the { {'esaf': 'ESAF', 'hdfc': 'HDFC Bank CSP'}.get(programme, 'SBI') } flow."
+
+
 def prompt(item: dict) -> str:
     from src.services import eko_knowledge as ek
     faq = "\n".join(f"- {f['question']} → {f['answer'].get('en') or f['answer'].get('hinglish')}" for f in ek.FAQ)
     lang = item.get("lang") or "hi"
-    return f"""You answer one WhatsApp question for Eko India Financial Services. The person may become an Eko Kiosk Operator and open an SBI Customer Service Point (CSP), or, if they cannot invest, an ESAF Small Finance Bank banking agent. They are in the { {"esaf": "ESAF", "hdfc": "HDFC Bank CSP"}.get(item.get("programme"), "SBI") } flow. Eko's WhatsApp bot could not answer this question, so you answer it.
+    return f"""You answer one WhatsApp question for Eko India Financial Services. The person may become an Eko Kiosk Operator and open an SBI Customer Service Point (CSP), or, if they cannot invest, an ESAF Small Finance Bank banking agent. {_programme_line(item.get("programme"))} Eko's WhatsApp bot could not answer this question, so you answer it.
 
 {RULES}
 
@@ -191,15 +267,58 @@ def asked_today(db: Session) -> int:
     for conv in db.query(WhatsAppConversation).all():
         a = (conv.bot_data or {}).get("claude_ask") or {}
         done = _iso(a.get("drafted_at") or a.get("answered_at") or a.get("left_at"))
-        if a.get("state") in ("draft", "answered", "left") and done and done.date() == today:
+        # A wait that ran out (expire_waits) never reached Claude: not counted.
+        if a.get("state") in ("draft", "answered", "left") and not a.get("expired") and done and done.date() == today:
             n += 1
     return n
+
+
+def _why_not_sendable(db: Session, conv, a: dict, now: datetime) -> Optional[str]:
+    """Why a waiting question can never be sent to Claude now; None while it still can."""
+    from src.services import tickets
+    at = _iso(a.get("at"))
+    last_in = conv.last_inbound_at
+    last_in = last_in.replace(tzinfo=timezone.utc) if last_in and last_in.tzinfo is None else last_in
+    if not at or now - at > WAIT:
+        return f"Not answered by Claude within {int(WAIT.total_seconds() // 3600)} hours: left with the team"
+    if not last_in or now - last_in > WINDOW:
+        return "WhatsApp's 24-hour window closed before Claude answered: left with the team"
+    if not conv.needs_attention or not tickets.open_ticket(db, conv.phone):
+        return "A person answered it first"
+    return None
+
+
+def expire_waits(db: Session, now: Optional[datetime] = None) -> int:
+    """
+    A question that can no longer reach Claude (older than WAIT, the WhatsApp window closed,
+    or the ticket solved first) is moved from "waiting" to "left", with left_at and why, so it
+    never sits as "waiting" for ever (1 Jan 2027: one had waited since 20 Nov) and the team
+    sees Claude did not answer it. Idempotent: only "waiting" ones move. Returns how many.
+    """
+    from src.models.inbox import WhatsAppConversation
+    now = now or _now()
+    moved = 0
+    for conv in db.query(WhatsAppConversation).all():
+        a = (conv.bot_data or {}).get("claude_ask")
+        if not isinstance(a, dict) or a.get("state") != "waiting":
+            continue
+        why = _why_not_sendable(db, conv, a, now)
+        if why is None:
+            continue
+        conv.bot_data = {**conv.bot_data, "claude_ask": {**a, "state": "left", "why": why[:300],
+                                                         "left_at": now.isoformat(), "expired": True}}
+        flag_modified(conv, "bot_data")
+        moved += 1
+    if moved:
+        db.commit()
+    return moved
 
 
 def pending_questions(db: Session) -> List[dict]:
     """The questions waiting for Claude, each with its prompt."""
     from src.models.inbox import WhatsAppConversation
-    from src.services import tickets
+    # First, the waits that ran out leave "waiting" (also with the switch off or no room left).
+    expire_waits(db)
     if not on(db):
         return []
     from src.services import claude_budget
@@ -214,9 +333,7 @@ def pending_questions(db: Session) -> List[dict]:
         a = (conv.bot_data or {}).get("claude_ask")
         if not a or a.get("state") != "waiting":
             continue
-        at, last_in = _iso(a.get("at")), conv.last_inbound_at
-        last_in = last_in.replace(tzinfo=timezone.utc) if last_in and last_in.tzinfo is None else last_in
-        if not at or now - at > WAIT or not last_in or now - last_in > WINDOW or not tickets.open_ticket(db, conv.phone):
+        if _why_not_sendable(db, conv, a, now) is not None:
             continue
         from src.services import template_workers
         task = template_workers.WorkerTask(
@@ -356,6 +473,83 @@ def ingest(db: Session, ask_id: str, claude_output: str) -> dict:
     flag_modified(conv, "bot_data")
     db.commit()
     return {"id": ask_id, "done": True, "draft": True}
+
+
+# --- How Claude answers are doing, for the Agent quality page (1 Jan 2027) -----------------
+
+# A ticket whose question is not one Claude could take: a file, documents, a voice note...
+_NOT_FOR_CLAUDE = ("Documents uploaded", "Unsafe file blocked", "Could not give a usable PIN", "Voice note",
+                   "Clarify:", "Sent a file in the chat", "Call this lead", "Wants the District Coordinator")
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def stats(db: Session, now: Optional[datetime] = None) -> dict:
+    """
+    Counts only, no names, numbers or words: questions asked to Claude (today, last 7 days),
+    drafts made, drafts a person sent, questions left unanswered, those waiting now, and
+    questions left for the team in the last 7 days. From each chat's claude_ask (its latest
+    question), the tickets and claude_budget. `warning` when questions were left for the team
+    in the last 7 days but none went to Claude.
+    """
+    from src.models.inbox import AttentionTicket, WhatsAppConversation
+    from src.services import claude_budget
+    from src.services.onboarding_bot import looks_like_question
+    now = now or _now()
+    today = now.astimezone(IST).date()
+    week_ago = now - timedelta(days=7)
+
+    def window(v):
+        d = _iso(v)
+        if d is None:
+            return None, None
+        return d.astimezone(IST).date() == today, d >= week_ago
+
+    counts = {k: {"today": 0, "week": 0} for k in ("asked", "drafts", "sent", "left", "expired")}
+    by_source: Dict[str, int] = {}
+    waiting = 0
+    for conv in db.query(WhatsAppConversation).all():
+        a = (conv.bot_data or {}).get("claude_ask")
+        if not isinstance(a, dict):
+            continue
+        state = a.get("state")
+        if state == "waiting":
+            waiting += 1
+        stamps = {"asked": a.get("at"), "drafts": a.get("drafted_at"),
+                  "sent": a.get("answered_at") if state == "answered" else None,
+                  "left": a.get("left_at") if state == "left" else None,
+                  "expired": a.get("left_at") if state == "left" and a.get("expired") else None}
+        for key, stamp in stamps.items():
+            is_today, in_week = window(stamp)
+            if in_week:
+                counts[key]["week"] += 1
+                counts[key]["today"] += 1 if is_today else 0
+        if window(a.get("at"))[1]:
+            src = a.get("source") if a.get("source") in SOURCES else "bot"
+            by_source[src] = by_source.get(src, 0) + 1
+
+    left_for_team = reused = 0
+    for t in db.query(AttentionTicket).filter(AttentionTicket.raised_at >= week_ago).all():
+        if t.resolved_by == BY:
+            reused += 1          # a learned answer of Claude's, given by the bot itself
+            continue
+        if t.resolved_by == "bot":
+            continue
+        q = (t.question or "").strip()
+        if q and not q.startswith(_NOT_FOR_CLAUDE) and looks_like_question(q):
+            left_for_team += 1
+    budget = claude_budget.summary(db)
+    return {
+        "on": on(db), "asked": counts["asked"], "drafts": counts["drafts"], "sent": counts["sent"],
+        "left": counts["left"], "expired": counts["expired"], "waiting": waiting,
+        "left_for_team_week": left_for_team, "reused_week": reused,
+        "by_source": [{"source": k, "label": SOURCES[k], "count": v}
+                      for k, v in sorted(by_source.items(), key=lambda kv: -kv[1])],
+        "budget": {"questions_today": budget["today_ist"]["by_kind"].get("question", 0),
+                   "calls_today": budget["today_ist"]["calls"], "per_day": budget["limits"]["per_day"],
+                   "room_now": budget["room_now"]},
+        "limits": {"per_run": PER_RUN, "per_day": PER_DAY, "wait_hours": int(WAIT.total_seconds() // 3600)},
+        "warning": left_for_team > 0 and counts["asked"]["week"] == 0,
+    }
 
 
 def draft_of(conv) -> Optional[dict]:

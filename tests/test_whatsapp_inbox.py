@@ -6383,3 +6383,185 @@ def test_int_hdfc_is_a_disposition_that_moves_the_programme(db):
     handover.record(db, c, "int_hdfc", "test@eko.in")
     db.commit()
     assert handover.programme(conv(db)) == "hdfc"
+
+
+# --- More hard questions reach Claude for a draft; none get stuck (1 Jan 2027) ------------
+
+def _at_invest(db):
+    tap_campaign(db)
+    say(db, SERVED_PIN)
+    qualify(db)
+    assert conv(db).bot_step == onboarding_bot.AWAIT_INVEST
+
+
+def test_a_question_in_a_paused_chat_gets_a_claude_draft_and_nothing_is_sent(db):
+    # The 17 Dec 2026 case: a campaign chat at the investment question, bot paused, their own
+    # words flagged for the team, and no claude_ask at all. Now Claude is asked too.
+    from src.services import claude_answers, tickets
+    _at_invest(db)
+    c = conv(db)
+    c.bot_paused = True
+    db.commit()
+    count = len(StubMeta.sent)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    c = conv(db)
+    assert len(StubMeta.sent) == count                     # the bot stays quiet
+    assert c.needs_attention and c.attention_reason == "Kya aap Sunday ko bhi baat karte ho?"
+    assert tickets.open_ticket(db, PHONE) is not None
+    ask = c.bot_data["claude_ask"]
+    assert ask["state"] == "waiting" and ask["source"] == "bot_paused" and ask["programme"] == "sbi"
+    waiting = claude_answers.pending(db)
+    assert [w["id"] for w in waiting] == [ask["id"]]
+    done = claude_answers.ingest(db, ask["id"], _claude_json(can_answer=True, answer="Haan ji, Sunday ko bhi likhiye."))
+    assert done["draft"] and len(StubMeta.sent) == count   # a draft for the team, never sent by Claude
+    assert conv(db).bot_data["claude_ask"]["state"] == "draft"
+
+
+def test_a_paused_chat_sends_no_plain_reply_or_voice_note_to_claude(db, heard):
+    _at_invest(db)
+    c = conv(db)
+    c.bot_paused = True
+    db.commit()
+    say(db, "ok")
+    assert "claude_ask" not in (conv(db).bot_data or {})
+    heard.update(text="Kya aap Sunday ko bhi baat karte ho", language="hi")
+    _voice(db, "v-paused")
+    c = conv(db)
+    assert c.needs_attention and c.attention_reason.startswith("Kya aap Sunday")
+    assert "claude_ask" not in (c.bot_data or {})          # a transcript can be wrong: a person listens
+
+
+def test_a_switched_off_bot_also_sends_its_questions_to_claude(db):
+    _at_invest(db)
+    onboarding_bot.save_settings(db, False, ["Interested"])
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    assert conv(db).bot_data["claude_ask"]["source"] == "bot_paused"
+
+
+def test_a_question_at_the_investment_step_keeps_its_claude_ask_after_the_pacing_write(db, monkeypatch):
+    monkeypatch.setattr(onboarding_bot, "FALLBACK_GAP", timedelta(0))
+    _at_invest(db)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    first = conv(db).bot_data["claude_ask"]
+    assert first["state"] == "waiting" and first["source"] == "bot"
+    # Past the questions-in-a-row limit the bot goes quiet, but every question still reaches Claude.
+    monkeypatch.setattr(onboarding_bot, "MAX_QUESTION_STREAK", 1)
+    say(db, "Kya holiday par bhi office khula rehta hai?")
+    second = conv(db).bot_data["claude_ask"]
+    assert second["id"] != first["id"] and "holiday" in second["question"] and second["state"] == "waiting"
+
+
+def test_tapping_the_campaign_button_again_keeps_the_question_waiting_for_claude(db):
+    from src.services import claude_answers
+    _at_invest(db)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    ask = conv(db).bot_data["claude_ask"]
+    tap_campaign(db)                                      # starts the questions over
+    c = conv(db)
+    assert c.bot_data["claude_ask"] == ask and c.needs_attention
+    assert [w["id"] for w in claude_answers.pending(db)] == [ask["id"]]
+
+
+def test_a_chat_not_from_a_campaign_is_left_alone_unless_already_with_the_team(db):
+    from src.services import claude_answers, tickets
+    db.query(WhatsAppCampaignRecipient).delete()          # no campaign ever reached this number
+    db.commit()
+    say(db, "What is the timing of your office tomorrow?")   # another team's chat
+    c = conv(db)
+    assert not c.needs_attention and "claude_ask" not in (c.bot_data or {})
+    assert tickets.open_ticket(db, PHONE) is None and StubMeta.sent == []
+    # Left with DISHA's team earlier: a typed question gets a ticket and a Claude draft, nothing sent.
+    c.needs_attention, c.attention_reason = True, "Marked earlier"
+    db.commit()
+    say(db, "Can I open the counter in my brother's shop?")
+    c = conv(db)
+    assert StubMeta.sent == []
+    assert c.attention_reason == "Can I open the counter in my brother's shop?"
+    assert tickets.open_ticket(db, PHONE) is not None
+    ask = c.bot_data["claude_ask"]
+    assert ask["source"] == "not_campaign" and ask["programme"] == claude_answers.UNKNOWN
+    assert "campaign" not in c.bot_data and "campaign_lang" not in c.bot_data
+    prompt = claude_answers.pending(db)[0]["prompt"]
+    assert "NOT known" in prompt and "can_answer" in prompt and "They are in the SBI flow" not in prompt
+    say(db, "thanks")                                    # not a question: nothing new for Claude
+    assert conv(db).bot_data["claude_ask"]["id"] == ask["id"]
+
+
+def test_a_wait_that_ran_out_is_left_with_the_team_once_and_not_counted(db):
+    from src.services import claude_answers
+    _at_invest(db)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    c = conv(db)
+    old = (inbox.now() - claude_answers.WAIT - timedelta(minutes=1)).isoformat()
+    c.bot_data = {**c.bot_data, "claude_ask": {**c.bot_data["claude_ask"], "at": old}}
+    db.commit()
+    assert claude_answers.pending_questions(db) == []
+    a = conv(db).bot_data["claude_ask"]
+    assert a["state"] == "left" and a["expired"] is True and a["left_at"] and "6 hours" in a["why"]
+    assert claude_answers.asked_today(db) == 0             # it never reached Claude
+    assert claude_answers.expire_waits(db) == 0            # idempotent
+    assert conv(db).bot_data["claude_ask"]["left_at"] == a["left_at"]
+    assert conv(db).needs_attention                        # still the team's
+
+
+def test_a_wait_is_left_when_the_window_closed_or_a_person_answered_first(db):
+    from src.services import claude_answers, tickets
+    _at_invest(db)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    tickets.resolve(db, PHONE, "admin@eko.co.in")
+    c = conv(db)
+    c.needs_attention = False
+    db.commit()
+    assert claude_answers.expire_waits(db) == 1
+    assert "person answered" in conv(db).bot_data["claude_ask"]["why"]
+    # The 24-hour window closed while it waited.
+    c = conv(db)
+    c.needs_attention = True
+    c.bot_data = {**c.bot_data, "claude_ask": {**c.bot_data["claude_ask"], "state": "waiting",
+                                                 "at": inbox.now().isoformat()}}
+    c.last_inbound_at = inbox.now() - timedelta(hours=24)
+    db.commit()
+    tickets.raise_or_update(db, c)
+    db.commit()
+    assert claude_answers.pending_questions(db) == []
+    assert "window closed" in conv(db).bot_data["claude_ask"]["why"]
+
+
+def test_real_question_tells_a_question_from_a_call_request():
+    from src.services import claude_answers
+    assert not claude_answers.real_question("call me")
+    assert not claude_answers.real_question("I want to talk to a person")
+    assert not claude_answers.real_question("Can someone call me?")
+    assert not claude_answers.real_question("link nahi khul raha, bahut problem ho rahi hai")
+    assert claude_answers.real_question("Call me, what documents are needed?")
+    assert claude_answers.real_question("mujhe call karo, kitna paisa lagega")
+    assert claude_answers.real_question("फॉर्म कब तक अप्रूव होगा")
+
+
+def test_the_agent_quality_page_counts_claudes_answers(db, client):
+    from src.services import claude_answers
+    r = client.get("/api/v1/inbox/claude-answers")
+    assert r.status_code == 200
+    s = r.json()
+    assert s["asked"] == {"today": 0, "week": 0} and s["waiting"] == 0 and s["warning"] is False
+    # A question left for the team with Claude switched off: the warning shows.
+    from src.services import agent_controls
+    agent_controls.set_agent(db, "claude_answers", False, "admin@eko.co.in")
+    _at_invest(db)
+    say(db, "Kya aap Sunday ko bhi baat karte ho?")
+    s = client.get("/api/v1/inbox/claude-answers").json()
+    assert s["on"] is False and s["left_for_team_week"] == 1 and s["asked"]["week"] == 0 and s["warning"] is True
+    # On again: asked, drafted, sent by a person.
+    agent_controls.set_agent(db, "claude_answers", True, "admin@eko.co.in")
+    say(db, "Kya holiday par bhi office khula rehta hai?")
+    s = client.get("/api/v1/inbox/claude-answers").json()
+    assert s["waiting"] == 1 and s["asked"]["today"] == 1 and s["warning"] is False
+    assert s["by_source"][0]["source"] == "bot"
+    ask_id = claude_answers.pending(db)[0]["id"]
+    claude_answers.ingest(db, ask_id, _claude_json(can_answer=True, answer="Haan ji, holiday par bhi likhiye."))
+    claude_answers.send_draft(db, conv(db), "admin@eko.co.in")
+    s = client.get("/api/v1/inbox/claude-answers").json()
+    assert s["drafts"]["week"] == 1 and s["sent"]["week"] == 1 and s["waiting"] == 0 and s["left"]["week"] == 0
+    assert s["budget"]["questions_today"] == 1
+    text = r.text + client.get("/api/v1/inbox/claude-answers").text
+    assert PHONE not in text and PHONE.lstrip("+") not in text and "Ravi" not in text and "holiday" not in text

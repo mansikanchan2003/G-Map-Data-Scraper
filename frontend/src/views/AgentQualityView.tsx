@@ -7,7 +7,8 @@ import {
   cleanUp, fetchAudit, fetchRetention, saveRetention, type AuditRow, type RetentionState,
   deleteDocument, deletePersonsDocuments, fetchStoredDocuments, type StoredDocuments,
   acceptPatch, dismissPatch, fetchAgentQuality, fetchAgentRun, fetchAgentRuns, fetchControls, fetchCopyTrial, fetchGolden,
-  fetchLearning, fetchSources, setSwitch, startCopyTrial, tryReply, undoPatch,
+  fetchLearning, fetchSources, setSwitch, startCopyTrial, tryReply, undoPatch, fetchClaudeAnswers,
+  type ClaudeAnswersStats,
   type AgentQuality, type AgentRun, type ContextChunk, type Controls, type CopyTrial, type Draft, type GateReport,
   type BotAction, type GoldenHistory, type Learning, type Patch, type Reading, type SourceRow,
 } from '../api/agents';
@@ -533,6 +534,120 @@ const GoldenCard: React.FC<{ g: GoldenHistory }> = ({ g }) => {
   );
 };
 
+
+// --- Claude answers: hard inbox questions drafted by Claude CLI (1 Jan 2027) -----------
+// Claude never writes to anyone (AGM-F07): every answer is a draft a person sends or drops.
+// Counts only, no names or numbers.
+
+const CLAUDE_TILES: { key: 'asked' | 'drafts' | 'sent' | 'left'; label: string; icon: string; color: string; note: string }[] = [
+  { key: 'asked', label: 'Asked to Claude', icon: 'forum', color: 'var(--ag-1)', note: 'questions sent for a draft' },
+  { key: 'drafts', label: 'Drafts made', icon: 'edit_note', color: '#a78bfa', note: 'answers waiting for a person' },
+  { key: 'sent', label: 'Sent by a person', icon: 'send', color: 'var(--st-good)', note: 'read, maybe edited, then sent' },
+  { key: 'left', label: 'Left unanswered', icon: 'do_not_disturb_on', color: 'var(--st-warn)', note: 'Claude could not, or ran out of time' },
+];
+
+const ClaudeAnswersCard: React.FC = () => {
+  const [s, setS] = useState<ClaudeAnswersStats | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { fetchClaudeAnswers().then(setS).catch(e => setErr(e.message)); }, []);
+  if (err) return null;
+  const funnelMax = Math.max(s?.asked.week ?? 0, 1);
+  const sourceMax = Math.max(...(s?.by_source || []).map(x => x.count), 1);
+  return (
+    <Card title="Claude answers for hard questions" icon="auto_awesome"
+      sub={<>Questions the bot could not answer go to Claude CLI for a <b className="text-slate-300">draft</b>; a person reads it and sends it. Nothing goes out by itself.</>}
+      right={s && (
+        <div className="flex flex-wrap items-center gap-2">
+          {s.warning && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border"
+              style={{ color: 'var(--st-warn)', borderColor: 'color-mix(in srgb, var(--st-warn) 45%, transparent)', background: 'color-mix(in srgb, var(--st-warn) 12%, transparent)' }}
+              title="Questions were left for the team in the last 7 days, but none went to Claude">
+              <Icon name="warning" className="text-[15px]" />{s.left_for_team_week} left for the team · none to Claude
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border"
+            style={{ color: s.on ? 'var(--st-good)' : 'var(--st-bad)', borderColor: `color-mix(in srgb, ${s.on ? 'var(--st-good)' : 'var(--st-bad)'} 45%, transparent)`,
+              background: `color-mix(in srgb, ${s.on ? 'var(--st-good)' : 'var(--st-bad)'} 12%, transparent)` }}>
+            <Icon name={s.on ? 'toggle_on' : 'toggle_off'} className="text-[16px]" />{s.on ? 'Switched on' : 'Switched off'}
+          </span>
+        </div>
+      )}>
+      {!s ? <div className="h-28 rounded-xl bg-slate-800/40 animate-pulse" /> : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {CLAUDE_TILES.map(t => (
+              <div key={t.key} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+                  <span className="h-6 w-6 rounded-md flex items-center justify-center" style={{ background: `color-mix(in srgb, ${t.color} 18%, transparent)`, color: t.color }}>
+                    <Icon name={t.icon} className="text-[15px]" />
+                  </span>{t.label}
+                </div>
+                <div className="flex items-baseline gap-1.5 mt-1.5">
+                  <span className="text-[26px] leading-none font-semibold tabular-nums text-slate-100">{num(s[t.key].today)}</span>
+                  <span className="text-[11px] text-slate-500">today</span>
+                </div>
+                <div className="text-[11.5px] text-slate-400 mt-1"><b className="tabular-nums text-slate-200">{num(s[t.key].week)}</b> in the last 7 days</div>
+                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                  {t.key === 'left' && s.expired.week ? `${s.expired.week} timed out after ${s.limits.wait_hours} h` : t.note}
+                </div>
+              </div>
+            ))}
+            <div className="rounded-xl border p-3.5 col-span-2 lg:col-span-1"
+              style={{ borderColor: 'color-mix(in srgb, var(--ag-4) 40%, transparent)', background: 'color-mix(in srgb, var(--ag-4) 9%, transparent)' }}>
+              <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+                <span className="h-6 w-6 rounded-md flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--ag-4) 20%, transparent)', color: 'var(--ag-4)' }}>
+                  <Icon name="hourglass_top" className="text-[15px]" />
+                </span>Waiting now
+              </div>
+              <div className="text-[26px] leading-none font-semibold tabular-nums text-slate-100 mt-1.5">{num(s.waiting)}</div>
+              <div className="text-[11.5px] text-slate-400 mt-1">for Claude's next run</div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">up to {s.limits.per_run} a minute · {s.limits.per_day} a day</div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5">
+              <div className="text-[12px] font-semibold text-slate-300 mb-2.5 flex items-center gap-1.5"><Icon name="filter_alt" className="text-[16px] text-slate-500" />Last 7 days, from question to answer</div>
+              {([['Asked', s.asked.week, 'var(--ag-1)'], ['Drafted', s.drafts.week, '#a78bfa'], ['Sent by a person', s.sent.week, 'var(--st-good)'],
+                ['Left unanswered', s.left.week, 'var(--st-warn)']] as [string, number, string][]).map(([label, v, color]) => (
+                <div key={label} className="flex items-center gap-2 py-1">
+                  <span className="w-32 shrink-0 text-[11.5px] text-slate-400">{label}</span>
+                  <div className="flex-1 h-2.5 rounded-full bg-slate-800/70 overflow-hidden">
+                    <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(100, (v / funnelMax) * 100)}%`, minWidth: v ? 6 : 0, background: color }} />
+                  </div>
+                  <span className="w-8 text-right text-[12px] tabular-nums text-slate-200">{v}</span>
+                </div>
+              ))}
+              <div className="mt-2 pt-2 border-t border-slate-800 grid grid-cols-2 gap-2 text-[11.5px]">
+                <div className="text-slate-400"><Icon name="support_agent" className="text-[14px] align-[-3px] mr-1 text-slate-500" />Left for the team: <b className="tabular-nums text-slate-200">{s.left_for_team_week}</b></div>
+                <div className="text-slate-400"><Icon name="school" className="text-[14px] align-[-3px] mr-1 text-slate-500" />Answered by the bot from Claude's learned answers: <b className="tabular-nums text-slate-200">{s.reused_week}</b></div>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5">
+              <div className="text-[12px] font-semibold text-slate-300 mb-2.5 flex items-center gap-1.5"><Icon name="alt_route" className="text-[16px] text-slate-500" />Where the questions came from (7 days)</div>
+              {s.by_source.length === 0 ? (
+                <div className="text-[12px] text-slate-500 py-3">No question went to Claude in the last 7 days.</div>
+              ) : s.by_source.map(x => (
+                <div key={x.source} className="flex items-center gap-2 py-1">
+                  <span className="flex-1 min-w-0 truncate text-[11.5px] text-slate-400" title={x.label}>{x.label}</span>
+                  <div className="w-28 h-2 rounded-full bg-slate-800/70 overflow-hidden shrink-0">
+                    <div className="h-full rounded-full" style={{ width: `${(x.count / sourceMax) * 100}%`, background: 'var(--ag-1)' }} />
+                  </div>
+                  <span className="w-6 text-right text-[12px] tabular-nums text-slate-200">{x.count}</span>
+                </div>
+              ))}
+              <div className="mt-2 pt-2 border-t border-slate-800 text-[11.5px] text-slate-400">
+                <Icon name="data_usage" className="text-[14px] align-[-3px] mr-1 text-slate-500" />
+                Claude calls today: <b className="tabular-nums text-slate-200">{s.budget.calls_today}</b> of {s.budget.per_day}
+                {' '}({s.budget.questions_today} for questions) · room now: <b className="tabular-nums text-slate-200">{s.budget.room_now}</b>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};
 
 const ago = (iso: string | null) => {
   if (!iso) return '';
@@ -1269,6 +1384,8 @@ export const AgentQualityView: React.FC<{ can?: (t: NavTab) => boolean; isAdmin?
         </section>
 
         {sources.length > 0 && <Freshness rows={sources} />}
+
+        <ClaudeAnswersCard />
 
         {q && (
           <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
