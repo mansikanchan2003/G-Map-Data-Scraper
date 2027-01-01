@@ -100,6 +100,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'jobs', label: 'Jobs Monitor', icon: 'sync' },
     { id: 'config', label: 'Configuration', icon: 'tune' },
     { id: 'whatsapp-inbox', label: 'Inbox', icon: 'forum' },
+    // Bot rules, the harness (1 Jan 2027): what the bot, reminders and template agents keep to.
+    { id: 'harness', label: 'Bot Rules', icon: 'verified_user' },
     { id: 'applications', label: 'Applications', icon: 'assignment_ind' },
     { id: 'dispositions', label: 'Dispositions', icon: 'fact_check' },
     { id: 'whatsapp-campaign', label: 'WhatsApp Campaign', icon: 'campaign' },

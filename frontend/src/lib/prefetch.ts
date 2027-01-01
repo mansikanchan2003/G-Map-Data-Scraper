@@ -40,6 +40,7 @@ const CHUNKS: Partial<Record<NavTab, () => Promise<unknown>>> = {
   'whatsapp-insights': () => import('../views/CampaignInsightsView'),
   'whatsapp-history': () => import('../views/WhatsAppHistoryView'),
   'whatsapp-inbox': () => import('../views/InboxView'),
+  harness: () => import('../views/HarnessView'),
   applications: () => import('../views/ApplicationsView'),
   dispositions: () => import('../views/DispositionsView'),
   'agent-quality': () => import('../views/AgentQualityView'),

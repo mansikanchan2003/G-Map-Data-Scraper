@@ -4,7 +4,7 @@ import { TicketsButton } from './TicketsButton';
 import { ChatLauncher } from './DishaChat';
 import type { Theme } from '../hooks/useTheme';
 
-export type NavTab = 'dashboard' | 'businesses' | 'jobs' | 'config' | 'whatsapp-campaign' | 'whatsapp-templates' | 'whatsapp-studio' | 'whatsapp-insights' | 'whatsapp-history' | 'whatsapp-inbox' | 'applications' | 'dispositions' | 'agent-quality' | 'partners' | 'approvals' | 'dc-data';
+export type NavTab = 'dashboard' | 'businesses' | 'jobs' | 'config' | 'whatsapp-campaign' | 'whatsapp-templates' | 'whatsapp-studio' | 'whatsapp-insights' | 'whatsapp-history' | 'whatsapp-inbox' | 'harness' | 'applications' | 'dispositions' | 'agent-quality' | 'partners' | 'approvals' | 'dc-data';
 
 interface HeaderProps {
   activeTab: NavTab;
@@ -59,6 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
     'whatsapp-insights': { section: 'whatsapp', sub: 'campaign insights' },
     'whatsapp-history': { section: 'whatsapp', sub: 'history' },
     'whatsapp-inbox': { section: 'whatsapp', sub: 'inbox' },
+    harness: { section: 'whatsapp', sub: 'bot rules' },
     applications: { section: 'whatsapp', sub: 'applications' },
     dispositions: { section: 'whatsapp', sub: 'dispositions' },
     'agent-quality': { section: 'operations', sub: 'agent quality' },

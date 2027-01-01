@@ -61,6 +61,44 @@ export interface ChatCard {
   agent?: Omit<ChatAgent, 'workers'> & { workers: string[] };
   screen?: ChatScreen;
   rank?: ChatRank;
+  /** Change it by chat (1 Jan 2027; services/chat_changes): a preview to Apply, or why it cannot be. */
+  change?: ChatChange;
+}
+
+export interface ChangeRow { key?: string; label: string; before: string; after: string }
+export interface ChangeConflict {
+  message: string; rule?: string | null; rule_id?: string | null; layer?: string | null; layer_label?: string;
+  field?: string | null; value?: string | null;
+}
+export interface ChangeFired { rule_id: string; layer: string; layer_label?: string; title: string; found: string }
+/** What a change card shows. proposal: before → after with Apply / Skip, later Undo; blocked: the rule that
+ * wins; refused / locked: who may; problem: what DISHA could not read; harness: the bot's rules, or a test. */
+export interface ChatChange {
+  kind: 'proposal' | 'blocked' | 'refused' | 'locked' | 'problem' | 'harness';
+  id?: string | null;
+  action?: string;
+  title?: string;
+  status?: 'proposed' | 'demo' | 'applied' | 'undone' | 'skipped';
+  summary?: string | null;
+  changes?: ChangeRow[];
+  notes?: string[];
+  can_undo?: boolean;
+  open_tab?: NavTab | null;
+  refusal?: string | null;
+  text?: string;
+  conflicts?: ChangeConflict[];
+  note?: string;
+  layer?: string;
+  tab?: NavTab;
+  view?: 'rules' | 'test' | 'blocked';
+  version?: number;
+  mine?: { key: string; label: string; value: string }[];
+  locked?: { layer: string; label: string; count: number; titles: string[] }[];
+  effective?: { quiet_hours: string; max_nudges_per_day: number | null; max_reply_chars: number };
+  direction?: 'outgoing' | 'incoming';
+  escalate?: boolean;
+  final_text?: string | null;
+  fired?: ChangeFired[];
 }
 
 export interface ClaudeState {
@@ -128,3 +166,29 @@ export const confirmSwitch = (kind: 'agent' | 'context', key: string, on: boolea
     method: 'POST',
     body: JSON.stringify({ kind, key, on }),
   });
+
+/** Apply or skip a change DISHA proposed; the server checks the person's rights again. */
+export const decideChange = (id: string, decision: 'apply' | 'skip') =>
+  call<{ change: ChatChange; card: ChatCard }>(`/changes/${encodeURIComponent(id)}/decide`, {
+    method: 'POST', body: JSON.stringify({ decision }),
+  });
+
+/** Take back a change applied from the chat. */
+export const undoChange = (id: string) =>
+  call<{ change: ChatChange; card: ChatCard }>(`/changes/${encodeURIComponent(id)}/undo`, { method: 'POST' });
+
+/** A file dropped into the chat (a rulebook or FAQ sheet): DISHA reads it and proposes what it sets. */
+export const uploadToChat = async (file: File): Promise<ChatCard> => {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${base()}/uploads`, { method: 'POST', credentials: 'include', body: form });
+  if (!res.ok) {
+    let detail = `${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === 'string') detail = body.detail;
+    } catch { /* not JSON */ }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<ChatCard>;
+};

@@ -15,7 +15,7 @@ export const isDemo = (role?: string | null) => role === 'demo';
 /** The tabs a member has: the data, and nothing that exists to act. */
 const VIEW_ONLY_TABS: NavTab[] = [
   'dashboard', 'businesses', 'dc-data', 'partners', 'whatsapp-templates', 'whatsapp-history', 'whatsapp-insights', 'dispositions',
-  'agent-quality',
+  'agent-quality', 'harness',
 ];
 
 /**
@@ -25,6 +25,8 @@ const VIEW_ONLY_TABS: NavTab[] = [
  */
 export const canOpen = (role: string | null | undefined, tab: NavTab, allowed?: string[] | null): boolean => {
   if (tab === 'approvals') return role === 'admin';
+  // Bot rules (1 Jan 2027): also for an account given the Inbox, the same as the server's harness.HARNESS_TABS.
+  if (tab === 'harness' && allowed && allowed.length && role !== 'admin') return allowed.includes('harness') || allowed.includes('whatsapp-inbox');
   // Tabs the admin chose for an account are exactly what it sees, a view-only
   // one included (it still cannot change anything: the server refuses that).
   if (allowed && allowed.length && role !== 'admin') return allowed.includes(tab);

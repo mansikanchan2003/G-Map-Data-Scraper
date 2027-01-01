@@ -12,6 +12,7 @@ import { Inline, Markdown } from './Markdown';
 import type { ChatAgent, ChatCard, ChatLink, ChatItem, ChatRank, ChatScreen, ChatStat, ChatWorkerGroup, SwitchAction } from '../../api/chat';
 
 import { Icon } from './Icon';
+import { ChangeCard } from './ChangeCards';
 export { Icon };
 
 /** Gradient tiles with a white icon: the same in both themes, like the Dispositions headers. */
@@ -639,9 +640,12 @@ export function FollowUps({ items, onAsk }: { items: string[]; onAsk: (q: string
 
 /** The whole answer: text, then its card, then the action and links. Follow-ups and the source
  * label are drawn by the bubble around it (DishaChat). */
-export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onCancel }: {
+export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onCancel, onDecide, onUndo }: {
   card: ChatCard; done?: 'confirmed' | 'cancelled'; busy: boolean;
   onNavigate: (tab: NavTab) => void; onAsk: (q: string) => void; onConfirm: () => void; onCancel: () => void;
+  /** Change it by chat: Apply / Skip and Undo on a change card (components/chat/ChangeCards). */
+  onDecide?: (id: string, decision: 'apply' | 'skip') => Promise<void>;
+  onUndo?: (id: string) => Promise<void>;
 }) {
   const action = card.action && !card.action.noop ? card.action : null;
   const items = card.items || [];
@@ -665,6 +669,9 @@ export function AnswerBody({ card, done, busy, onNavigate, onAsk, onConfirm, onC
       {card.stat && !card.agent && <StatHero stat={card.stat} />}
       {body}
       <Extras card={card} />
+      {card.change && onDecide && onUndo && (
+        <ChangeCard change={card.change} onDecide={onDecide} onUndo={onUndo} onNavigate={onNavigate} />
+      )}
       {action && <SwitchConfirm action={action} done={done} busy={busy} onConfirm={onConfirm} onCancel={onCancel} />}
       {links.length > 0 && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">

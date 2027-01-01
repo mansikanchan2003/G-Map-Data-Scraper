@@ -30,6 +30,7 @@ const DcDataView = lazy(() => import('./views/DcDataView').then(m => ({ default:
 const ApplicationsView = lazy(() => import('./views/ApplicationsView').then(m => ({ default: m.ApplicationsView })));
 const DispositionsView = lazy(() => import('./views/DispositionsView').then(m => ({ default: m.DispositionsView })));
 const AgentQualityView = lazy(() => import('./views/AgentQualityView').then(m => ({ default: m.AgentQualityView })));
+const HarnessView = lazy(() => import('./views/HarnessView').then(m => ({ default: m.HarnessView })));
 const InboxView = lazy(() => import('./views/InboxView').then(m => ({ default: m.InboxView })));
 const WhatsAppHistoryView = lazy(() => import('./views/WhatsAppHistoryView').then(m => ({ default: m.WhatsAppHistoryView })));
 
@@ -68,7 +69,7 @@ export default function App() {
       if (hash === 'admin-approvals') hash = 'approvals';
       // 'approvals' is listed so the email link and a refresh land on the
       // queue; it still renders only for admins.
-      if (['businesses', 'jobs', 'config', 'dashboard', 'whatsapp-campaign', 'whatsapp-templates', 'whatsapp-studio', 'whatsapp-history', 'whatsapp-insights', 'whatsapp-inbox', 'applications', 'dispositions', 'agent-quality', 'partners', 'approvals', 'dc-data'].includes(hash)) {
+      if (['businesses', 'jobs', 'config', 'dashboard', 'whatsapp-campaign', 'whatsapp-templates', 'whatsapp-studio', 'whatsapp-history', 'whatsapp-insights', 'whatsapp-inbox', 'applications', 'dispositions', 'agent-quality', 'partners', 'approvals', 'dc-data', 'harness'].includes(hash)) {
         setActiveTab(hash as NavTab);
       }
     };
@@ -252,6 +253,7 @@ export default function App() {
             canMask={user.role === 'admin' || user.role === 'manager'} />}
           {shownTab === 'dispositions' && <DispositionsView readOnly={readOnly} can={can} />}
           {shownTab === 'agent-quality' && <AgentQualityView can={can} isAdmin={user.role === 'admin'} canAudit={user.role === 'admin' || user.role === 'manager'} />}
+          {shownTab === 'harness' && <HarnessView />}
           {shownTab === 'partners' && <PartnersView />}
           {shownTab === 'dc-data' && <DcDataView />}
 

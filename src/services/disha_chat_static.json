@@ -1550,6 +1550,14 @@
    "view_file": "frontend/src/views/InboxView.tsx"
   },
   {
+   "icon": "verified_user",
+   "id": "harness",
+   "label": "Bot Rules",
+   "section": "whatsapp",
+   "view": "HarnessView",
+   "view_file": "frontend/src/views/HarnessView.tsx"
+  },
+  {
    "icon": "assignment_ind",
    "id": "applications",
    "label": "Applications",
@@ -1652,6 +1660,12 @@
    "file": "frontend/src/views/DispositionsView.tsx",
    "name": "DispositionsView",
    "tab": "dispositions"
+  },
+  {
+   "doc": "Bot rules, the harness (1 Jan 2027): the rules every automatic message and agent keeps to. DISHA's",
+   "file": "frontend/src/views/HarnessView.tsx",
+   "name": "HarnessView",
+   "tab": "harness"
   },
   {
    "doc": "Every conversation with the business number, and the place to answer it.",

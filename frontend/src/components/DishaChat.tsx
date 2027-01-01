@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { NavTab } from './Header';
-import { askDisha, cachedSummary, chatQuestion, chatSummary, confirmSwitch, summaryAge } from '../api/chat';
+import { askDisha, cachedSummary, chatQuestion, chatSummary, confirmSwitch, decideChange, summaryAge, undoChange, uploadToChat } from '../api/chat';
 import type { ChatCard, ChatSummary, ClaudeState } from '../api/chat';
 import { AnswerBody, FollowUps, Icon, Text } from './chat/ChatCards';
 import { useVoice, VOICE_BROWSERS } from './chat/useVoice';
@@ -412,6 +412,10 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
       } else {
         setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, card, at: Date.now() }]);
         voiceRef.current?.say(card.text);
+        // A typed "yes" or "undo" applied or took back a change: the page it lives on refreshes.
+        if (card.change?.status === 'applied' || card.change?.status === 'undone') {
+          window.dispatchEvent(new CustomEvent('disha-chat-changed', { detail: card.change }));
+        }
         // "Open the inbox": the answer says it is opening, so it opens.
         if (card.intent === 'open' && card.links?.[0]) go(card.links[0].tab);
       }
@@ -456,6 +460,54 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
       setBusyId(null);
     }
   };
+  // Change it by chat (1 Jan 2027): Apply / Skip and Undo call the server, which checks the person's rights
+  // again; its answer replaces the card, so the card always shows what was saved.
+  const decide = async (m: Msg, id: string, decision: 'apply' | 'skip') => {
+    try {
+      const r = await decideChange(id, decision);
+      window.dispatchEvent(new CustomEvent('disha-chat-changed', { detail: r.change }));
+      setMsgs(ms => ms.map(x => x.id === m.id ? { ...x, card: r.card, text: r.card.text } : x));
+    } catch (e) {
+      setMsgs(ms => [...ms, { id: newId(), from: 'disha', error: true, at: Date.now(), text: `Nothing was changed: ${(e as Error).message}` }]);
+    }
+  };
+  const undoIt = async (m: Msg, id: string) => {
+    try {
+      const r = await undoChange(id);
+      window.dispatchEvent(new CustomEvent('disha-chat-changed', { detail: r.change }));
+      setMsgs(ms => ms.map(x => x.id === m.id ? { ...x, card: r.card, text: r.card.text } : x));
+    } catch (e) {
+      setMsgs(ms => [...ms, { id: newId(), from: 'disha', error: true, at: Date.now(), text: `It couldn’t be undone: ${(e as Error).message}` }]);
+    }
+  };
+  // A rulebook or FAQ sheet dropped into the chat: DISHA reads it and proposes what it sets.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const sendFile = async (file: File) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setMsgs(ms => [...ms, { id: newId(), from: 'me', text: `📎 ${file.name}`, at: Date.now() }]);
+    try {
+      const card = await uploadToChat(file);
+      setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, card, at: Date.now() }]);
+    } catch (e) {
+      setMsgs(ms => [...ms, { id: newId(), from: 'disha', error: true, at: Date.now(), text: `DISHA couldn’t read that file (${(e as Error).message}).` }]);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+  // Other pages ask through the chat (the Bot Rules page's "Change these by chat"): open it and ask.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const q = (e as CustomEvent<string>).detail;
+      if (typeof q !== 'string' || !q.trim()) return;
+      onOpenChange(true);
+      ask(q);
+    };
+    window.addEventListener('disha-chat-ask', onAsk);
+    return () => window.removeEventListener('disha-chat-ask', onAsk);
+  }, [ask, onOpenChange]);
   const cancel = (m: Msg) => setMsgs(ms => ms.map(x => x.id === m.id ? { ...x, done: 'cancelled' as const } : x));
   const stopWaiting = (m: Msg) => setMsgs(ms => ms.map(x => x.id === m.id ? { ...x, pending: undefined, cancelled: true, at: Date.now() } : x));
 
@@ -646,7 +698,8 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
                   <div className={`disha-bubble rounded-2xl rounded-tl-md border px-3.5 py-2.5 text-[13px] text-slate-200 ${m.card?.tier === 'claude' ? 'border-violet-700/50 disha-claude-card' : 'border-slate-700/60'}`}>
                     {m.card
                       ? <AnswerBody card={m.card} done={m.done} busy={busyId === m.id} onNavigate={go} onAsk={q => ask(q)}
-                          onConfirm={() => confirm(m)} onCancel={() => cancel(m)} />
+                          onConfirm={() => confirm(m)} onCancel={() => cancel(m)}
+                          onDecide={(id, d) => decide(m, id, d)} onUndo={id => undoIt(m, id)} />
                       : <Text text={m.text} />}
                     <div className="mt-1.5 -mb-1 flex justify-end">
                       <CopyButton text={m.card?.text || m.text} />
@@ -688,6 +741,17 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
               placeholder={limited ? 'Ask an instant question…' : 'Ask DISHA anything…'}
               className={`flex-1 resize-none bg-transparent py-1.5 text-[13.5px] text-slate-100 placeholder:text-slate-500 outline-none max-h-32 ${voice.listening && !shown ? 'hidden' : ''} ${voice.listening ? 'italic text-rose-200' : ''}`}
             />
+            <input ref={fileRef} type="file" className="hidden" aria-hidden="true" tabIndex={-1}
+              accept=".md,.txt,.docx,.pdf,.html,.htm,.csv,.xlsx,.xls,.json"
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); }} />
+            {!voice.listening && (
+              <button onClick={() => fileRef.current?.click()} disabled={sending}
+                title="Drop in a rulebook or FAQ sheet: DISHA reads it and shows the change before anything is saved"
+                aria-label="Attach a rulebook or FAQ file"
+                className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                <Icon name="attach_file" className="text-[19px]" />
+              </button>
+            )}
             {voice.supported && !voice.listening && (
               <button onClick={() => voice.setLang(voice.lang === 'hi-IN' ? 'en-IN' : 'hi-IN')}
                 title={`Speaking language: ${voice.lang === 'hi-IN' ? 'हिंदी (hi-IN)' : 'English (en-IN)'}. Tap to switch.`}
