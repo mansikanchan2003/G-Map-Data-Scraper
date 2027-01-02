@@ -159,6 +159,13 @@ export function createAvatar(canvas: HTMLCanvasElement, opts: AvatarOptions): Av
   // A computer without a graphics card draws WebGL on the processor (SwiftShader, llvmpipe, Basic Render):
   // there she is drawn lighter and at most 15 times a second, so the app around her stays quick.
   const soft = softwareGl(renderer);
+  // There the launcher bubble (the one that cannot be poked) is drawn as with reduced motion: a short burst of
+  // frames when her state changes, then no loop. It is on every page, and even at a low frame rate a
+  // software-drawn bubble keeps a processor core busy all the time (seen in the SaaS browser test, 2 Jan 2027),
+  // so a few open pages starve the rest of the computer. The open chat's header still moves.
+  const still = soft && !opts.pokeable;
+  opts = { ...opts, reduced: opts.reduced || still };
+  let stillFrames = 12;
   renderer.setPixelRatio(soft ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !soft; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -321,6 +328,7 @@ export function createAvatar(canvas: HTMLCanvasElement, opts: AvatarOptions): Av
     rings.forEach((r, i) => { const p = ((et * .7 + i * .5) % 1); r.visible = st === 'listening'; r.scale.setScalar(.9 + p * .8); (r.material as THREE.MeshBasicMaterial).opacity = (1 - p) * .6; r.lookAt(cam.position); });
     dots.forEach((d, i) => { d.visible = st === 'thinking'; const a = et * 2.4 + i * 2.09; d.position.set(Math.cos(a) * 1.15, 2.65 + Math.sin(et * 4 + i) * .06, Math.sin(a) * .5); });
     renderer.render(scene, cam);
+    if (still && --stillFrames <= 0) return;
     raf = requestAnimationFrame(loop);
   };
   const kick = () => { if (!raf && !disposed && visible && !document.hidden) { clock.getDelta(); raf = requestAnimationFrame(loop); } };
@@ -331,8 +339,8 @@ export function createAvatar(canvas: HTMLCanvasElement, opts: AvatarOptions): Av
   kick();
 
   return {
-    setState: s => { if (s !== state) { state = s; stateT = 0; } },
-    resize,
+    setState: s => { if (s !== state) { state = s; stateT = 0; stillFrames = 12; kick(); } },
+    resize: () => { resize(); if (still) { stillFrames = Math.max(stillFrames, 1); kick(); } },
     dispose: () => {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
