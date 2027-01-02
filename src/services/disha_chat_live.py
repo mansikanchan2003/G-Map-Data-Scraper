@@ -27,6 +27,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # Devanagari words for the live questions (keys without the nukta; disha_chat._plain applies).
 DEV = {
+    # 2 Jan 2027: "आज स्क्रैपिंग कितने बजे शुरू हुई", "होम क्या है", "ईसैफ क्या है"
+    "बजे": "baje", "टाइम": "time", "समय": "time", "कब": "kab", "चल": "chal", "चालू": "chalu", "होम": "home",
+    "ईसैफ": "esaf", "इसैफ": "esaf", "ईसैफ़": "esaf", "सैफ": "esaf", "एचडीएफसी": "hdfc", "एसबीआई": "sbi",
+    "एको": "eko", "इको": "eko", "ऐको": "eko", "टारा": "tara", "तारा": "tara", "गोल": "goal", "टारगेट": "target", "लक्ष्य": "goal",
     "आज": "aaj", "हफ्ते": "hafte", "हफ्ता": "hafta", "सप्ताह": "week", "महीने": "mahine", "महीना": "mahina",
     "जमा": "jama", "हुए": "hue", "हुई": "hui", "हुआ": "hua", "आए": "aaye", "आये": "aaye", "आईं": "aayi", "आई": "aayi",
     "आवेदन": "applications", "फॉर्म": "form", "फार्म": "form", "कियोस्क": "kiosk", "किओस्क": "kiosk",
@@ -115,7 +119,14 @@ _TYPO_ALIASES = {"leds": "leads", "led": "lead", "lede": "lead", "leeds": "leads
                  "kampain": "campaign", "documnets": "documents", "documnet": "document", "dokument": "document",
                  "aye": "aaye", "ayi": "aayi", "atka": "stuck", "atki": "stuck", "atke": "stuck", "phasa": "stuck",
                  "fasa": "stuck", "aadhar": "aadhaar", "adhar": "aadhaar", "adhaar": "aadhaar", "msg": "message",
-                 "msgs": "messages", "qualifies": "qualify", "qualifying": "qualify"}
+                 "msgs": "messages", "qualifies": "qualify", "qualifying": "qualify",
+                 # 2 Jan 2027: swapped letters
+                 "ledas": "leads", "laeds": "leads", "leasd": "leads", "temaplte": "template", "temaplate": "template",
+                 "tempalte": "template", "tamplate": "template", "aproved": "approved", "aprooved": "approved",
+                 "approvd": "approved", "dispostion": "disposition", "dispositon": "disposition",
+                 "disposion": "disposition", "dispostions": "dispositions", "scraaping": "scraping",
+                 "scarping": "scraping", "bussiness": "business", "busines": "business", "buisness": "business",
+                 "applicaton": "application", "aplication": "application", "campagin": "campaign"}
 
 
 def fix(ws: List[str], vocab: Set[str], known: Set[str] = frozenset()) -> List[str]:
@@ -340,6 +351,10 @@ def _scraping(db):
             di[span] += n
     districts.pop("", None)
     jobs = dict((st or "?", int(n)) for st, n in db.query(Job.status, func.count()).group_by(Job.status).all())
+    # When scraping ran today (IST): the first and the latest job attempt.
+    first, latest = db.query(func.min(Job.last_attempt_at), func.max(Job.last_attempt_at)).filter(
+        Job.last_attempt_at >= w["today"]).one()
+    out["first_today"], out["latest_today"] = _ist_clock(first), _ist_clock(latest)
     out.update({"by_state": sorted([[s, c["total"]] for s, c in by_state.items()], key=lambda r: -r[1]),
                 "state_spans": by_state, "districts": districts, "jobs": jobs})
     try:
@@ -350,6 +365,15 @@ def _scraping(db):
     except Exception:
         db.rollback()
     return out
+
+
+def _ist_clock(at) -> Optional[str]:
+    """"09:41" (IST) for a stored time; None for none."""
+    if at is None:
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(IST).strftime("%H:%M")
 
 
 def _sent(db):
@@ -460,6 +484,7 @@ NOUNS: List[Tuple[str, Set[str]]] = [
 ]
 # Words that name a metric only when no other noun does: "how many leads came in" is leads, "templates waiting
 # for approval" are templates; "how many came in today" / "chats waiting" still are replies / attention.
+WHEN_WORDS = {"baje", "time", "kab", "when", "start", "started", "shuru", "begin", "began", "timing"}
 WEAK_NOUN_WORDS = {"came", "received", "receive", "incoming", "wrote", "waiting"}
 VOCAB = set().union(*(n for _, n in NOUNS)) | LIVE_COUNT | TIME | STATUS | {"approved", "rejected", "pending"}
 
@@ -474,6 +499,8 @@ def wants_live(ws: List[str], question: str) -> Optional[str]:
     status = status or (bool(q & {"attention", "handover", "escalated", "unanswered"})
                         and bool(q & {"which", "who", "need", "kaun", "kaunsi", "konsi", "kis", "kisko"})
                         and not q & {"why", "kyun", "kyu", "kyon", "how", "kaise"})
+    # "aaj scraping kitne baje shuru hui", "scraping chal rahi hai kya" (2 Jan 2027): when it ran, and whether it runs.
+    status = status or (bool(q & SCRAPING_NOUNS) and bool(q & (WHEN_WORDS | {"chal", "chalu", "running", "active"})))
     # "businesses in haryana" asks for a number without saying "how many".
     counting = counting or (bool(q & SCRAPING_NOUNS) and state_named(ws) is not None and not q & (WHY | HOW | {"how"}))
     if not (counting or timed or status):
@@ -922,6 +949,20 @@ def _c_scraping(d, lang, win, q, question):
         text += " " + L(lang, f"Autopilot's latest round: {ap['state']} ({ap['status']}, {ap['batches_done']} batches).",
                         f"Autopilot ka latest round: {ap['state']} ({ap['status']}, {ap['batches_done']} batches).",
                         f"Autopilot का ताज़ा राउंड: {ap['state']} ({ap['status']}, {ap['batches_done']} बैच)।")
+    if q & WHEN_WORDS:
+        first, latest = d.get("first_today"), d.get("latest_today")
+        running = int((d.get("jobs") or {}).get("RUNNING", 0))
+        if first:
+            when = L(lang, f"Today's scraping started at **{first} IST** (first job); the latest job ran at **{latest} IST**"
+                           f"{f', and {running} running now' if running else ''}.",
+                     f"Aaj scraping **{first} IST** par shuru hui (pehla job); latest job **{latest} IST** par chala"
+                     f"{f', aur abhi {running} chal rahe hain' if running else ''}.",
+                     f"आज स्क्रैपिंग **{first} IST** पर शुरू हुई (पहला job); सबसे ताज़ा job **{latest} IST** पर चला"
+                     f"{f', और अभी {running} चल रहे हैं' if running else ''}।")
+        else:
+            when = L(lang, "No scraping job has run yet today.", "Aaj abhi tak koi scraping job nahi chala.",
+                     "आज अभी तक कोई स्क्रैपिंग job नहीं चला।")
+        text = when + " " + text
     table = {"columns": ["State", "Businesses"], "rows": d["by_state"][:20]}
     return text, {"value": value, "label": "businesses found", "icon": "travel_explore"}, table, ["businesses", "jobs"]
 
@@ -1038,7 +1079,7 @@ GLOSSARY: List[Tuple[str, Set[str], List[str], Dict[str, str]]] = [
               "DISHA finds shops on Google Maps and messages them; those who apply and are onboarded become CSPs (TARA runs them). "
               "DC data shows the CSPs near each district coordinator.",
         "hinglish": "**CSP** (Customer Service Point) ek banking kiosk hai jo local dukaandaar bank ke agent ki tarah chalata hai; Eko ke through, SBI ke liye. "
-                    "DISHA Google Maps se dukaanein dhoondhta hai aur message karta hai; jo apply karke onboard hote hain woh CSP bante hain (TARA unhe chalata hai).",
+                    "DISHA Google Maps se dukaanein dhoondhti hai aur message karti hai; jo apply karke onboard hote hain woh CSP bante hain (TARA unhe chalata hai).",
         "hi": "**CSP** (Customer Service Point) एक बैंकिंग किओस्क है जिसे स्थानीय दुकानदार बैंक के एजेंट की तरह चलाता है; Eko के ज़रिए, SBI के लिए। "
               "जो आवेदन करके ऑनबोर्ड होते हैं वे CSP बनते हैं (TARA उन्हें चलाता है)।"}),
     ("esaf", {"esaf"}, ["applications"], {
@@ -1067,6 +1108,23 @@ GLOSSARY: List[Tuple[str, Set[str], List[str], Dict[str, str]]] = [
         "en": "A **DC** is a district coordinator; DC data lists them and the CSPs near each one.",
         "hinglish": "**DC** matlab district coordinator; DC data tab par woh aur unke paas ke CSPs hain.",
         "hi": "**DC** यानी डिस्ट्रिक्ट कोऑर्डिनेटर; DC data टैब पर वे और उनके पास के CSP हैं।"}),
+    ("tara", {"tara"}, ["whatsapp-insights"], {
+        "en": "**TARA** is Eko's CSP growth platform: it runs the CSPs our leads become once they go live. DISHA reads only TARA's totals "
+              "(no CSP's personal details) to set the monthly lead goal and, when the team sets a revenue goal, to see what the network has earned.",
+        "hinglish": "**TARA** Eko ka CSP growth platform hai: hamari leads live hokar jo CSP banti hain, unhe TARA chalata hai. DISHA TARA ke sirf "
+                    "totals padhti hai (kisi CSP ki personal details nahi), taaki har mahine ka lead goal set kar sake aur revenue goal ka haal dekh sake.",
+        "hi": "**TARA** Eko का CSP ग्रोथ प्लेटफ़ॉर्म है: हमारी लीड्स लाइव होकर जो CSP बनती हैं, उन्हें TARA चलाता है। दिशा TARA के सिर्फ़ कुल आँकड़े "
+              "पढ़ती है (किसी CSP की निजी जानकारी नहीं), ताकि हर महीने का लीड गोल तय कर सके और रेवेन्यू गोल का हाल देख सके।"}),
+    ("goal", {"goal", "goals", "target", "targets"}, ["whatsapp-insights"], {
+        "en": "**The goal**: each month DISHA sets its own lead goal from TARA's figures: how many new CSPs usually go live, aiming to add half "
+              "as many again through DISHA leads, turned into leads (a lead is a person who submitted documents). The team can also set a "
+              "revenue goal, a total to earn between two dates. Campaign Insights shows both.",
+        "hinglish": "**Goal**: har mahine DISHA TARA ke figures se apna lead goal set karti hai: kitne naye CSP aam taur par live hote hain, "
+                    "usse aadhe aur DISHA leads se jodne ka lakshya, leads mein badal kar (lead matlab jisne documents submit kiye). Team ek "
+                    "revenue goal bhi set kar sakti hai: do dates ke beech kamane ka total. Campaign Insights par dono dikhte hain.",
+        "hi": "**गोल**: हर महीने दिशा TARA के आँकड़ों से अपना लीड गोल तय करती है: आम तौर पर कितने नए CSP लाइव होते हैं, उसके आधे और दिशा की "
+              "लीड्स से जोड़ने का लक्ष्य, लीड्स में बदलकर (लीड यानी जिसने डॉक्यूमेंट जमा किए)। टीम रेवेन्यू गोल भी तय कर सकती है: दो तारीख़ों के "
+              "बीच कमाने का कुल। Campaign Insights पर दोनों दिखते हैं।"}),
     ("lead", {"lead", "leads"}, ["applications", "whatsapp-insights"], {
         "en": "A **lead** is a person who **submitted their documents**: the last step of the funnel (messaged, interested, language, PIN, "
               "education, investment, documents ready, documents submitted). Leads are on Applications, and the goal counts them.",
@@ -1083,6 +1141,12 @@ def wants_define(ws: List[str], question: str) -> Optional[Tuple[str, List[str],
                        r"\bkya\s+kya\b|\bwhat\s+can\b|\bkaun\s+sa\s+role\b|क्या\s+(है|हैं|होता|होती)|"
                        r"\bkise\s+(kehte|kahte|kahete|bolte)\b|किसे\s+(कहते|बोलते)|"
                        r"\bhow\s+(is|are)\s+(an?\s+|the\s+)?[a-z]+\s+(counted|calculated|defined|measured)\b", text))
+    # "goal kitna hai", "target kya hai", "lead kab count hoti hai" (2 Jan 2027)
+    cue = cue or (bool(q & {"goal", "goals", "target", "targets"}) and bool(q & {"kitna", "kitni", "how", "what", "kya"})
+                  and not q & (LIVE_COUNT - {"kitna", "kitni"}) - {"total"})
+    if not cue and q & {"lead", "leads"} and q & {"kab", "when"} and q & {"count", "counted", "ginti", "gini", "gina", "hoti", "hota"} \
+            and not q & TIME:
+        return next((t, tabs, texts) for t, n, tabs, texts in GLOSSARY if t == "lead")
     if not cue or q & CODE - {"agent", "agents"}:
         return None
     for term, names, tabs, texts in GLOSSARY:
@@ -1095,6 +1159,9 @@ def wants_define(ws: List[str], question: str) -> Optional[Tuple[str, List[str],
                 continue
             if term == "roles" and q & {"switch", "band", "chalu"}:
                 continue
+            # "how is the goal calculated" wants the detail (Claude, with the growth plan's facts), not the word
+            if term == "goal" and re.search(r"\bhow\b|\bkaise\b", text) and not q & {"much", "kitna", "kitni"}:
+                continue
             return term, tabs, texts
     return None
 
@@ -1105,8 +1172,28 @@ def define_card(db: Session, found, lang: str, user) -> dict:
     term, tabs, texts = found
     idx = dci.get()
     links = [dc._tab_link(idx, t) for t in tabs if may_see(user, t)]
-    return dc._card(lang, dc.L(lang, texts["en"], texts["hinglish"], texts["hi"]), links=[l for l in links if l],
-                    intent=f"define_{term}", sources=["glossary"])
+    text = dc.L(lang, texts["en"], texts["hinglish"], texts["hi"])
+    sources = ["glossary"]
+    if term == "goal":   # the revenue goal the team set, when there is one (business_context.revenue_goal)
+        goal = _safe(db, lambda: __import__("src.services.business_context", fromlist=["x"]).revenue_goal(db))
+        if goal:
+            amount = _inr(goal["inr"])
+            text += " " + dc.L(lang, f"The revenue goal set now: **{amount}** in total, {goal['from']} to {goal['to']}.",
+                               f"Abhi set revenue goal: kul **{amount}**, {goal['from']} se {goal['to']} tak.",
+                               f"अभी तय रेवेन्यू गोल: कुल **{amount}**, {goal['from']} से {goal['to']} तक।")
+            sources.append("live: revenue goal")
+    return dc._card(lang, text, links=[l for l in links if l], intent=f"define_{term}", sources=sources)
+
+
+def _inr(n: int) -> str:
+    """₹1,00,00,000 (Indian grouping)."""
+    s = str(int(n))
+    head, tail = s[:-3], s[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return "₹" + ",".join(([head] if head else []) + groups + [tail])
 
 
 # --- "Why" and "how do I" --------------------------------------------------------------------
@@ -1159,7 +1246,9 @@ WHY_TOPICS: List[Tuple[str, Set[str], Set[str], List[str], Dict[str, str]]] = [
 
 def wants_why(ws: List[str]) -> Optional[tuple]:
     q = _stemset(ws)
-    if not (q & WHY):
+    # "bot kaam nahi kar raha", "bot reply nahi de raha", "scraping not working" (2 Jan 2027): a complaint asks why too.
+    broken = bool(q & {"nahi", "nhi", "nahin", "not"}) and bool(q & {"raha", "rahi", "rahe", "working", "work", "chal", "chalta", "kaam"})
+    if not (q & WHY or broken):
         return None
     for key, subject, also, tabs, texts in WHY_TOPICS:
         if q & subject and q & also:

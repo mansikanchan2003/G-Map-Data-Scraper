@@ -60,7 +60,9 @@ rules themselves are changed by the DISHA team. Agent Quality shows each agent's
 Screen: Inbox.
 
 ## Forgot password or cannot sign in
-<!-- keys: password, forgot password, reset password, sign in, login, log in, cannot login, पासवर्ड, bhool gaya -->
-On the sign-in page, click **Forgot password** and type your email; a reset link arrives in your inbox. A new account
-waits until the admin approves it on Access Requests.
+<!-- keys: password, forgot password, reset password, change password, password change, new password, badlu, badle, badalna, password kaise badle, sign in, login, log in, cannot login, पासवर्ड, bhool gaya -->
+To change it while signed in, open your account menu in the header and click **Change password**: your current
+password, then the new one twice. It signs you out everywhere, so sign in again with the new password.
+Forgot it? On the sign-in page, click **Forgot password** and type your email; a reset link arrives in your inbox. A
+new account waits until the admin approves it on Access Requests.
 Screen: sign-in page.

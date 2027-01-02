@@ -49,6 +49,9 @@ AGENT = "disha_chat_claude"
 BUDGET_KIND = "chat"
 BRIDGE_KEY = "disha_chat_bridge"
 CACHE_KEY = "disha_chat_cache"
+WEAK_KEY = "disha_chat_weak"   # the questions the instant answers could not settle (2 Jan 2027)
+WEAK_MAX = 200
+MAX_PREVIOUS = 600
 CACHE_MAX = 300
 BRIDGE_ALIVE = timedelta(minutes=2)
 HEARTBEAT_EVERY = timedelta(seconds=20)
@@ -434,7 +437,7 @@ def _card(lang: str, text: str, **kw) -> dict:
             **{k: kw[k] for k in CARD_FIELDS if kw.get(k) is not None}}
 
 
-CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live", "rank", "change")
+CARD_FIELDS = ("stat", "agents", "groups", "agent", "screen", "live", "rank", "change", "parts")
 
 
 def _tab_link(idx: dict, tab: str) -> Optional[dict]:
@@ -854,10 +857,33 @@ def self_card(question: str, lang: str) -> Optional[dict]:
 def instant(db: Session, question: str, user=None) -> Optional[dict]:
     """The answer from the index alone, or None when only Claude could answer it."""
     started = time.perf_counter()
-    card = _instant(db, question, user)
+    question = kb.voice_fix(question)   # "एक" said for "Eko" (2 Jan 2027)
+    card = _multi(db, question, user) or _instant(db, question, user)
     if card is not None:
         card["ms"] = round((time.perf_counter() - started) * 1000, 1)
     return card
+
+
+_SPLIT = re.compile(r"\s+(?:aur|and|also|plus|tatha|\u0914\u0930)\s+|\s*;\s*|\?\s+", re.I)
+SINGLE_ONLY = {"help", "self", "clarify", "switch", "switch_noop", "context", "out_of_scope"}
+
+
+def _multi(db: Session, question: str, user) -> Optional[dict]:
+    """Two questions in one ("aaj kitne leads aaye aur kitne templates approved hain", 2 Jan 2027): both answered,
+    one after the other. Only when each half has three words or more and each is answered on its own, differently."""
+    parts = [p.strip(" ,.?") for p in _SPLIT.split(question or "") if p and p.strip(" ,.?")]
+    if len(parts) != 2 or any(len(p.split()) < 3 for p in parts):
+        return None
+    cards = [_instant(db, p, user) for p in parts]
+    if any(c is None or c.get("action") or c.get("intent") in SINGLE_ONLY for c in cards) or \
+            cards[0].get("text") == cards[1].get("text"):
+        return None
+    links, sources = [], []
+    for c in cards:
+        links += [l for l in c.get("links") or [] if l and l.get("tab") not in [x.get("tab") for x in links]]
+        sources += [x for x in c.get("sources") or [] if x not in sources]
+    return _card(lang_of(question), cards[0]["text"] + "\n\n" + cards[1]["text"], links=links, sources=sources,
+                 intent="multi", parts=[c.get("intent") for c in cards])
 
 
 def _instant(db: Session, question: str, user) -> Optional[dict]:
@@ -887,6 +913,12 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     found = None if named_agent else rank.wants_rank(lw, question)
     if found:
         card = rank.rank_card(db, found, lw, lang, user, question)
+        if card:
+            return card
+    # Two offers compared, HDFC, or "zero investment hai kya" (2 Jan 2027): Eko's pack answers these better than
+    # the glossary ("SBI vs ESAF" was answered with ESAF's definition, "HDFC kiosk kya hai" with a CSP's).
+    if not named_agent and kb.eko_first(question):
+        card = eko_card(question, lang)
         if card:
             return card
     found = dcl.wants_define(lw, question)
@@ -1085,7 +1117,9 @@ WARM_RULES = (
 PERSONA = ("You are DISHA, Eko's acquisition assistant (never call yourself a growth assistant): you help the team find "
            "shops and sign them up as SBI Kiosk Operators, ESAF Banking Agents or HDFC Bank Kiosk Operators. You are a woman: "
            "in Hindi and Hinglish always use feminine forms for yourself (मैं बता सकती हूँ, मुझे नहीं मिली, main dekh rahi hoon), "
-           "never masculine ones (सकता, पाया, रहा हूँ). When the facts hold Eko's confirmed FAQ answers, answer from them.\n")
+           "never masculine ones (सकता, पाया, रहा हूँ). When the facts hold Eko's confirmed FAQ answers, answer from them. "
+           "Say Eko, never a spelling of the Hindi word for one. A question that is unclear, voice-typed or misspelt: read it "
+           "as the nearest question about the app, Eko or its offers, answer that, and say what you understood.\n")
 
 
 def faq_lines(question: str, k: int = 2, limit: int = 1_600) -> List[str]:
@@ -1115,21 +1149,25 @@ def faq_lines(question: str, k: int = 2, limit: int = 1_600) -> List[str]:
     return out
 
 
-def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str, int]:
+def build_prompt(db: Session, question: str, lang: str, user=None, previous: str = "") -> Tuple[str, int]:
     """The compact prompt for Claude: rules, the top index entries for this question, today's
-    counts (numbers only, limited to what this account may see), the question."""
+    counts (numbers only, limited to what this account may see), the earlier exchange when the
+    question follows up on it, the question."""
     idx = dci.get()
     ws = words(question)
-    found = search(idx, search_words(question), k=TOP_K)
-    how = search_text(question)
+    # A follow-up ("I am asking about the amount") is searched with the question it follows.
+    asked_before = previous.split("\nA:")[0].replace("Q:", "").strip() if previous else ""
+    found = search(idx, search_words(f"{question} {asked_before}"), k=TOP_K)
+    how = search_text(f"{question} {asked_before}".strip())
     app = kb.best("app", how)
     lines = kb.prompt_lines("app", how, k=3, limit=2_400, min_score=kb.STRONG) + [_entry_line(e) for _, e in found]
     # Eko's facts when the question is about Eko, or matches Eko better than any how-to of the app.
-    eko = kb.prompt_lines("eko", question) if kb.eko_allowed() and (kb.wants_eko(question) or any(
-        s >= kb.STRONG and s > (app[0][0] if app else 0) for s, _ in kb.best("eko", question))) else []
+    about = f"{question} {asked_before}".strip()
+    eko = kb.prompt_lines("eko", about) if kb.eko_allowed() and (kb.wants_eko(about) or any(
+        s >= kb.STRONG and s > (app[0][0] if app else 0) for s, _ in kb.best("eko", about))) else []
     lines = eko + kb.prompt_lines("self", question, k=2, limit=1_200, min_score=kb.STRONG) + lines
     if kb.eko_allowed():
-        lines = faq_lines(question) + lines
+        lines = faq_lines(about) + lines
     c = idx["counts"]
     head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
             f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "
@@ -1169,7 +1207,10 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
         "propose it as the action and the app will ask them to confirm.\n"
         'Reply with one JSON object only, no code fence and no other text: {"answer": "...", "action": null} where action may be '
         '{"kind": "agent"|"context", "key": "<key from the facts>", "on": true|false} or {"kind": "open", "tab": "<tab id>"}.\n'
-        "Facts:\n" + "\n".join(f"- {f}" for f in facts) + f"\nQuestion: {question}\n"
+        "Facts:\n" + "\n".join(f"- {f}" for f in facts) +
+        (f"\nEarlier in this chat (the question may follow up on it; answer the new question in its light):\n{previous}\n"
+         if previous else "") +
+        f"\nQuestion: {question}\n"
     )
     return prompt, (len(prompt) + 3) // 4
 
@@ -1290,9 +1331,74 @@ def _claude_card(db: Session, user, lang: str, answer: dict, cached: bool = Fals
     return card
 
 
-def ask(db: Session, user, question: str) -> dict:
+# Words that lean on the question before ("phir se batao", "uska amount", "the same for ESAF").
+FOLLOW_UP = {"previous", "again", "above", "same", "that", "those", "it", "its", "iska", "uska", "iski", "uski", "iske",
+             "uske", "isme", "usme", "phir", "fir", "dobara", "pichla", "pichhla", "upar", "wahi", "vahi",
+             "\u0907\u0938\u0915\u093e", "\u0909\u0938\u0915\u093e", "\u092b\u093f\u0930",
+             "\u0926\u094b\u092c\u093e\u0930\u093e", "\u092a\u093f\u091b\u0932\u093e", "\u0935\u0939\u0940"}
+
+
+def follows_up(question: str) -> bool:
+    """A question that leans on the one before it ("I am asking about the amount", "aur ESAF ka?", "phir se batao"):
+    a short one, or one that points back. A long question that stands alone is asked alone."""
+    ws = kb.norm(question).split()
+    return len(ws) <= 6 or (len(ws) <= 12 and bool(set(ws) & FOLLOW_UP))
+
+
+def previous_turn(previous: Optional[str], names: List[str] = ()) -> str:
+    """The earlier exchange the app sent ("Q: ...\nA: ..."), cut to size, with no emails, numbers or team names."""
+    text = "\n".join(" ".join(line.split()) for line in (previous or "").splitlines() if line.strip())
+    return redact(text, names)[:MAX_PREVIOUS]
+
+
+WEAK_HINTS = ("not sure", "i don't have", "i do not have", "don't know", "not in my", "couldn't find", "could not find",
+              "\u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u0928\u0939\u0940\u0902",   # जानकारी नहीं
+              "\u092a\u0924\u093e \u0928\u0939\u0940\u0902",                              # पता नहीं
+              "pata nahi", "jaankari nahi", "maloom nahi")
+
+
+def note_weak(db: Session, question: str, lang: str, why: str, user=None) -> None:
+    """Keep a question the instant answers could not settle (or Claude could not answer well), so the team can
+    teach DISHA: the text with emails, numbers and team names already taken out, the last 200, admins only.
+    The demo account saves nothing."""
+    if getattr(user, "role", None) == "demo":
+        return
+    try:
+        items = json.loads(_setting(db, WEAK_KEY) or "[]")
+        if not isinstance(items, list):
+            items = []
+    except ValueError:
+        items = []
+    q = " ".join((question or "").split())[:200]
+    if not q:
+        return
+    key = _norm(q) or q.lower()
+    hit = next((i for i in items if i.get("key") == key), None)
+    if hit is not None:
+        items.remove(hit)
+        hit.update(n=int(hit.get("n") or 1) + 1, at=_now().isoformat(), why=why, lang=lang)
+    else:
+        hit = {"key": key, "q": q, "lang": lang, "why": why, "n": 1, "at": _now().isoformat()}
+    items.append(hit)
+    try:
+        _put_setting(db, WEAK_KEY, json.dumps(items[-WEAK_MAX:], ensure_ascii=False))
+    except Exception:
+        db.rollback()
+
+
+def weak_questions(db: Session) -> List[dict]:
+    """The kept questions, newest first (for the admin)."""
+    try:
+        items = json.loads(_setting(db, WEAK_KEY) or "[]")
+    except ValueError:
+        return []
+    return [{k: i.get(k) for k in ("q", "lang", "why", "n", "at")} for i in reversed(items if isinstance(items, list) else [])]
+
+
+def ask(db: Session, user, question: str, previous: Optional[str] = None) -> dict:
     """The chat's answer: instant when the index settles it, else from the cache, else queued for
-    Claude ({"pending": id}), else a polite note with the closest index entries."""
+    Claude ({"pending": id}), else a polite note with the closest index entries. `previous` is the
+    exchange before ("Q: ...\nA: ..."), given to Claude when the question follows up on it."""
     question = " ".join((question or "").split())[:MAX_QUESTION]
     # A change asked for in words (1 Jan 2027, services/chat_changes): a card to Apply, never saved here.
     from src.services import chat_changes
@@ -1306,14 +1412,17 @@ def ask(db: Session, user, question: str) -> dict:
     idx = dci.get()
     names = _team_names(db)
     clean = redact(question, names)
-    key = cache_key(clean, lang)
+    before = previous_turn(previous, names) if previous and follows_up(question) else ""
+    key = cache_key(clean + (" || " + before if before else ""), lang)
     hit = _cache(db).get(key)
     if hit:
+        note_weak(db, clean, lang, "cached", user)
         return _claude_card(db, user, lang, hit, cached=True)
     st = claude_status(db)
     if getattr(user, "role", None) == "demo":
         st = {**st, "available": False, "enabled": False}
     if not st["available"]:
+        note_weak(db, clean, lang, "no_claude", user)
         c = _card(lang, _unavailable(lang, st), items=_fallback_items(idx, question), links=_look_links(idx, question, user),
                   intent="no_claude")
         c["claude"] = st
@@ -1327,7 +1436,8 @@ def ask(db: Session, user, question: str) -> dict:
         return _card(lang, L(lang, "Claude is still on your earlier questions; ask again in a moment.",
                              "Claude abhi aapke pichhle sawalon par hai; thodi der mein phir poochiye.",
                              "Claude अभी आपके पिछले सवालों पर है; थोड़ी देर में फिर पूछिए।"), intent="busy")
-    prompt, tokens = build_prompt(db, clean, lang, user)
+    prompt, tokens = build_prompt(db, clean, lang, user, before)
+    note_weak(db, clean, lang, "claude", user)
     row = ChatQuestion(id=uuid.uuid4().hex[:16], user_id=uid, status="waiting", lang=lang, question=clean,
                        prompt=prompt, cache_key=key, context_tokens=tokens)
     db.add(row)
@@ -1548,6 +1658,27 @@ _WHY = {  # the person's reason, by the machine one
 }
 
 
+# DISHA is a woman (2 Jan 2027: Claude still wrote "मैं समझ नहीं पाया", "दे रहा हूँ", "मदद कर दूँगा"). Only forms
+# that are about the speaker are changed: "हूँ" / "hoon" is always the first person.
+_FEM = [
+    (re.compile(r"(\S+)\u0924\u093e (\u0939\u0942[\u0901\u0902])"), "\\1\u0924\u0940 \\2"),                 # सकता हूँ -> सकती हूँ
+    (re.compile(r"(\s)\u0930\u0939\u093e (\u0939\u0942[\u0901\u0902])"), "\\1\u0930\u0939\u0940 \\2"),     # रहा हूँ -> रही हूँ
+    (re.compile(r"(\s)\u0917\u092f\u093e (\u0939\u0942[\u0901\u0902])"), "\\1\u0917\u0908 \\2"),           # गया हूँ -> गई हूँ
+    (re.compile(r"(\u0942[\u0901\u0902])\u0917\u093e(?![\u0901-\u0963])"), "\\1\u0917\u0940"),            # दूँगा -> दूँगी
+    (re.compile(r"(\u092e\u0948\u0902[^\u0964!?]{0,40}?)\u092a\u093e\u092f\u093e(?![\u0901-\u0963])"), "\\1\u092a\u093e\u0908"),  # मैं … पाया -> पाई
+    (re.compile(r"\b(\w+)ta (hoon|hun|hu)\b", re.I), r"\1ti \2"),        # sakta hoon -> sakti hoon
+    (re.compile(r"\braha (hoon|hun|hu)\b", re.I), r"rahi \1"),
+    (re.compile(r"\b(kar|d|bata|dikha|samjha|bhej|dekh|kah)unga\b", re.I), r"\1ungi"),
+]
+
+
+def feminine(text: str) -> str:
+    """Claude's Hindi or Hinglish with DISHA's own verbs in the feminine."""
+    for rx, rep in _FEM:
+        text = rx.sub(rep, text)
+    return text
+
+
 def validate(raw: dict) -> dict:
     """Claude's reply as the app will show it: its answer cut to size with no emails or phone
     numbers, and an action only if it is one the chat may offer (an agent switch, a context
@@ -1558,6 +1689,7 @@ def validate(raw: dict) -> dict:
         raise ValueError("no answer")
     answer = _EMAIL.sub("[email]", answer)
     answer = re.sub(r"\+?\d[\d\s-]{8,}\d", "[number]", answer).strip()[:MAX_ANSWER]
+    answer = feminine(answer)
     action = raw.get("action")
     ok = None
     if isinstance(action, dict):
@@ -1600,12 +1732,15 @@ def ingest(db: Session, qid: str, claude_output: str) -> dict:
         detail = failure_detail(outer) if reason is not None else ""
         _fail(row, _WHY.get(code, "Claude could not answer this time."), code, subtype, detail)
         db.commit()
+        note_weak(db, row.question, row.lang, "claude_failed")
         logger.warning(f"disha_chat event=CLAUDE_FAILED reason={code} subtype={subtype or '-'} detail={detail or '-'}")
         return {"ok": False, "id": qid, "reason": code, **({"subtype": subtype} if subtype else {}),
                 **({"detail": detail} if detail else {})}
     row.status = "answered"
     row.answer = answer
     row.prompt = None
+    if any(h in answer["answer"].lower() for h in WEAK_HINTS):
+        note_weak(db, row.question, row.lang, "unsure")
     cache = _cache(db)
     cache[row.cache_key] = answer
     if len(cache) > CACHE_MAX:

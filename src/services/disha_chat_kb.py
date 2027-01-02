@@ -28,6 +28,7 @@ _STOP = {"a", "an", "the", "is", "are", "of", "for", "to", "in", "on", "and", "o
          "you", "your", "it", "this", "that", "with", "what", "how", "can", "kya", "hai", "hain", "ka", "ki", "ke", "ko",
          "se", "me", "mein", "kaise", "kare", "karu", "karun", "kar", "be", "about", "tell", "please", "batao", "bataiye",
          "hota", "hoti", "hote", "there", "any", "need", "needed", "which", "who", "kaun", "kon", "kab", "when", "where",
+         "wat", "wht", "whats", "plz", "pls", "u", "ur", "r", "hi", "hello", "namaste",
          # Hindi glue words (Devanagari), so they do not drown the words that matter
          "के", "का", "की", "को", "में", "से", "पर", "और", "भी", "तो", "ही", "लिए", "बारे", "बताओ", "बताइए", "बताइये",
          "ई", "कैसे", "करें", "करे", "करना", "होता", "होती", "होते", "हैं", "मुझे", "हमें", "आप", "तुम", "liye", "bhi", "toh"}
@@ -56,7 +57,12 @@ _DEVANAGARI = {"एको": "eko", "इको": "eko", "ईको": "eko", "ए�
                "निवेश": "investment", "चाहिए": "requirement", "ट्रेनिंग": "training", "प्रशिक्षण": "training",
                "डिवाइस": "device", "मशीन": "device", "प्रक्रिया": "process", "तरीका": "process", "खोलें": "start",
                "खोलना": "start", "खोलने": "start", "शुरू": "start", "कितना": "kitna", "कितनी": "kitni", "कितने": "kitne",
-               "आवेदन": "apply", "अप्लाई": "apply", "कमाई": "kamai", "आमदनी": "income", "केवाईसी": "kyc"}
+               "आवेदन": "apply", "अप्लाई": "apply", "कमाई": "kamai", "आमदनी": "income", "केवाईसी": "kyc",
+               # cost words said aloud (2 Jan 2027: "amount", "लगता है" went unrecognised)
+               "लगता": "lagta", "लगती": "lagta", "लगते": "lagta", "लगेगा": "lagega", "लगेगी": "lagega", "लगेंगे": "lagega",
+               "अमाउंट": "amount", "राशि": "amount", "रकम": "amount", "प्राइस": "price", "कीमत": "price", "दाम": "price",
+               "फ्री": "free", "मुफ्त": "free", "मुफ़्त": "free", "गारंटी": "guarantee", "गारंटीड": "guaranteed",
+               "कहाँ": "kahan", "कहां": "kahan", "उपलब्ध": "available", "अंतर": "difference", "फर्क": "farak", "फ़र्क": "farak"}
 
 
 def tokens(text: str) -> List[str]:
@@ -135,7 +141,32 @@ TOPIC = {"fee", "registration", "document", "doc", "kagaz", "kaagaz", "paper", "
          "training", "certification", "compliance", "safe", "safety", "requirement", "required", "kharcha", "paise",
          "kitna", "kitni", "difference", "farak", "fark", "compare", "offer", "work", "kaam", "start", "kyc", "proof",
          "requirement", "chahiye", "chaiye", "lagta", "lagega", "lagenge", "paisa", "kholna", "kholne", "khole", "income",
-         "loan", "machine", "training", "benefit", "fayda", "faida", "age", "umar", "education", "padhai"}
+         "loan", "machine", "training", "benefit", "fayda", "faida", "age", "umar", "education", "padhai",
+         # 2 Jan 2027: "SBI kiosk ka amount", "esaf me kitne paise lagte", "HDFC kahan available hai", "micro atm price"
+         "amount", "price", "rate", "rupee", "rupees", "lagta", "lagte", "lagti", "lagega", "lage", "matm", "atm", "micro",
+         "available", "kahan", "area", "location", "village", "gaon", "himachal", "free", "guarantee", "guaranteed",
+         "rbi", "approved", "genuine", "fraud", "scam", "real", "fake", "vs", "versus", "better", "banne", "banna"}
+# A question about trust or price that names no offer ("is it free", "zero investment hai kya", "guaranteed income
+# hai?") is still about the offers: DISHA's own screens cost nothing to ask about.
+TRUST = {"free", "muft", "guarantee", "guaranteed", "fraud", "scam", "genuine", "fake", "rbi"}
+TRUST_PHRASES = ("zero investment", "no investment", "bina paise", "bina investment", "koi paisa nahi", "is it real",
+                 "is eko real", "is it safe")
+BRANDS = {"eko", "sbi", "esaf", "hdfc"}
+# Voice typing (2 Jan 2027): Chrome's hi-IN recognition writes "Eko" as "एक" (one). A question that is only "एक",
+# or "एक" with words of asking about something ("एक क्या है", "एक कंपनी के बारे में बताओ"), means Eko.
+_EK = "\u090f\u0915"
+_EK_ALONE = {"\u0915\u094d\u092f\u093e", "\u0939\u0948", "\u0915\u0902\u092a\u0928\u0940", "\u0915\u0947",
+             "\u092c\u093e\u0930\u0947", "\u092e\u0947\u0902", "\u092c\u0924\u093e\u0913", "\u092c\u0924\u093e\u0907\u090f",
+             "\u0915\u094c\u0928", "\u0938\u0940", "\u0915\u0940", "\u091c\u093e\u0928\u0915\u093e\u0930\u0940",
+             "kya", "hai", "company", "kaun", "about", "batao", "what", "is"}
+
+
+def voice_fix(question: str) -> str:
+    """The question with a voice-typed brand put right: "एक" alone (or "एक क्या है") is Eko."""
+    words_ = norm(question).split()
+    if _EK in words_ and all(w == _EK or w in _EK_ALONE for w in words_) and words_.count(_EK) == 1:
+        return " ".join("Eko" if w == _EK else w for w in words_)
+    return question
 # Words of DISHA itself: a question with one is about the app, not about Eko's offers.
 DISHA_WORDS = {"tab", "agent", "campaign", "template", "lead", "dashboard", "table", "route", "file", "branch",
                "function", "module", "worker", "inbox", "sheet", "nudge", "disposition", "journey", "studio",
@@ -154,12 +185,38 @@ def wants_eko(question: str) -> bool:
     """A question about Eko or its offers (not about DISHA, the app)."""
     q = set(tokens(question))
     text = " ".join((question or "").lower().split())
-    if _disha_hits(q, text):
+    hits = _disha_hits(q, text)
+    # "esaf me kitne paise lagte hain": a count word is not about DISHA when a brand is named and nothing else of DISHA's.
+    if hits and q & BRANDS and hits <= {"kitne", "count", "many"}:
+        hits = set()
+    if hits:
         return False
     if "eko" in q or "kiosk.eko.in" in text or "\u090f\u0915\u094b" in text:
         return True
+    if q & TRUST or any(p in text for p in TRUST_PHRASES):
+        return True
     offer = bool(q & OFFER) or any(p in text for p in OFFER_PHRASES)
+    # "HDFC ke baare mein batao", "ESAF?": a brand and nothing else is a question about that offer.
+    if q and q <= OFFER | {"bank", "operator", "agent", "banking"} and q & BRANDS:
+        return True
     return offer and bool(q & TOPIC)
+
+
+COMPARE = {"compare", "comparison", "difference", "farak", "fark", "vs", "versus", "better", "differ"}
+
+
+def eko_first(question: str) -> bool:
+    """An offer question the glossary would answer less well than Eko's pack: two offers compared ("SBI vs ESAF"),
+    or HDFC (the glossary has no HDFC entry), or a trust question ("zero investment hai kya")."""
+    if not eko_allowed():
+        return False
+    q = set(tokens(question))
+    text = " ".join((question or "").lower().split())
+    if _disha_hits(q, text) - {"kitne", "count", "many"}:
+        return False
+    if len(q & {"sbi", "esaf", "hdfc"}) >= 2 and q & COMPARE:
+        return True
+    return "hdfc" in q or bool(q & TRUST) or any(p in text for p in TRUST_PHRASES)
 
 
 GENERIC = {"eko", "sbi", "esaf", "hdfc", "kiosk", "operator", "banking", "agent", "bank", "csp", "offer"}
@@ -273,7 +330,15 @@ _EDGE = "a-z0-9\u0900-\u097f"
 def norm(text: str) -> str:
     """Lower case, NFC, punctuation and hyphens as spaces ("क्या-क्या" is "क्या क्या"), one space between words."""
     text = unicodedata.normalize("NFC", text or "").lower().replace("\u2019", "'").replace("'", "")
-    return " ".join(_NOT_WORD.sub(" ", text).split())
+    text = _REPEAT.sub(r"\1", text)   # "hellooo", "hiiii", "okkk" (2 Jan 2027)
+    return " ".join(_SHORT.get(w, w) for w in _NOT_WORD.sub(" ", text).split())
+
+
+# Chat shorthand, read as the words (2 Jan 2027: "who built u", "what can u do" found nothing).
+_SHORT = {"u": "you", "r": "are", "ur": "your", "wat": "what", "wht": "what", "whats": "what is", "plz": "please",
+          "pls": "please", "thx": "thanks", "thnx": "thanks", "ty": "thanks", "gn": "good night", "hlo": "hello",
+          "helo": "hello", "hellow": "hello", "hii": "hi", "hy": "hi"}
+_REPEAT = re.compile(r"([a-z])\1{2,}")
 
 
 def phrase_in(phrase: str, normalised_question: str) -> bool:

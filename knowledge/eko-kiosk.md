@@ -21,7 +21,7 @@ House rules for every answer from this file (the owner's standing rules):
 - Never use the words free, guaranteed, RBI approved or official about an offer.
 
 ## What is Eko
-<!-- keys: eko, company, about, who, kya hai, kaun, bharat, ventures, since, 2009, trust, csps, districts, business correspondent, tagline -->
+<!-- keys: eko, company, about, who, kya hai, kaun, bharat, ventures, full form, eko ka matlab, eko kaun si company, about eko, since, 2009, trust, csps, districts, business correspondent, tagline -->
 Eko (Eko Bharat Ventures Private Limited) has worked on financial inclusion since 2009. Through Eko, local shop owners
 become banking agents who serve their own village or area: an SBI Kiosk Operator, or an ESAF Banking Agent. The site
 counts 17+ years of trust, 1,100+ CSPs in 160+ districts, 44+ products and services, and calls Eko a top-ranked
@@ -29,7 +29,7 @@ Business Correspondent. Its tagline is "Grow every entrepreneur daily".
 Source: kiosk.eko.in, home page (header, stats and footer), read 2026-12-30.
 
 ## The offers side by side
-<!-- keys: compare, difference, farak, offers, options, which, sbi vs esaf, kiosk operator, banking agent, banking outlet, touch point, products -->
+<!-- keys: compare, difference, farak, fark, vs, versus, better, offers, options, which, sbi vs esaf, sbi aur esaf, esaf vs sbi, kaunsa better, kiosk operator, banking agent, banking outlet, touch point, products -->
 - **SBI Kiosk Operator** ("Open a Banking Outlet"): 12th pass, a dedicated SBI kiosk, 44+ SBI services, and a one-time
   set-up investment.
 - **ESAF Banking Agent** ("Open a Banking Touch Point"): 10th pass, works from the shop you already have, offers AEPS,
@@ -68,7 +68,7 @@ requests such as complaints and statements.
 Source: kiosk.eko.in, home page, SBI tab "Services", read 2026-12-30.
 
 ## SBI Kiosk Operator: earnings (not a promise)
-<!-- keys: sbi, earnings, earn, income, kamai, commission, payout, how much, salary, paisa, kitna -->
+<!-- keys: sbi, earnings, earn, income, kamai, kamata, kamate, commission, payout, salary, monthly income, kitna kama, kitni kamai -->
 The site says SBI operators earn from banking commissions and government-scheme incentives, in a range of about
 ₹15,000 to ₹1,00,000+ a month, paid into the operator's SBI savings account before the 10th of each month. This is
 not a promise: the site's calculator shows the average of the top 10 of 521 CSPs, and it says most CSPs earn
@@ -76,13 +76,13 @@ considerably less. Women CSPs earn 10% higher commissions, according to the FAQ.
 Source: kiosk.eko.in, home page, SBI tab "Earnings", and FAQ, SBI tab, read 2026-12-30.
 
 ## SBI Kiosk Operator: set-up cost
-<!-- keys: sbi, cost, investment, fee, setup, set-up, charges, kharcha, paise, how much to invest, breakdown -->
+<!-- keys: sbi, cost, investment, invest, fee, setup, set-up, charges, kharcha, paise, paisa, amount, price, lagta, lagega, lage, how much to invest, kitna paisa, kitne paise, total amount, breakdown -->
 SBI needs a one-time set-up investment, for the Micro-ATM, the biometric scanner and the branding. The onboarding
 coordinator shares the full breakdown before you commit.
 Source: kiosk.eko.in, FAQ, SBI tab (set-up cost), read 2026-12-30.
 
 ## SBI Kiosk Operator: who can apply
-<!-- keys: sbi, eligibility, eligible, who can apply, qualification, 12th, education, cibil, age, shop, space, requirements, kaun apply -->
+<!-- keys: sbi, eligibility, eligible, who can apply, qualification, requirement, chahiye, banne, banna, kya chahiye, 12th, education, cibil, age, shop, space, requirements, kaun apply -->
 12th pass; a CIBIL score of 0 (no history) or 700+; basic computer knowledge; a smartphone, tablet or laptop; your own
 shop or space (or access to one) in a market or residential area, preferably rural or semi-urban. You must not work for
 a bank or financial institution, and must not be a member of a political party.
@@ -99,6 +99,17 @@ Source: kiosk.eko.in, home page, SBI tab "Eligibility & documents", read 2026-12
 Himachal Pradesh, Punjab, Haryana, Jammu and Kashmir, Uttar Pradesh, Bihar, Rajasthan, Maharashtra, Jharkhand, Delhi
 NCR, Gujarat and Karnataka: 160+ districts in all.
 Source: kiosk.eko.in, home page, SBI tab "Coverage", read 2026-12-30.
+
+## Cost, certain income and trust
+<!-- keys: free, muft, zero investment, no investment, guarantee, guaranteed, guaranteed income, fixed income, fixed salary, rbi, rbi approved, approved, official, genuine, real, fake, fraud, scam, safe, trust -->
+Every offer has a cost, and no income is certain. SBI needs a one-time set-up investment (the onboarding coordinator
+shares the full breakdown before you commit); ESAF needs a one-time ₹2,100 registration, and a Micro-ATM
+(₹1,300 + GST) only for those who want one. Earnings come from commissions on the transactions an operator does, so
+they depend on the customers served; the site's SBI range is not a promise. Eko has worked on financial inclusion
+since 2009, and the site counts 1,100+ CSPs in 160+ districts; customer e-KYC, GPS-tagged AePS transactions and regular
+audits follow UIDAI's, NPCI's and the RBI's rules.
+Source: kiosk.eko.in, FAQ (SBI set-up cost, ESAF cost) and home page (stats, compliance section), read 2026-12-30;
+the owner's standing rules on how cost and income are described.
 
 ## Safety and compliance
 <!-- keys: safe, safety, security, compliance, audit, ekyc, uidai, npci, insurance, complaint, overcharging, iibf, cyber, rules -->
@@ -123,7 +134,7 @@ optional, and the team advises what to take.
 Source: kiosk.eko.in, home page, ESAF tab "What you do", and FAQ, ESAF tab (devices), read 2026-12-30.
 
 ## ESAF Banking Agent: cost
-<!-- keys: esaf, fee, fees, registration, cost, charges, 2100, 2,100, matm, micro atm price, gst, paise, investment -->
+<!-- keys: esaf, fee, fees, registration, cost, charges, 2100, 2,100, matm, micro atm price, micro, atm, price, gst, paise, paisa, amount, lagta, lagega, investment, kitne paise -->
 A one-time registration of ₹2,100 is required. A Micro-ATM, for those who want one, costs ₹1,300 + GST and is optional.
 No shop rent and no stock, so no big investment.
 Source: kiosk.eko.in, FAQ, ESAF tab (cost) and home page "Quick compare", read 2026-12-30; the Micro-ATM price is the
@@ -148,7 +159,7 @@ ESAF agents earn a commission on every transaction. We do not quote any figure f
 Source: owner's standing rule (no ESAF commission figures, ever), 2026-12-30.
 
 ## HDFC Bank Kiosk Operator
-<!-- keys: hdfc, hdfc bank, kiosk operator, banking outlet, himachal -->
+<!-- keys: hdfc, hdfc bank, kiosk operator, banking outlet, himachal, where, kahan, available, village, gaon, open -->
 Eko also works with HDFC Bank: the "HDFC Bank Kiosk Operator" offer ("Open a Banking Outlet"). On 30 December 2026 it was
 not open on kiosk.eko.in yet: the apply page (kiosk.eko.in/apply?bank=hdfc) still offered only SBI and ESAF. Ask the
 Eko team for the latest.

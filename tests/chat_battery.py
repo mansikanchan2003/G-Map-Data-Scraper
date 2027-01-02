@@ -10,6 +10,13 @@ Each entry is (question, expected), where expected is one of
   ("tab", tab_id)     an answer that links to (or is) that screen
   ("define", term)    a definition card: intent "define_<term>"
   ("intent", name)    one of the code-index intents (count_tables, which_table, agent, ...)
+
+RANDOM (2 Jan 2027) is the confusing and random side: small talk, thanks, rude words, jokes, off-topic, voice-typed
+and misspelt questions, one word, Eko's offers asked every way, two questions in one. Its extra kinds:
+  ("self", title)     one of DISHA's own answers (knowledge/disha-self.md, that section)
+  ("eko", title)      Eko's pack answered, from the section whose title holds this text
+  ("multi", "a+b")    two questions in one, both answered: the parts' intents
+  ("claude", "")      nothing instant fits, it goes to Claude (with the chat before it, for a follow-up)
 """
 from datetime import datetime, timedelta, timezone
 from typing import List, Tuple
@@ -118,6 +125,116 @@ BATTERY: List[Tuple[str, Tuple[str, str]]] = [
     ("कितने एजेंट हैं?", ("intent", "agents")),
 ]
 
+RANDOM: List[Tuple[str, Tuple[str, str]]] = [
+    # --- Greetings and small talk, typed the way people type --------------------------------------
+    ("hii", ("self", "Hello")),
+    ("hlo", ("self", "Hello")),
+    ("hellooo disha", ("self", "Hello")),
+    ("gm", ("self", "Hello")),
+    ("namaste didi", ("self", "Hello")),
+    ("kaisi ho disha", ("self", "How are you")),
+    ("how r u", ("self", "How are you")),
+    ("हाउ आर यू", ("self", "How are you")),
+    ("हू आर यू", ("self", "Who are you")),
+    ("और हु आर यू", ("self", "Who are you")),          # asked on the live site, 2 Jan 2027
+    ("tumhara naam kya hai", ("self", "Who are you")),
+    ("who built u", ("self", "Who made you")),
+    ("what can u do", ("self", "What can you do")),
+    ("kya kar sakti ho", ("self", "What can you do")),
+    ("what does disha mean", ("self", "What does DISHA stand for")),
+    ("are you a robot", ("self", "Are you a robot")),
+    ("are you human", ("self", "Are you a robot")),
+    # --- Thanks, okay, praise, love, rude words, jokes, off-topic, bye ----------------------------
+    ("thank you", ("self", "Thank you")),
+    ("thanks disha", ("self", "Thank you")),
+    ("shukriya", ("self", "Thank you")),
+    ("धन्यवाद", ("self", "Thank you")),
+    ("ok", ("self", "Okay")),
+    ("hmm", ("self", "Okay")),
+    ("you are smart", ("self", "You are great")),
+    ("you are awesome", ("self", "You are great")),
+    ("I love you", ("self", "Sweet words")),
+    ("will you marry me", ("self", "Sweet words")),
+    ("you are stupid", ("self", "Sorry")),
+    ("bakwas", ("self", "Sorry")),
+    ("useless bot", ("self", "Sorry")),
+    ("tell me a joke", ("self", "Tell me a joke")),
+    ("ek joke sunao", ("self", "Tell me a joke")),
+    ("what is the weather today", ("self", "Off topic")),
+    ("who is the prime minister", ("self", "Off topic")),
+    ("cricket score", ("self", "Off topic")),
+    ("bye", ("self", "Bye")),
+    ("good night", ("self", "Bye")),
+    # --- Eko, as voice typing and spelling bring it --------------------------------------------
+    ("एक", ("eko", "What is Eko")),                     # voice typing writes Eko as "एक" (live, 2 Jan 2027)
+    ("एक क्या है", ("eko", "What is Eko")),
+    ("इको", ("eko", "What is Eko")),
+    ("ऐको के बारे में बताओ", ("eko", "What is Eko")),
+    ("wat is eko", ("eko", "What is Eko")),
+    ("eko ka full form", ("eko", "What is Eko")),
+    ("eko kaun si company hai", ("eko", "What is Eko")),
+    # --- The offers, asked every way ---------------------------------------------------------------
+    ("SBI kiosk me kitna paisa lagta hai", ("eko", "set-up cost")),
+    ("SBI kiosk ka amount kitna hai", ("eko", "set-up cost")),
+    ("what is the amount for sbi kiosk", ("eko", "set-up cost")),
+    ("how much investment for sbi kiosk", ("eko", "set-up cost")),
+    ("sbi kiosk me kamai kitni hoti hai", ("eko", "earnings")),
+    ("sbi csp banne ke liye kya chahiye", ("eko", "who can apply")),
+    ("SBI kiosk operator kaise bane", ("eko", "steps to start")),
+    ("SBI kiosk kin states me hai", ("eko", "where")),
+    ("esaf me kitne paise lagte hain", ("eko", "ESAF Banking Agent: cost")),
+    ("esaf ka amount", ("eko", "ESAF Banking Agent: cost")),
+    ("ESAF micro atm price", ("eko", "ESAF Banking Agent: cost")),
+    ("ई-सैफ़ में कितना पैसा लगता है", ("eko", "ESAF Banking Agent: cost")),
+    ("esaf commission kitna hai", ("eko", "ESAF Banking Agent: earnings")),
+    ("ESAF ke documents", ("eko", "ESAF Banking Agent: documents")),
+    ("HDFC kiosk kya hai", ("eko", "HDFC")),
+    ("HDFC kahan available hai", ("eko", "HDFC")),
+    ("एचडीएफसी के बारे में बताओ", ("eko", "HDFC")),
+    ("SBI vs ESAF difference", ("eko", "side by side")),
+    ("sbi aur esaf me kya fark hai", ("eko", "side by side")),
+    ("is it free", ("eko", "Cost, certain income and trust")),
+    ("zero investment hai kya", ("eko", "Cost, certain income and trust")),
+    ("guaranteed income hai?", ("eko", "Cost, certain income and trust")),
+    ("is eko rbi approved", ("eko", "Cost, certain income and trust")),
+    ("ईसैफ क्या है", ("define", "esaf")),
+    # --- Screens, words and how-to ----------------------------------------------------------------
+    ("what is tara", ("define", "tara")),
+    ("tara kya hai", ("define", "tara")),
+    ("goal kitna hai", ("define", "goal")),
+    ("what is the revenue goal", ("define", "goal")),
+    ("target kya hai", ("define", "goal")),
+    ("lead kab count hoti hai", ("define", "lead")),
+    ("dispostion kya hai", ("define", "disposition")),
+    ("password kaise badlu", ("intent", "howto_app")),
+    ("तारा क्या है", ("define", "tara")),
+    ("CSP kya hai", ("define", "csp")),
+    ("what is a kiosk", ("define", "csp")),
+    ("what are dispositions", ("define", "disposition")),
+    ("what is dc data", ("define", "dc")),
+    ("what is a qualified lead", ("define", "qualified")),
+    ("campaign kaise bheju", ("tab", "whatsapp-campaign")),
+    # --- Live numbers asked loosely ------------------------------------------------------------------
+    ("aaj scraping kitne baje shuru hui", ("live", "scraping")),
+    ("आज स्क्रैपिंग कितने बजे शुरू हुई", ("live", "scraping")),   # asked on the live site, 2 Jan 2027
+    ("when did scraping start today", ("live", "scraping")),
+    ("scraping chal rahi hai kya", ("live", "scraping")),
+    ("scraaping status", ("live", "scraping")),
+    ("aaj kitne log ne reply kiya", ("live", "replies")),
+    ("kitne templates approved hain", ("live", "templates")),
+    ("last campaign kaisa gaya", ("live", "campaigns")),
+    ("aaj kitni dukaan mili", ("live", "scraping")),
+    # --- Complaints ------------------------------------------------------------------------------------
+    ("bot kaam nahi kar raha", ("intent", "why")),
+    ("whatsapp bot reply nahi de raha", ("intent", "why")),
+    # --- Two questions in one ----------------------------------------------------------------------------
+    ("aaj kitne leads aaye aur kitne templates approved hain", ("multi", "live_leads+live_templates")),
+    # --- Follow-ups and the unknowable go to Claude, with the chat before them --------------------------
+    ("I am asking about the amount", ("claude", "")),  # asked on the live site, 2 Jan 2027
+    ("pichla jawab fir se batao", ("claude", "")),
+    ("what is 2+2", ("claude", "")),
+]
+
 
 def seed(db) -> None:
     """A few rows of everything the live answers count (made-up, no real person)."""
@@ -153,6 +270,12 @@ def seed(db) -> None:
     db.commit()
 
 
+# The same answer under another title: the product's self pack, and Eko's own version of it (knowledge/eko-kiosk.md).
+SELF_SAME = {"Who are you": {"DISHA at Eko: who she is"}, "What can you do": {"DISHA at Eko: what she can do"},
+             "What does DISHA stand for": {"What does DISHA mean"},
+             "Are you a robot": {"Who are you", "DISHA at Eko: who she is"}}
+
+
 def classify(card: dict) -> str:
     """instant / claude / fallback / out_of_scope for one ask() result."""
     if card.get("pending"):
@@ -176,6 +299,15 @@ def correct(card: dict, expected: Tuple[str, str]) -> bool:
         return intent == f"define_{value}"
     if kind == "tab":
         return value in tabs
+    if kind == "self":
+        titles = {value} | SELF_SAME.get(value, set())
+        return intent == "self" and any(src.split(": ", 1)[-1] in titles for src in card.get("sources") or [])
+    if kind == "eko":
+        return intent == "eko" and value.lower() in (card.get("text") or "").lower()
+    if kind == "multi":
+        return intent == "multi" and "+".join(card.get("parts") or []) == value
+    if kind == "claude":
+        return False   # an instant card for a question only Claude can answer
     return intent == value
 
 
@@ -198,17 +330,17 @@ def _main() -> None:   # pragma: no cover - a measuring tool, run by hand
     dc._put_setting(db, dc.BRIDGE_KEY, dc._now().isoformat())
     user = SimpleNamespace(role="manager", user_id="u-battery", email="m@x.test", full_name="Battery")
     totals = {}
-    for q, exp in BATTERY:
+    for q, exp in BATTERY + RANDOM:
         from src.models.chat import ChatQuestion
         db.query(ChatQuestion).delete()
         db.commit()
         card = dc.ask(db, user, q)
         cls = classify(card)
-        ok = cls == "instant" and correct(card, exp)
+        ok = cls == "claude" if exp[0] == "claude" else cls == "instant" and correct(card, exp)
         tag = "instant_ok" if ok else "instant_wrong" if cls == "instant" else cls
         totals[tag] = totals.get(tag, 0) + 1
         print(f"{tag:14} {card.get('intent', ''):16} {exp[0]}:{exp[1]:20} {q}")
-    print(totals, "of", len(BATTERY))
+    print(totals, "of", len(BATTERY) + len(RANDOM))
 
 
 if __name__ == "__main__":

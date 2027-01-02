@@ -3,6 +3,8 @@ Chat with DISHA (services/disha_chat): the chat button on every screen. Ask, wai
 when needed, confirm an agent switch (admins only), and Apply or Undo a change asked for in words
 (services/chat_changes: bot rules, teaching the bot, bot settings, the revenue goal, a rulebook file).
 """
+from typing import Optional
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -17,6 +19,8 @@ router = APIRouter(prefix="/api/v1/chat", tags=["Chat with DISHA"])
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=disha_chat.MAX_QUESTION)
+    # The exchange before ("Q: ...\nA: ..."), so a follow-up ("I am asking about the amount") is understood.
+    previous: Optional[str] = Field(None, max_length=2_000)
 
 
 class ConfirmRequest(BaseModel):
@@ -36,7 +40,16 @@ def summary(db: Session = Depends(get_db), user: User = Depends(current_user)):
 def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """An instant answer card, or {"pending": id} while Claude answers. Reads only: a member
     may ask too (auth_service.READ_ONLY_SAFE_POSTS)."""
-    return disha_chat.ask(db, user, req.question)
+    return disha_chat.ask(db, user, req.question, req.previous)
+
+
+@router.get("/weak")
+def weak(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """The questions DISHA could not answer instantly or well (last 200, emails, numbers and team names taken out),
+    newest first, so the team can teach her. Admins only."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin sees these.")
+    return {"items": disha_chat.weak_questions(db)}
 
 
 @router.get("/questions/{qid}")

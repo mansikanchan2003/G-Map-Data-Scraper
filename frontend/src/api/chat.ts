@@ -155,8 +155,9 @@ export const chatSummary = (fresh = false): Promise<ChatSummary> => {
   return summaryInFlight;
 };
 
-export const askDisha = (question: string) =>
-  call<ChatCard>('/ask', { method: 'POST', body: JSON.stringify({ question }) });
+/** `previous` is the exchange before ("Q: ...\nA: ..."), so a follow-up ("I am asking about the amount") is understood. */
+export const askDisha = (question: string, previous?: string) =>
+  call<ChatCard>('/ask', { method: 'POST', body: JSON.stringify(previous ? { question, previous } : { question }) });
 
 export const chatQuestion = (id: string) =>
   call<{ id: string; status: 'waiting' | 'asking' | 'answered' | 'failed'; card?: ChatCard }>(`/questions/${encodeURIComponent(id)}`);

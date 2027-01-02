@@ -35,6 +35,17 @@ import { useVoice, VOICE_BROWSERS } from './chat/useVoice';
 import { DishaAvatar3D } from './avatar/DishaAvatar3D';
 import { avatarBus, compliment, POKE_LINES, TICKLE_LINES, warmVoiceOnce, type AvatarState } from './avatar/speech';
 
+/** The question and answer before this one ("Q: ...\nA: ..."), cut short; none when there is no answered pair. */
+function lastExchange(ms: Msg[]): string | undefined {
+  for (let i = ms.length - 1; i > 0; i--) {
+    const a = ms[i], q = ms[i - 1];
+    if (a.from === 'disha' && !a.pending && q.from === 'me' && a.text) {
+      return `Q: ${q.text.slice(0, 200)}\nA: ${a.text.replace(/\s+/g, ' ').slice(0, 380)}`;
+    }
+  }
+  return undefined;
+}
+
 interface Msg {
   id: string;
   from: 'me' | 'disha';
@@ -314,6 +325,9 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   canOpen?: (tab: NavTab) => boolean;
 }) {
   const [msgs, setMsgs] = useState<Msg[]>(load);
+  // The last exchange, sent with the next question so a follow-up ("I am asking about the amount") is understood.
+  const msgsRef = useRef<Msg[]>(msgs);
+  msgsRef.current = msgs;
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -496,7 +510,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
     setSending(true);
     setMsgs(ms => [...ms, { id: newId(), from: 'me', text: question, voice, at: Date.now() }]);
     try {
-      const card = await askDisha(question);
+      const card = await askDisha(question, lastExchange(msgsRef.current));
       setDown(false);
       if (card.pending) {
         setNow(Date.now());
