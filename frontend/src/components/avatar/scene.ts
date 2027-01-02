@@ -143,10 +143,24 @@ function boing() {
   } catch { /* no audio */ }
 }
 
+function softwareGl(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return /swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 export function createAvatar(canvas: HTMLCanvasElement, opts: AvatarOptions): AvatarHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // A computer without a graphics card draws WebGL on the processor (SwiftShader, llvmpipe, Basic Render):
+  // there she is drawn lighter and at most 15 times a second, so the app around her stays quick.
+  const soft = softwareGl(renderer);
+  renderer.setPixelRatio(soft ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = !soft; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -261,9 +275,12 @@ export function createAvatar(canvas: HTMLCanvasElement, opts: AvatarOptions): Av
   const clock = new THREE.Clock();
   let blinkAt = 2, lookT = 0, raf = 0, visible = true, disposed = false;
   const look = new THREE.Vector2();
-  const loop = () => {
+  let lastDraw = 0;
+  const loop = (now: number = performance.now()) => {
     raf = 0;
     if (disposed || !visible || document.hidden) return;
+    if (soft && now - lastDraw < 1000 / 15) { raf = requestAnimationFrame(loop); return; }
+    lastDraw = now;
     const dt = Math.min(clock.getDelta(), .05), t = opts.reduced ? 0 : clock.elapsedTime; stateT += dt;
     const st = shown();
     // float + breathe

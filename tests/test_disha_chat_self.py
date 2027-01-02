@@ -93,3 +93,25 @@ def test_the_static_snapshot_holds_the_self_pack():
     static = dci.load_static()
     assert static["knowledge"]["self"]
     assert any(s.get("instant") for s in static["knowledge"]["self"])
+
+
+# 2 Jan 2027, the owner: "it hardly has any knowledge". Hindi brand spellings are recognised, the bot's
+# confirmed FAQ reaches Claude's facts, and SBI's FAQ figures never answer an ESAF or HDFC question.
+def test_hindi_brand_spellings_are_recognised():
+    from src.services import disha_chat_kb as kb
+    assert "eko" in kb.tokens("ऐको क्या है")
+    assert "esaf" in kb.tokens("ई-सैफ़ क्या है") and "esaf" in kb.tokens("ईसैफ में कितना पैसा लगता है")
+    assert kb.wants_eko("एसबीआई किओस्क कैसे खोलें")
+    assert kb.wants_eko("HDFC ke liye kya chahiye")
+
+
+def test_bot_faq_reaches_claude_but_never_for_esaf_or_hdfc():
+    from src.services import disha_chat as dc
+    assert any("documents" in l.lower() for l in dc.faq_lines("documents kya lagenge"))
+    assert dc.faq_lines("ईसैफ में कितना पैसा लगता है") == []
+    assert dc.faq_lines("HDFC documents") == []
+
+
+def test_persona_is_a_woman_in_hindi():
+    from src.services import disha_chat as dc
+    assert "feminine" in dc.PERSONA and "acquisition assistant" in dc.PERSONA

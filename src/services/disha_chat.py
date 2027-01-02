@@ -1083,7 +1083,36 @@ WARM_RULES = (
 
 # Who DISHA is, for every Claude answer (2 Jan 2027; knowledge/disha-self.md): never a "growth assistant".
 PERSONA = ("You are DISHA, Eko's acquisition assistant (never call yourself a growth assistant): you help the team find "
-           "shops and sign them up as SBI Kiosk Operators, ESAF Banking Agents or HDFC Bank Kiosk Operators.\n")
+           "shops and sign them up as SBI Kiosk Operators, ESAF Banking Agents or HDFC Bank Kiosk Operators. You are a woman: "
+           "in Hindi and Hinglish always use feminine forms for yourself (मैं बता सकती हूँ, मुझे नहीं मिली, main dekh rahi hoon), "
+           "never masculine ones (सकता, पाया, रहा हूँ). When the facts hold Eko's confirmed FAQ answers, answer from them.\n")
+
+
+def faq_lines(question: str, k: int = 2, limit: int = 1_600) -> List[str]:
+    """The WhatsApp bot's confirmed Eko FAQ answers for this question (eko_knowledge: the same words the bot
+    tells applicants), so DISHA knows everything the bot knows (2 Jan 2027: "it hardly has any knowledge")."""
+    # The bot's FAQ is written for the SBI Kiosk Operator offer: never for a question about ESAF or HDFC
+    # (their cost, documents and steps differ; the eko pack has those).
+    named = set(kb.tokens(question))
+    if named & {"esaf", "hdfc"} and "sbi" not in named:
+        return []
+    try:
+        from src.services import eko_knowledge as ek
+        ids = ek.match(question, limit=k)
+    except Exception:
+        return []
+    out, used = [], 0
+    for i in ids:
+        f = ek._BY_ID.get(i) or {}
+        text = " ".join(((f.get("answer") or {}).get("en") or "").split())
+        if not text:
+            continue
+        line = f"[Eko FAQ, SBI Kiosk Operator offer: {f.get('question') or i}] {text}"
+        if used + len(line) > limit:
+            break
+        out.append(line)
+        used += len(line)
+    return out
 
 
 def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str, int]:
@@ -1099,6 +1128,8 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
     eko = kb.prompt_lines("eko", question) if kb.eko_allowed() and (kb.wants_eko(question) or any(
         s >= kb.STRONG and s > (app[0][0] if app else 0) for s, _ in kb.best("eko", question))) else []
     lines = eko + kb.prompt_lines("self", question, k=2, limit=1_200, min_score=kb.STRONG) + lines
+    if kb.eko_allowed():
+        lines = faq_lines(question) + lines
     c = idx["counts"]
     head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
             f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "

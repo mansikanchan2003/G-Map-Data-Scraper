@@ -27,7 +27,10 @@ _TOKEN = re.compile(r"[a-z0-9][a-z0-9.,+-]*[a-z0-9]|[a-z0-9]|[\u0900-\u097f]+")
 _STOP = {"a", "an", "the", "is", "are", "of", "for", "to", "in", "on", "and", "or", "do", "does", "i", "me", "my", "we",
          "you", "your", "it", "this", "that", "with", "what", "how", "can", "kya", "hai", "hain", "ka", "ki", "ke", "ko",
          "se", "me", "mein", "kaise", "kare", "karu", "karun", "kar", "be", "about", "tell", "please", "batao", "bataiye",
-         "hota", "hoti", "hote", "there", "any", "need", "needed", "which", "who", "kaun", "kon", "kab", "when", "where"}
+         "hota", "hoti", "hote", "there", "any", "need", "needed", "which", "who", "kaun", "kon", "kab", "when", "where",
+         # Hindi glue words (Devanagari), so they do not drown the words that matter
+         "के", "का", "की", "को", "में", "से", "पर", "और", "भी", "तो", "ही", "लिए", "बारे", "बताओ", "बताइए", "बताइये",
+         "ई", "कैसे", "करें", "करे", "करना", "होता", "होती", "होते", "हैं", "मुझे", "हमें", "आप", "तुम", "liye", "bhi", "toh"}
 
 
 def _tok(word: str) -> str:
@@ -45,7 +48,15 @@ _DEVANAGARI = {"एको": "eko", "इको": "eko", "ईको": "eko", "ए�
                "एचडीएफसी": "hdfc", "सीएसपी": "csp", "किओस्क": "kiosk", "कियोस्क": "kiosk", "फीस": "fee", "शुल्क": "fee",
                "रजिस्ट्रेशन": "registration", "दस्तावेज": "document", "दस्तावेज़": "document", "कागज": "kagaz",
                "कागज़": "kagaz", "कमाई": "kamai", "कमीशन": "commission", "योग्यता": "eligibility", "बनें": "bane", "बने": "bane",
-               "सेवाएं": "service", "सेवाएँ": "service", "संपर्क": "contact", "खर्च": "kharcha", "क्या": "kya", "है": "hai"}
+               "सेवाएं": "service", "सेवाएँ": "service", "संपर्क": "contact", "खर्च": "kharcha", "क्या": "kya", "है": "hai",
+               # how people say and voice-type the brands (2 Jan 2027: "इको" and "ई-सैफ़" went unrecognised)
+               "ऐको": "eko", "एको़": "eko", "ईसैफ": "esaf", "ईसैफ़": "esaf", "इसैफ": "esaf", "इसैफ़": "esaf", "सैफ": "esaf",
+               "सैफ़": "esaf", "एसएएफ": "esaf", "ईएसएएफ": "esaf", "एचडीएफ़सी": "hdfc", "एसबीआइ": "sbi", "स्टेट": "sbi",
+               "कीओस्क": "kiosk", "क्योस्क": "kiosk", "सीएसपि": "csp", "पैसा": "paise", "पैसे": "paise", "लागत": "cost",
+               "निवेश": "investment", "चाहिए": "requirement", "ट्रेनिंग": "training", "प्रशिक्षण": "training",
+               "डिवाइस": "device", "मशीन": "device", "प्रक्रिया": "process", "तरीका": "process", "खोलें": "start",
+               "खोलना": "start", "खोलने": "start", "शुरू": "start", "कितना": "kitna", "कितनी": "kitni", "कितने": "kitne",
+               "आवेदन": "apply", "अप्लाई": "apply", "कमाई": "kamai", "आमदनी": "income", "केवाईसी": "kyc"}
 
 
 def tokens(text: str) -> List[str]:
@@ -122,7 +133,9 @@ TOPIC = {"fee", "registration", "document", "doc", "kagaz", "kaagaz", "paper", "
          "earn", "earning", "income", "commission", "kamai", "service", "step", "process", "apply", "join", "become",
          "bane", "banna", "banne", "cost", "investment", "invest", "charge", "coverage", "state", "contact", "device",
          "training", "certification", "compliance", "safe", "safety", "requirement", "required", "kharcha", "paise",
-         "kitna", "kitni", "difference", "farak", "fark", "compare", "offer", "work", "kaam", "start", "kyc", "proof"}
+         "kitna", "kitni", "difference", "farak", "fark", "compare", "offer", "work", "kaam", "start", "kyc", "proof",
+         "requirement", "chahiye", "chaiye", "lagta", "lagega", "lagenge", "paisa", "kholna", "kholne", "khole", "income",
+         "loan", "machine", "training", "benefit", "fayda", "faida", "age", "umar", "education", "padhai"}
 # Words of DISHA itself: a question with one is about the app, not about Eko's offers.
 DISHA_WORDS = {"tab", "agent", "campaign", "template", "lead", "dashboard", "table", "route", "file", "branch",
                "function", "module", "worker", "inbox", "sheet", "nudge", "disposition", "journey", "studio",
