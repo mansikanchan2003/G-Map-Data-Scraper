@@ -854,14 +854,37 @@ def self_card(question: str, lang: str) -> Optional[dict]:
                  sources=["knowledge/disha-self.md: " + sec["title"]], intent="self")
 
 
-def instant(db: Session, question: str, user=None) -> Optional[dict]:
-    """The answer from the index alone, or None when only Claude could answer it."""
+def instant(db: Session, question: str, user=None, previous: Optional[str] = None) -> Optional[dict]:
+    """The answer from the index alone, or None when only Claude could answer it. `previous` is the exchange
+    before ("Q: ...\nA: ..."): "I am asking about the amount" after a campaign question is what the campaigns cost."""
     started = time.perf_counter()
     question = kb.voice_fix(question)   # "एक" said for "Eko" (2 Jan 2027)
-    card = _multi(db, question, user) or _instant(db, question, user)
+    card = _lesson(db, question) or _spend_follow_up(db, question, user, previous) or \
+        _multi(db, question, user) or _instant(db, question, user)
     if card is not None:
         card["ms"] = round((time.perf_counter() - started) * 1000, 1)
     return card
+
+
+def _lesson(db: Session, question: str) -> Optional[dict]:
+    """A lesson learned from the team's feedback on this same question (services/disha_chat_feedback)."""
+    from src.services import disha_chat_feedback as fb
+    lang = lang_of(question)
+    try:
+        item = fb.match(db, question, lang)
+    except Exception:
+        db.rollback()
+        return None
+    return fb.lesson_card(item, lang) if item else None
+
+
+def _spend_follow_up(db: Session, question: str, user, previous: Optional[str]) -> Optional[dict]:
+    """"I am asking about the amount" right after a campaign question (2 Jan 2027: answered with the kiosk's
+    set-up cost every time): what the WhatsApp campaigns have cost."""
+    ws = words(question)
+    if not previous or dcl.wants_spend(ws, question) or not dcl.spend_follow_up(ws, previous):
+        return None
+    return dcl.live_card(db, "whatsapp_spend", dcl.fix(ws, dcl.VOCAB, KNOWN), lang_of(question), user, question)
 
 
 _SPLIT = re.compile(r"\s+(?:aur|and|also|plus|tatha|\u0914\u0930)\s+|\s*;\s*|\?\s+", re.I)
@@ -910,6 +933,12 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
         named_agent = False   # "how do I mask / file an Aadhaar" is about the documents, not the Aadhaar Fetch agent
     # "Which template / campaign brought the most leads?" (25 Dec 2026): before the definitions, so
     # "what campaign brought the most leads" is not read as "what is a lead".
+    # "WhatsApp campaigns par ab tak kitna amount spend hua" (2 Jan 2027): what the campaigns cost, not how many
+    # there were and not the kiosk's set-up cost (money beside kiosk / SBI / ESAF / HDFC stays with the Eko pack).
+    if not named_agent and dcl.wants_spend(lw, question):
+        card = dcl.live_card(db, "whatsapp_spend", lw, lang, user, question)
+        if card:
+            return card
     found = None if named_agent else rank.wants_rank(lw, question)
     if found:
         card = rank.rank_card(db, found, lw, lang, user, question)
@@ -1168,6 +1197,12 @@ def build_prompt(db: Session, question: str, lang: str, user=None, previous: str
     lines = eko + kb.prompt_lines("self", question, k=2, limit=1_200, min_score=kb.STRONG) + lines
     if kb.eko_allowed():
         lines = faq_lines(about) + lines
+    # What the team taught her through feedback on questions like this one (services/disha_chat_feedback).
+    try:
+        from src.services import disha_chat_feedback as fb
+        lines = fb.prompt_facts(db, about) + lines
+    except Exception:
+        db.rollback()
     c = idx["counts"]
     head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
             f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "
@@ -1405,7 +1440,12 @@ def ask(db: Session, user, question: str, previous: Optional[str] = None) -> dic
     card = chat_changes.command(db, user, question)
     if card is not None:
         return card
-    card = instant(db, question, user)
+    # Feedback on her last answer ("galat hai", "aise bolo…", "feedback: …"): kept and learned from (2 Jan 2027).
+    from src.services import disha_chat_feedback as fb
+    card = fb.typed(db, user, question, previous)
+    if card is not None:
+        return card
+    card = instant(db, question, user, previous)
     if card is not None:
         return card
     lang = lang_of(question)
@@ -1526,6 +1566,16 @@ def pending(db: Session) -> List[dict]:
         row.status = "asking"
         out.append({"id": row.id, "prompt": row.prompt or ""})
     db.commit()
+    # Feedback to learn from (services/disha_chat_feedback), as "fb-<id>", only when the questions left room and
+    # Claude is there: without the bridge or the budget the feedback simply waits as "pending".
+    if len(out) < PER_RUN:
+        try:
+            if claude_status(db)["available"]:
+                from src.services import disha_chat_feedback as fb
+                out += fb.for_bridge(db, PER_RUN - len(out))
+        except Exception:
+            db.rollback()
+            logger.warning("disha_chat event=LESSON_QUEUE_FAILED")
     return out
 
 
@@ -1710,6 +1760,9 @@ def ingest(db: Session, qid: str, claude_output: str) -> dict:
     bridge logs: {"ok", "id", "reason"?, "subtype"?}."""
     from src.models.chat import ChatQuestion
     from src.services import claude_budget
+    if qid.startswith("fb-"):   # a lesson from feedback (pending() handed it out)
+        from src.services import disha_chat_feedback as fb
+        return fb.ingest(db, qid[3:], claude_output)
     reason, subtype = diagnose(claude_output)
     outer = _outer(claude_output)
     try:

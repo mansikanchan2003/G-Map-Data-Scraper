@@ -109,7 +109,7 @@ export function StatHero({ stat }: { stat: ChatStat }) {
       <Tile icon={stat.icon || 'insights'} seed={stat.label || 'stat'} size="h-11 w-11" text="text-[22px]" />
       <div className="min-w-0 flex-1">
         <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 truncate">{stat.label}</div>
-        <div className="text-[28px] leading-none font-bold tabular-nums text-slate-50 font-heading disha-num">{value.toLocaleString('en-IN')}</div>
+        <div className="text-[28px] leading-none font-bold tabular-nums text-slate-50 font-heading disha-num">{stat.prefix || ''}{value.toLocaleString('en-IN')}</div>
         {split && (
           <div className="mt-1.5 flex gap-3 text-[11px] text-slate-400">
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />ON <b className="tabular-nums text-slate-200">{stat.on}</b></span>

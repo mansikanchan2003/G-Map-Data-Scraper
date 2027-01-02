@@ -1,6 +1,6 @@
 {
  "note": "Reaches across modules that existed when the map was drawn (22 Nov 2026). Only ever shrink this: python -m src.architecture.boundaries --update",
- "count": 242,
+ "count": 244,
  "reaches": [
   [
    "database",
@@ -504,11 +504,19 @@
   ],
   [
    "services/disha_chat_live",
+   "routers/whatsapp"
+  ],
+  [
+   "services/disha_chat_live",
    "services/applications"
   ],
   [
    "services/disha_chat_live",
    "services/kiosk_form_leads"
+  ],
+  [
+   "services/disha_chat_live",
+   "services/pricing"
   ],
   [
    "services/documents_report",

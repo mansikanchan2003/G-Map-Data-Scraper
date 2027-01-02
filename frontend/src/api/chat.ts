@@ -21,7 +21,7 @@ export interface SwitchAction {
   why: string;
 }
 
-export interface ChatStat { value: number; label: string; icon: string; on?: number; off?: number }
+export interface ChatStat { value: number; label: string; icon: string; on?: number; off?: number; prefix?: string }
 export interface ChatAgent {
   key: string; label: string; on: boolean; workers?: number; does: string; model?: string;
   on_means?: string; off_means?: string; worker_names?: string[];
@@ -193,3 +193,31 @@ export const uploadToChat = async (file: File): Promise<ChatCard> => {
   }
   return res.json() as Promise<ChatCard>;
 };
+
+/** Feedback on DISHA's answers and what she learned from it (services/disha_chat_feedback). */
+export interface LessonBody { summary: string; answer: string; keys: string[]; live: boolean }
+export interface LessonItem {
+  id: string; at: string; role: string; lang: 'en' | 'hinglish' | 'hi'; vote: 'up' | 'down'; source: 'button' | 'typed';
+  question: string; answer: string; feedback: string;
+  status: 'pending' | 'learning' | 'learned' | 'rejected' | 'disabled' | 'replaced' | 'noted' | 'failed' | 'praised';
+  lesson?: LessonBody; after?: { answer: string | null; intent: string; at: string; uses_lesson: boolean; problems: string[] };
+  repeats?: number; repeat_at?: string; repeat_feedback?: string; repeat_of?: string; confirmed?: number; confirms?: string;
+  rejected_why?: string[]; learned_at?: string; approved?: boolean; approved_at?: string; replaced_by?: string;
+}
+export interface LessonStats {
+  feedback: number; negative: number; positive: number; learned: number; active: number; rejected: number;
+  pending: number; repeats: number; fixed_rate: number | null;
+}
+export interface LessonsView {
+  stats: LessonStats; items: LessonItem[]; can_decide: boolean;
+  claude: { available: boolean; bridge_alive: boolean; enabled: boolean };
+}
+
+export const sendFeedback = (body: { vote: 'up' | 'down'; question: string; answer: string; text?: string; lang?: string }) =>
+  call<{ saved: boolean; demo?: boolean; id?: string; status?: string; repeat_of?: string | null; message: string }>(
+    '/feedback', { method: 'POST', body: JSON.stringify(body) });
+
+export const chatLessons = () => call<LessonsView>('/lessons');
+
+export const decideLesson = (id: string, decision: 'approve' | 'disable' | 'enable') =>
+  call<LessonItem>(`/lessons/${encodeURIComponent(id)}/decide`, { method: 'POST', body: JSON.stringify({ decision }) });

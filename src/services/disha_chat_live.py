@@ -71,6 +71,11 @@ DEV = {
     "प्रतिशत": "percent", "कन्वर्जन": "conversion", "परफॉर्म": "perform", "परफॉर्मेंस": "performance",
     "रिस्पॉन्स": "response", "रिस्पांस": "response", "क्लिक": "click", "टैप": "tap", "कब": "kab", "सुबह": "subah",
     "शाम": "shaam", "दोपहर": "dopahar", "रात": "raat", "रैंक": "rank", "रैंकिंग": "ranking", "तुलना": "compare",
+    # 2 Jan 2027, WhatsApp spend: "व्हाट्सएप कैंपेन पर अब तक कितना खर्चा हुआ", "बिल कितना आया".
+    "खर्चा": "kharcha", "ख़र्चा": "kharcha", "ख़र्च": "kharch", "खर्चे": "kharche", "बिल": "bill", "कॉस्ट": "cost",
+    "स्पेंड": "spend", "कैंपेन": "campaign", "कैम्पेन": "campaign", "कैंपेन्स": "campaigns", "व्हाट्सएप": "whatsapp",
+    "व्हाट्सऐप": "whatsapp", "वॉट्सऐप": "whatsapp", "मैसेज": "message", "मैसेजेस": "messages", "रुपये": "rupaye",
+    "रुपए": "rupaye", "लगे": "lage", "लगा": "laga", "लगी": "lagi",
 }
 
 # Indian states by the words a question names them with (a district is looked up in the data).
@@ -1015,6 +1020,156 @@ _CARDS = {"leads": _c_leads, "documents": _c_documents, "applications": _c_appli
           "scraping": _c_scraping, "workers": _c_workers, "claude": _c_claude}
 
 
+
+# --- What the WhatsApp campaigns have cost (2 Jan 2027) ------------------------------------------
+# The owner asked "abhi tak WhatsApp campaigns me kitna amount spend hua" in several ways and got campaign counts
+# or the kiosk's set-up cost back every time. Money words beside a campaign / WhatsApp / message word ask what the
+# campaigns cost; beside kiosk, SBI, ESAF or HDFC they still ask the set-up cost (the Eko pack answers those).
+
+MONEY = {"amount", "paisa", "paise", "paisaa", "paiso", "kharcha", "kharch", "kharche", "kharcho", "spend", "spent",
+         "spending", "spends", "bill", "billing", "billed", "cost", "costs", "costing", "expense", "expenses", "money",
+         "rupees", "rupaye", "rupay", "rupee", "inr", "invoice", "charges", "charged", "paid", "payment", "lagat"}
+BARE_SPEND = {"spend", "spent", "spending", "bill", "billing", "billed", "invoice", "expense", "expenses"}
+SPEND_CONTEXT = {"campaign", "campaigns", "whatsapp", "message", "messages", "msg", "msgs", "broadcast", "broadcasts",
+                 "template", "templates", "meta", "marketing", "bheje", "bheja", "sent", "delivered"}
+KIOSK_CONTEXT = {"kiosk", "sbi", "esaf", "hdfc", "csp", "csps", "operator", "setup", "set", "investment", "invest",
+                 "nivesh", "registration", "register", "matm", "atm", "franchise", "outlet", "bank", "agent", "applicant",
+                 "apply", "shuru", "start", "kholne", "kholna", "lagta", "lagega", "lagegi", "hoga", "padega", "deposit",
+                 "earning", "earnings", "kamai", "commission", "salary"}
+# How a Claude-less (cost-per-campaign) "how do I" question reads: those stay on their screens.
+SPEND_HOWTO = {"how", "kaise", "where", "kahan", "kaha"}
+VOCAB |= MONEY | SPEND_CONTEXT
+
+
+def wants_spend(ws: List[str], question: str = "") -> bool:
+    """Whether a question asks what our WhatsApp campaigns have cost."""
+    q = _stemset(ws)
+    if not q & MONEY or q & KIOSK_CONTEXT:
+        return False
+    if q & SPEND_HOWTO and not ({"how", "much"} <= q) and not q & LIVE_COUNT:
+        return False   # "how is the campaign cost worked out", "where do I see the cost" stay with their screens
+    return bool(q & SPEND_CONTEXT) or bool(q & BARE_SPEND)
+
+
+def spend_follow_up(ws: List[str], previous: Optional[str]) -> bool:
+    """"I am asking about the amount" after a campaign question: the money that question was about."""
+    if not previous:
+        return False
+    q = _stemset(ws)
+    if not q & MONEY or q & KIOSK_CONTEXT or len(ws) > 12:
+        return False
+    from src.services.disha_chat import words
+    before, _, answer = (previous or "").partition("\nA:")
+    p = _stemset(fix(words(before or answer), VOCAB))
+    return bool(p & SPEND_CONTEXT) and not p & KIOSK_CONTEXT
+
+
+def _aware_utc(t: Optional[datetime]) -> Optional[datetime]:
+    if t is None:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _spend(db):
+    """What the campaigns cost, with the same estimate the campaign history shows (routers/whatsapp._with_visits:
+    each campaign's billable messages × Meta's rate for its template's category, plus GST), by when each campaign
+    was created: today and yesterday (IST), the last 7 and 30 days, and in all; and the costliest campaigns."""
+    from src.models.whatsapp import WhatsAppCampaign as K
+    from src.routers import whatsapp as wa
+    from src.services import pricing
+    campaigns = db.query(K).order_by(K.created_at.desc()).all()
+    items = wa._with_visits(db, campaigns) if campaigns else []
+    w = _windows()
+    zero = {"net": 0.0, "gst": 0.0, "total": 0.0, "messages": 0, "campaigns": 0}
+    out = {k: dict(zero) for k in ("today", "yesterday", "week", "month", "total")}
+    rows = []
+    for c, item in zip(campaigns, items):
+        at = _aware_utc(c.created_at)
+        spans = ["total"]
+        if at is not None:
+            spans += [k for k in ("today", "week", "month") if at >= w[k]]
+            if w["yesterday"] <= at < w["today"]:
+                spans.append("yesterday")
+        for k in spans:
+            o = out[k]
+            o["net"] += float(item.cost_net or 0)
+            o["gst"] += float(item.cost_gst or 0)
+            o["total"] += float(item.cost_total or 0)
+            o["messages"] += int(item.billable_messages or 0)
+            o["campaigns"] += 1
+        rows.append({"name": c.name, "total": float(item.cost_total or 0), "messages": int(item.billable_messages or 0),
+                     "category": item.billing_category, "basis": item.cost_basis, "at": at.isoformat() if at else None})
+    for o in out.values():
+        for k in ("net", "gst", "total"):
+            o[k] = round(o[k], 2)
+    rows.sort(key=lambda r: -r["total"])
+    out["top"] = rows[:3]
+    out["rates"] = {k: float(v) for k, v in pricing.RATES_INR.items()}
+    out["gst_rate"] = float(pricing.GST_RATE)
+    out["sent_basis"] = any(r["basis"] == "sent" for r in rows)
+    return out
+
+
+def _rupees(x: float) -> str:
+    """₹1,23,456.78 (Indian grouping, paise kept)."""
+    paise = int(round(float(x or 0) * 100))
+    return _inr(paise // 100) + f".{paise % 100:02d}"
+
+
+def _c_whatsapp_spend(d, lang, win, q, question):
+    from src.services.disha_chat import L
+    w = win or "total"
+    o = d[w]
+    en, hing, hi = WINDOW_WORDS[w]
+    gst = round(d.get("gst_rate", 0.18) * 100)
+    mk = d["rates"].get("MARKETING")
+    ut = d["rates"].get("UTILITY")
+    if not d["total"]["campaigns"]:
+        text = L(lang, "No WhatsApp campaign has been sent yet, so nothing has been spent on campaigns.",
+                 "Abhi tak koi WhatsApp campaign nahi bheja gaya, isliye campaigns par kuch kharcha nahi hua.",
+                 "अभी तक कोई WhatsApp कैंपेन नहीं भेजा गया, इसलिए कैंपेन पर कुछ ख़र्च नहीं हुआ।")
+        return text, {"value": 0, "label": "spent on campaigns", "icon": "payments"}, None, ["whatsapp-campaign"]
+    head = L(lang,
+             f"We have spent about **{_rupees(o['total'])}** on WhatsApp campaigns {en} (incl. {gst}% GST: "
+             f"{_rupees(o['net'])} + {_rupees(o['gst'])} GST), for {_fmt(o['messages'])} billable messages in "
+             f"{_fmt(o['campaigns'])} {'campaign' if o['campaigns'] == 1 else 'campaigns'}.",
+             f"WhatsApp campaigns par {hing} lagbhag **{_rupees(o['total'])}** kharch hue ({gst}% GST milakar: "
+             f"{_rupees(o['net'])} + {_rupees(o['gst'])} GST), {_fmt(o['campaigns'])} campaigns ke {_fmt(o['messages'])} billable messages ke liye.",
+             f"WhatsApp कैंपेन पर {hi} लगभग **{_rupees(o['total'])}** ख़र्च हुए ({gst}% GST मिलाकर: "
+             f"{_rupees(o['net'])} + {_rupees(o['gst'])} GST), {_fmt(o['campaigns'])} कैंपेन के {_fmt(o['messages'])} बिल होने वाले मैसेज के लिए।")
+    spans = L(lang, f"Today {_rupees(d['today']['total'])}, last 7 days {_rupees(d['week']['total'])}, last 30 days "
+                    f"{_rupees(d['month']['total'])}, in all {_rupees(d['total']['total'])}.",
+              f"Aaj {_rupees(d['today']['total'])}, pichhle 7 din {_rupees(d['week']['total'])}, 30 din "
+              f"{_rupees(d['month']['total'])}, kul {_rupees(d['total']['total'])}.",
+              f"आज {_rupees(d['today']['total'])}, पिछले 7 दिन {_rupees(d['week']['total'])}, 30 दिन "
+              f"{_rupees(d['month']['total'])}, कुल {_rupees(d['total']['total'])}।")
+    how = L(lang, f"This is an estimate: delivered messages × Meta's rate card (marketing ₹{mk} and utility ₹{ut} a message, "
+                  f"plus GST){'; sends Meta never reported on are counted as delivered, the ceiling' if d.get('sent_basis') else ''}. "
+                  "Meta's invoice is the final figure.",
+            f"Ye andaaza hai: delivered messages × Meta ka rate card (marketing ₹{mk}, utility ₹{ut} prati message, plus GST)"
+            f"{'; jin sends ki Meta ne report nahi di unhe delivered gina hai' if d.get('sent_basis') else ''}. Final figure Meta ka invoice hai.",
+            f"यह अनुमान है: पहुँचे मैसेज × Meta का रेट कार्ड (मार्केटिंग ₹{mk}, यूटिलिटी ₹{ut} प्रति मैसेज, और GST)"
+            f"{'; जिन मैसेज की Meta ने रिपोर्ट नहीं दी उन्हें पहुँचा हुआ गिना है' if d.get('sent_basis') else ''}। अंतिम आँकड़ा Meta का इनवॉइस है।")
+    top = [r for r in d.get("top") or [] if r["total"] > 0]
+    top_line = ""
+    if top:
+        names = ", ".join(f"{r['name'] or '-'} {_rupees(r['total'])}" for r in top)
+        top_line = " " + L(lang, f"Costliest: {names}.", f"Sabse mehnge: {names}.", f"सबसे महँगे: {names}।")
+    text = f"{head} {spans}{top_line} {how}"
+    table = {"columns": ["Period", "Spent (incl. GST)", "Billable messages", "Campaigns"],
+             "rows": [[label, _rupees(d[k]["total"]), d[k]["messages"], d[k]["campaigns"]]
+                      for k, label in (("today", "Today (IST)"), ("yesterday", "Yesterday (IST)"), ("week", "Last 7 days"),
+                                       ("month", "Last 30 days"), ("total", "All time"))]}
+    label = {"total": "spent on campaigns so far", "week": "spent in 7 days", "month": "spent in 30 days",
+             "today": "spent today", "yesterday": "spent yesterday"}[w]
+    return text, {"value": round(o["total"]), "prefix": "₹", "label": label + " (≈, incl. GST)", "icon": "payments"}, \
+        table, ["whatsapp-insights"]
+
+
+METRICS["whatsapp_spend"] = (_spend, "whatsapp-history")
+_CARDS["whatsapp_spend"] = _c_whatsapp_spend
+
+
 # --- The compact line for Claude's prompt -----------------------------------------------------
 
 def prompt_summary(db: Session, user=None) -> str:
@@ -1050,6 +1205,11 @@ def prompt_summary(db: Session, user=None) -> str:
         l = d["last"]
         parts.append(f"last campaign: {l['status']}, sent {l['sent']} of {l['contacts']}, delivered {l['delivered']}, "
                      f"read {l['read']}, failed {l['failed']}; 7d: {d['campaigns']['week']} campaigns, {d['sent_week']} sent")
+    d = get("whatsapp_spend")
+    if d and d["total"]["campaigns"]:
+        parts.append(f"WhatsApp campaign spend, estimated (billable messages x Meta rate card, incl. GST; Meta's invoice is final): "
+                     f"all ₹{d['total']['total']:.2f}, 30d ₹{d['month']['total']:.2f}, 7d ₹{d['week']['total']:.2f}, "
+                     f"today ₹{d['today']['total']:.2f}")
     d = get("scraping")
     if d:
         parts.append(f"businesses found: all {d['total']}, today {d['today']}; by state "

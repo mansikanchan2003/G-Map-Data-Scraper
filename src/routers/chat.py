@@ -13,6 +13,7 @@ from src.database import get_db
 from src.models.user import User
 from src.routers.auth import current_user
 from src.services import audit, chat_changes, disha_chat
+from src.services import disha_chat_feedback as feedback
 
 router = APIRouter(prefix="/api/v1/chat", tags=["Chat with DISHA"])
 
@@ -41,6 +42,51 @@ def ask(req: AskRequest, db: Session = Depends(get_db), user: User = Depends(cur
     """An instant answer card, or {"pending": id} while Claude answers. Reads only: a member
     may ask too (auth_service.READ_ONLY_SAFE_POSTS)."""
     return disha_chat.ask(db, user, req.question, req.previous)
+
+
+class FeedbackRequest(BaseModel):
+    vote: str = Field(..., pattern="^(up|down)$")
+    question: str = Field("", max_length=2_000)
+    answer: str = Field("", max_length=4_000)
+    text: str = Field("", max_length=1_000)
+    lang: Optional[str] = Field(None, pattern="^(en|hinglish|hi)$")
+
+
+class LessonDecision(BaseModel):
+    decision: str = Field(..., pattern="^(approve|disable|enable)$")
+
+
+@router.post("/feedback")
+def give_feedback(req: FeedbackRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """A thumbs up or down (with an optional note) on one of DISHA's answers, kept for her to learn from
+    (services/disha_chat_feedback). Anyone signed in may give it, a member too (auth_service.READ_ONLY_SAFE_POSTS);
+    the demo account saves nothing."""
+    out = feedback.record(db, user, question=req.question, answer=req.answer, vote=req.vote, text=req.text,
+                          lang=req.lang or "")
+    lang = req.lang or disha_chat.lang_of(req.question or req.text)
+    return {**out, "message": feedback.ack_text(lang, req.vote, demo=bool(out.get("demo")))}
+
+
+@router.get("/lessons")
+def lessons(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Lessons learned: the feedback DISHA got, what she learned, her answer before and after, and repeat
+    mistakes, with the totals. Everyone may read it."""
+    return feedback.view(db, user)
+
+
+@router.post("/lessons/{fid}/decide")
+def decide_lesson(fid: str, req: LessonDecision, request: Request, db: Session = Depends(get_db),
+                  user: User = Depends(current_user)):
+    """Approve, turn off or turn back on a lesson (admins and managers)."""
+    audit.note(request, via="chat", lesson=fid, decision=req.decision)
+    try:
+        return feedback.decide(db, user, fid, req.decision)
+    except feedback.NotAllowed as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except feedback.Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such lesson")
 
 
 @router.get("/weak")

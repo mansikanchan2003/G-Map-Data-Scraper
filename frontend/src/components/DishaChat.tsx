@@ -33,7 +33,11 @@ import type { ChatCard, ChatSummary, ClaudeState } from '../api/chat';
 import { AnswerBody, FollowUps, Icon, Text } from './chat/ChatCards';
 import { useVoice, VOICE_BROWSERS } from './chat/useVoice';
 import { DishaAvatar3D } from './avatar/DishaAvatar3D';
+import { FeedbackButtons, LessonsPanel } from './chat/Lessons';
 import { avatarBus, compliment, POKE_LINES, TICKLE_LINES, warmVoiceOnce, type AvatarState } from './avatar/speech';
+
+/** Answers that are not knowledge to correct: praise and thanks replies, feedback thank-yous, change cards. */
+const NO_FEEDBACK = new Set(['praise', 'thanks', 'feedback', 'help']);
 
 /** The question and answer before this one ("Q: ...\nA: ..."), cut short; none when there is no answered pair. */
 function lastExchange(ms: Msg[]): string | undefined {
@@ -344,6 +348,8 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   useEffect(() => { openRef.current = open; downRef.current = down; }, [open, down]);
   // The avatar: an answer waiting for her voice to start, a short happy spell after praise, a line she is saying.
   const [revealing, setRevealing] = useState(false);
+  /** The Lessons learned view in place of the conversation (2 Jan 2027). */
+  const [showLessons, setShowLessons] = useState(false);
   const [happy, setHappy] = useState(false);
   const [quip, setQuip] = useState<string | null>(null);
   const revealingQids = useRef(new Set<string>());
@@ -689,6 +695,12 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
                   <Icon name={voice.speak ? 'volume_up' : 'volume_off'} className="text-[18px]" />
                 </button>
               )}
+              <button title={showLessons ? 'Back to the chat' : 'Lessons learned: feedback and what DISHA learned'}
+                aria-label={showLessons ? 'Back to the chat' : 'Lessons learned'} aria-pressed={showLessons}
+                onClick={() => setShowLessons(v => !v)}
+                className={`disha-head-btn h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer ${showLessons ? 'bg-white/20 text-white' : 'text-white/70 hover:text-white hover:bg-white/10'}`}>
+                <Icon name="school" className="text-[18px]" />
+              </button>
               {msgs.length > 0 && (
                 <button title="New chat" aria-label="Start a new chat" onClick={() => setMsgs([])}
                   className="disha-head-btn h-8 w-8 rounded-lg text-white/70 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer">
@@ -705,6 +717,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
 
         <div ref={listRef} role="log" aria-live="polite" aria-label="Conversation"
           className="disha-chat-body relative flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 space-y-4">
+          {showLessons ? <LessonsPanel onClose={() => setShowLessons(false)} /> : <>
           {msgs.length === 0 && (
             <div className="disha-msg-in space-y-4">
               {/* Hero: what the chat does, in one line, and how answers come. */}
@@ -789,7 +802,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
             </div>
           )}
 
-          {msgs.map(m => m.from === 'me' ? (
+          {msgs.map((m, i) => m.from === 'me' ? (
             <div key={m.id} data-msg="me" className="flex flex-col items-end disha-msg-in">
               <div className="max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-[13px] leading-relaxed text-white disha-me whitespace-pre-wrap break-words">{m.text}</div>
               <span className="mt-1 mr-1 inline-flex items-center gap-1 text-[10px] text-slate-500">
@@ -830,7 +843,10 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
                           onConfirm={() => confirm(m)} onCancel={() => cancel(m)}
                           onDecide={(id, d) => decide(m, id, d)} onUndo={id => undoIt(m, id)} />
                       : <Text text={m.text} />}
-                    <div className="mt-1.5 -mb-1 flex justify-end">
+                    <div className="mt-1.5 -mb-1 flex flex-wrap items-center justify-end gap-1">
+                      {m.card && !NO_FEEDBACK.has(m.card.intent || '') && i > 0 && msgs[i - 1].from === 'me' && (
+                        <FeedbackButtons question={msgs[i - 1].text} answer={m.card.text || m.text} lang={m.card.lang} />
+                      )}
                       <CopyButton text={m.card?.text || m.text} />
                     </div>
                   </div>
@@ -842,6 +858,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
             </div>
           ))}
           {(sending || revealing) && <Typing />}
+          </>}
         </div>
 
         {/* Composer */}

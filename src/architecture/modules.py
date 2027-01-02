@@ -36,6 +36,8 @@ MODULES: Dict[str, List[str]] = {
         # Chat with DISHA: the project index, the chat's answers and its Claude queue (23 Dec 2026),
         # and DISHA's share of the Claude CLI plan, which every Claude user in the app keeps to.
         "services/disha_chat_index", "services/disha_chat", "services/disha_chat_kb", "services/disha_chat_live", "services/claude_budget", "routers/chat", "models/chat",
+        # What the team taught her through feedback: lessons learned (2 Jan 2027).
+        "services/disha_chat_feedback",
         # Bot rules, the harness (1 Jan 2027): DISHA's platform rules, Eko's standing rules and Eko's own,
         # kept to by the bot, reminders and template agents; and changes made by asking Chat with DISHA
         # (a preview card, Apply, undo), with the files it reads.

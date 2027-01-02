@@ -4,40 +4,24 @@
  * - pronounce(): the text on screen stays the same, only what she says changes. Eko is said "ऐको" (en "Aiko");
  *   ESAF is said "ई-सैफ़" (the owner's pick by ear, option C in Microsoft Swara: the hyphen gives a tiny lead-in so
  *   सै gets the weight; do not change); DISHA is said "दिशा".
- * - pickVoice(): a natural Hindi voice first (Swara, "Natural", "Neural"), then a female / Kalpana / Google one.
+ * - pickVoice(): voices.ts ranks them: Microsoft Swara for Hindi (never a Gujarati / Marathi voice), Indian English
+ *   (Neerja, Heera, Google en-IN) for English; HDFC and SBI are said as letters.
  * - compliment(): praise or thanks typed or spoken to her, answered on this device with a cute reply (never "हाय").
  * - avatarBus: the avatar's state and one-off reactions (hearts, shy, pout, poke), shared by the floating bubble and
  *   the avatar in the chat's header. No three.js here: this file is in the main bundle.
  */
 
+import { bestVoice, pronounce, VOICE_PITCH, VOICE_RATE } from './voices';
+
 export type AvatarState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'happy';
 
-const ESAF_SAY = 'ई-सैफ़'; // her pick 2027-01-02 (option C, heard in Microsoft Swara)
-const SAY_AS: Record<'hi' | 'en', [RegExp, string | (() => string)][]> = {
-  hi: [[/\b(eko)(?=\b|'s|-)/gi, 'ऐको'], [/(ईको|इको|एको)/g, 'ऐको'], [/\besaf\b/gi, () => ESAF_SAY],
-    [/(ईसाफ|इसाफ|एसाफ|ईसैफ|इसैफ)/g, () => ESAF_SAY], [/\baww+\b/gi, 'ऑ'], [/\bdisha\b/gi, 'दिशा']],
-  en: [[/\b(eko)(?=\b|'s|-)/gi, 'Aiko'], [/(ऐको|ईको|इको|एको)/g, 'Aiko'], [/\besaf\b/gi, 'ee-SAFF'],
-    [/(ईसाफ|इसाफ|एसाफ|ईसैफ|इसैफ)/g, 'ee-SAFF'], [/\bdisha\b/gi, 'Disha']],
-};
+/** What she says for `text` in `lang` (hi-IN or en-IN): brand names as the owner approved them (voices.ts). */
+export { pronounce };
 
-/** What she says for `text` in `lang` (hi-IN or en-IN): brand names as the owner approved them. */
-export function pronounce(text: string, lang: string): string {
-  for (const [re, to] of SAY_AS[/^hi/i.test(lang) ? 'hi' : 'en']) {
-    text = typeof to === 'string' ? text.replace(re, to) : text.replace(re, to);
-  }
-  return text;
-}
-
-/** The best voice for a language: natural / neural voices first (Microsoft Swara for Hindi). */
+/** The best voice for a language (voices.ts: Microsoft Swara for Hindi, Indian English voices for English). */
 export function pickVoice(lang: string, voices: SpeechSynthesisVoice[] =
   typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : []): SpeechSynthesisVoice | null {
-  const two = lang.slice(0, 2).toLowerCase();
-  const v = voices.filter(x => x.lang.replace('_', '-').toLowerCase().startsWith(two));
-  if (two === 'hi') {
-    return v.find(x => /swara|natural|neural/i.test(x.name)) || v.find(x => /female|kalpana|google/i.test(x.name)) || v[0] || null;
-  }
-  const inV = v.filter(x => /-in$/i.test(x.lang.replace('_', '-')));
-  return inV.find(x => /natural|neural/i.test(x.name)) || inV[0] || v.find(x => /natural|neural/i.test(x.name)) || v[0] || null;
+  return bestVoice(lang, voices);
 }
 
 /** Hindi in Devanagari, or Hinglish words in Latin letters: read with a Hindi voice. */
@@ -147,8 +131,8 @@ export function speakPieces(pieces: { text: string; lang: string }[], hooks: { o
     u.lang = p.lang;
     const v = pickVoice(p.lang);
     if (v) u.voice = v;
-    u.rate = opt.rate || (/^hi/i.test(p.lang) ? 0.95 : 1.0);
-    u.pitch = opt.pitch || 1.2;
+    u.rate = opt.rate || (/^hi/i.test(p.lang) ? VOICE_RATE.hi : VOICE_RATE.en);
+    u.pitch = opt.pitch || VOICE_PITCH;
     let started = false;
     u.onboundary = () => avatarBus.pulse();
     u.onstart = () => { started = true; show(); avatarBus.setSpeaking(true); };

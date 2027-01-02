@@ -55,6 +55,8 @@ READ_ONLY_SAFE_POSTS = (
     "/api/v1/whatsapp/insights/ask",
     # A question to Chat with DISHA reads the project index; it changes nothing.
     "/api/v1/chat/ask",
+    # Feedback on one of DISHA's answers: kept for her to learn from, it changes nothing in the app.
+    "/api/v1/chat/feedback",
     # Trying a message against the harness, or checking a change before saving, reads only.
     "/api/v1/harness/test",
     "/api/v1/harness/workspace/check",
