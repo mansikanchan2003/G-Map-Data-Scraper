@@ -197,8 +197,6 @@ export default function App() {
           onChangePassword={() => setChangingPassword(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          chatOpen={chatOpen}
-          onToggleChat={() => setChatOpen(o => !o)}
         />
 
         {/* The ticket stack that opened after every sign-in is gone (12 Dec 2026, Mansi): the tickets
@@ -284,7 +282,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Chat with DISHA: opened from its pill in the top bar (Header), floating under it. */}
+      {/* Chat with DISHA: opened from her avatar bubble (draggable, bottom of the screen) or Ctrl+/. */}
       <DishaChat open={chatOpen} onOpenChange={setChatOpen} onNavigate={tab => handleTabChange(tab)} canOpen={can} />
 
       <BackendSettingsModal

@@ -11,9 +11,14 @@
  * The words heard so far appear in the input as the person speaks (interim results); the final text
  * is sent exactly like a typed question.
  *
- * Speaking answers aloud (speechSynthesis) is off unless the person turns the speaker on.
+ * Speaking answers aloud (speechSynthesis) is off unless the person turns the speaker on. Since 2 Jan 2027 (the
+ * avatar, ../avatar/speech): brand names are said as the owner approved (pronounce: Eko "ऐको", ESAF "ई-सैफ़",
+ * DISHA "दिशा"), Hindi and Hinglish are read by a Hindi voice (natural / neural voices such as Swara first), and a
+ * spoken answer appears in the chat the moment her voice starts (never before; after 2.5 s anyway, or at once when
+ * no voice plays).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { avatarBus, HINDI_TEXT, speakPieces, type SpeakOpts } from '../avatar/speech';
 
 export type VoiceLang = 'hi-IN' | 'en-IN';
 
@@ -142,7 +147,7 @@ export function useVoice(onFinal: (text: string) => void) {
   const setSpeak = (on: boolean) => {
     setSpeakState(on);
     localStorage.setItem(SPEAK_KEY, on ? '1' : '0');
-    if (!on) window.speechSynthesis?.cancel();
+    if (!on) { window.speechSynthesis?.cancel(); avatarBus.setSpeaking(false); }
   };
 
   const stop = useCallback(() => { rec.current?.stop(); }, []);
@@ -151,6 +156,7 @@ export function useVoice(onFinal: (text: string) => void) {
     if (!Ctor) return;
     rec.current?.abort();
     window.speechSynthesis?.cancel();
+    avatarBus.setSpeaking(false);
     setError(null);
     setInterim('');
     const r = new Ctor();
@@ -201,26 +207,27 @@ export function useVoice(onFinal: (text: string) => void) {
 
   useEffect(() => () => { rec.current?.abort(); window.speechSynthesis?.cancel(); }, []);
 
-  /** Reads the whole answer aloud in the chosen language, when the speaker is on. The answer is spoken
-   *  as a queue of short pieces: browsers (Chrome above all) stop a single long utterance part-way. */
-  const say = useCallback((markdown: string) => {
-    if (!speak || !('speechSynthesis' in window)) return;
-    const pieces = speechChunks(markdown);
-    if (!pieces.length) return;
-    const synth = window.speechSynthesis;
-    const voices = synth.getVoices();
-    synth.cancel();
-    for (const piece of pieces) {
-      const u = new SpeechSynthesisUtterance(piece);
-      const pieceLang = /[\u0900-\u097F]/.test(piece) ? 'hi-IN' : lang;
-      u.lang = pieceLang;
-      const voice = voices.find(v => v.lang.replace('_', '-').startsWith(pieceLang.slice(0, 2)));
-      if (voice) u.voice = voice;
-      u.rate = 1.02;
-      synth.speak(u);
-    }
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => avatarBus.onSpeaking(setSpeaking), []);
+  const cancelSpeech = useRef<(() => void) | null>(null);
+
+  /** Reads the whole answer aloud when the speaker is on, as a queue of short pieces (browsers, Chrome above all,
+   *  stop a single long utterance part-way). onShow runs when the voice starts (or at once with the speaker off),
+   *  so the answer appears as she begins to say it. */
+  const say = useCallback((markdown: string, hooks: { onShow?: () => void; onEnd?: () => void } = {}) => {
+    if (!speak || !('speechSynthesis' in window)) { hooks.onShow?.(); hooks.onEnd?.(); return; }
+    const pieces = speechChunks(markdown).map(text => ({ text, lang: HINDI_TEXT.test(text) ? 'hi-IN' : lang }));
+    if (!pieces.length) { hooks.onShow?.(); hooks.onEnd?.(); return; }
+    cancelSpeech.current?.();
+    cancelSpeech.current = speakPieces(pieces, hooks);
   }, [speak, lang]);
 
-  return { supported, lang, setLang, speak, setSpeak, listening, interim, error, setError, start, stop, say,
+  /** Says one short line whatever the speaker setting (her reply to praise, a poke): the avatar's own voice. */
+  const sayLine = useCallback((text: string, lineLang: string, hooks: { onShow?: () => void; onEnd?: () => void } = {}, opt: SpeakOpts = {}) => {
+    cancelSpeech.current?.();
+    cancelSpeech.current = speakPieces([{ text, lang: lineLang }], hooks, opt);
+  }, []);
+
+  return { supported, lang, setLang, speak, setSpeak, listening, interim, error, setError, start, stop, say, sayLine, speaking,
     canSpeak: typeof window !== 'undefined' && 'speechSynthesis' in window };
 }

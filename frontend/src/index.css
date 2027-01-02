@@ -590,11 +590,35 @@ body, aside, header, .bg-slate-900, .bg-slate-950, .bg-slate-800 {
 
 /* Visible keyboard focus everywhere in the chat (and on the launcher). */
 .disha-chat :is(button, a, input, [tabindex]):focus-visible,
-.disha-launcher:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.disha-launcher:focus-visible, .disha-avatar-launcher:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
 .disha-chat .disha-chat-head button:focus-visible { outline-color: #fff; }
 :root[data-theme="light"] .disha-chat :is(button, a, input, [tabindex]):focus-visible { outline-color: #094053; }
 
+/* DISHA's avatar bubble (2 Jan 2027): a glassy teal disc she stands in, bottom of the screen, draggable. */
+.disha-avatar-launcher {
+  background: radial-gradient(circle at 50% 30%, #1d4f5e 0%, #0c2531 70%);
+  border: 2px solid rgb(103 232 249 / 0.45);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 12px 28px -10px rgb(14 165 233 / 0.65), 0 4px 10px -4px rgb(2 6 23 / 0.6);
+  transition: transform .18s ease, box-shadow .18s ease;
+  animation: disha-bob 3.2s ease-in-out infinite;
+}
+.disha-avatar-launcher:hover { transform: translateY(-2px) scale(1.04); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 16px 32px -10px rgb(14 165 233 / 0.8), 0 4px 10px -4px rgb(2 6 23 / 0.6); }
+.disha-avatar-launcher-drag { animation: none; transform: scale(1.08); transition: none; }
+:root[data-theme="light"] .disha-avatar-launcher {
+  background: radial-gradient(circle at 50% 30%, #ffffff 0%, #e0f7f4 75%);
+  border-color: rgb(15 181 166 / 0.55);
+  box-shadow: inset 0 1px 0 #fff, 0 12px 26px -12px rgb(9 64 83 / 0.45), 0 3px 8px -4px rgb(9 64 83 / 0.3);
+}
+@keyframes disha-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+/* Her face in the chat header and the line she says when poked */
+.disha-head-avatar { background: radial-gradient(circle at 50% 35%, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.04)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18); }
+.disha-quip { background: #fff; color: #0c2531; box-shadow: 0 6px 16px -6px rgb(2 6 23 / 0.5); animation: disha-quip-in .2s ease-out; }
+:root[data-theme="light"] .disha-quip { box-shadow: 0 6px 16px -6px rgb(9 64 83 / 0.35), 0 0 0 1px rgb(9 64 83 / 0.1); }
+@keyframes disha-quip-in { from { opacity: 0; transform: translateY(-4px) scale(.95); } to { opacity: 1; transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .disha-avatar-launcher, .disha-quip { animation: none; transition: none; }
+  .disha-avatar-launcher:hover { transform: none; }
   .disha-launcher, .disha-dot, .disha-wave, .disha-live, .disha-spin-slow, .disha-spin, .disha-msg-in, .disha-shimmer::after, .disha-mic-on::before,
   .disha-launcher-pulse::after, .disha-hero-glow, .disha-progress { animation: none; }
   .disha-panel, .disha-panel-closed, .disha-chip, .disha-gauge-arc, .disha-progress { transition: none; }

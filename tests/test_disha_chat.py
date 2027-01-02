@@ -187,7 +187,7 @@ def test_devanagari_is_read_with_or_without_the_nukta():
     ("kaunse agents band hain", "agents", lambda c: all(a["on"] is False for a in c["agents"])),
     ("konse agents chalu hain", "agents", lambda c: all(a["on"] for a in c["agents"])),
     ("how to create a template", "howto", lambda c: c["links"][0]["tab"] == "whatsapp-studio"),
-    ("who are you", "help", lambda c: c["suggestions"]),
+    ("who are you", "self", lambda c: c["suggestions"] and "acquisition assistant" in c["text"]),
     ("chat with disha kya hai", "help", lambda c: True),
     ("send_message function kahan hai", "search", lambda c: c["items"][0]["title"].endswith(".send_message()")),
     ("qualified_leads table", "search", lambda c: c["items"][0]["title"] == "qualified_leads"),

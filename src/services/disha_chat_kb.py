@@ -16,11 +16,13 @@ import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 PACKS = {"eko": "knowledge/eko-kiosk.md",
-         "app": "knowledge/disha-app.md"}   # the everyday how-tos (30 Dec 2026)
+         "app": "knowledge/disha-app.md",    # the everyday how-tos (30 Dec 2026)
+         "self": "knowledge/disha-self.md"}  # DISHA about herself: "what can you do", "hello" (2 Jan 2027)
 MAX_TEXT = 1_400
 STRONG = 3.0        # the least score that answers instantly (one key word of a section)
 
 _KEYS = re.compile(r"<!--\s*keys:\s*(.*?)\s*-->", re.S)
+_INSTANT = re.compile(r"<!--\s*instant\s*-->")
 _TOKEN = re.compile(r"[a-z0-9][a-z0-9.,+-]*[a-z0-9]|[a-z0-9]|[\u0900-\u097f]+")
 _STOP = {"a", "an", "the", "is", "are", "of", "for", "to", "in", "on", "and", "or", "do", "does", "i", "me", "my", "we",
          "you", "your", "it", "this", "that", "with", "what", "how", "can", "kya", "hai", "hain", "ka", "ki", "ke", "ko",
@@ -67,15 +69,27 @@ def parse(text: str) -> List[dict]:
         title, _, body = block.partition("\n")
         m = _KEYS.search(body)
         keys = [k.strip().lower() for k in (m.group(1).split(",") if m else []) if k.strip()]
-        body = _KEYS.sub("", body).strip()
-        lines = body.splitlines()
+        instant = bool(_INSTANT.search(body))
+        body = _INSTANT.sub("", _KEYS.sub("", body)).strip()
+        # "HL:" (Hinglish) and "HI:" (Hindi) lines: the same answer in the asker's language (disha-self.md).
+        langs = {}
+        kept = []
+        for line in body.splitlines():
+            if line.startswith(("HL:", "HI:")):
+                langs["text_hl" if line.startswith("HL:") else "text_hi"] = line[3:].strip()
+            else:
+                kept.append(line)
+        lines = kept
         source = ""
         for i, line in enumerate(lines):
             if line.startswith(("Source:", "Screen:")):
                 source = " ".join(l.strip() for l in lines[i:])
                 lines = lines[:i]
                 break
-        out.append({"title": title.strip(), "keys": keys, "text": "\n".join(lines).strip(), "source": source})
+        sec = {"title": title.strip(), "keys": keys, "text": "\n".join(lines).strip(), "source": source, **langs}
+        if instant:
+            sec["instant"] = True
+        out.append(sec)
     return out
 
 
@@ -217,3 +231,82 @@ def prompt_lines(kind: str, question: str, k: int = 4, limit: int = 3_000, min_s
         out.append(line)
         used += len(line)
     return out
+
+
+# --- DISHA about herself (knowledge/disha-self.md, 2 Jan 2027) -------------------------------------
+# "what can you do", "tum kya kya kar sakti ho", "aap kaun ho", "hello", "kaisi ho", "who made you": the scorer
+# above drops stop words ("what", "can", "you", "do", "kya", "kaun" are all dropped), so these are matched as whole
+# phrases in the normalised question. A section answers only when the question is small talk and nothing more:
+# "hello, how many leads today" still goes to today's numbers.
+
+# Words that carry no subject of their own in small talk ("tum kya kya kar sakti ho": "tum", "ho").
+FILLER = {"tum", "tu", "aap", "ap", "ho", "hai", "hain", "h", "hoon", "ji", "yaar", "yar", "bhai", "dear", "disha", "please",
+          "pls", "plz", "batao", "bataiye", "btao", "mujhe", "muje", "mujhko", "kya", "kaise", "toh", "to", "bhi", "na", "naa",
+          "re", "ok", "okay", "acha", "achha", "accha", "so", "the", "a", "an", "do", "can", "could", "would", "will",
+          "what", "who", "are", "is", "am", "i", "me", "my", "you", "your", "u", "r", "and", "aur", "sab", "all", "tell",
+          "about", "yourself", "apne", "apna", "baare", "bare", "mein", "me", "main", "mai", "ke", "ki", "ka", "ko", "ne",
+          "kar", "karti", "karte", "sakti", "sakte", "sakta", "chahiye", "there", "now", "abhi", "aaj", "today", "madam",
+          "didi", "oh", "hmm", "hey", "hi", "hello", "namaste", "ab", "kuch", "something", "thoda", "zara",
+          "\u0924\u0941\u092e", "\u0906\u092a", "\u0939\u094b", "\u0939\u0948", "\u0939\u0948\u0902",
+          "\u091c\u0940", "\u0915\u094d\u092f\u093e", "\u092e\u0941\u091d\u0947", "\u092c\u0924\u093e\u0913",
+          "\u092c\u0924\u093e\u0907\u090f", "\u0926\u093f\u0936\u093e", "\u0914\u0930", "\u092d\u0940",
+          "\u0905\u092a\u0928\u0947", "\u092c\u093e\u0930\u0947", "\u092e\u0947\u0902", "\u0915\u0947",
+          "\u0915\u0940", "\u0915\u093e", "\u0915\u0930", "\u0915\u0930\u0924\u0940", "\u0938\u0915\u0924\u0940",
+          "\u0906\u091c", "\u0905\u092d\u0940", "\u0915\u0941\u091b", "\u092f\u093e\u0930"}
+_NOT_WORD = re.compile(r"[^a-z0-9\u0900-\u097f\s]")
+_EDGE = "a-z0-9\u0900-\u097f"
+
+
+def norm(text: str) -> str:
+    """Lower case, NFC, punctuation and hyphens as spaces ("क्या-क्या" is "क्या क्या"), one space between words."""
+    text = unicodedata.normalize("NFC", text or "").lower().replace("\u2019", "'").replace("'", "")
+    return " ".join(_NOT_WORD.sub(" ", text).split())
+
+
+def phrase_in(phrase: str, normalised_question: str) -> bool:
+    """A whole key (one word or several) found in the normalised question, on word edges."""
+    p = norm(phrase)
+    return bool(p) and re.search(rf"(?<![{_EDGE}]){re.escape(p)}(?![{_EDGE}])", normalised_question) is not None
+
+
+def phrase_score(section: dict, question: str) -> Tuple[float, set]:
+    """How strongly the section's keys are found whole in the question: each key found scores 3 plus 1 a word
+    (so "kya kya kar sakti" beats "madad"), and the question's words those keys cover."""
+    q = norm(question)
+    score_, covered = 0.0, set()
+    for k in section.get("keys") or []:
+        if phrase_in(k, q):
+            words_ = norm(k).split()
+            score_ = max(score_, 3.0 + len(words_)) + (0.1 if score_ else 0.0)
+            covered |= set(words_)
+    return score_, covered
+
+
+def self_answer(question: str) -> Optional[dict]:
+    """The section of DISHA about herself that answers a small-talk question, or None. It answers only when,
+    beside the words its keys cover and small-talk fillers, at most one word is left, and that word is not one
+    of the app's or the offers' (so "hello, kitne leads aaye" is left to the live numbers)."""
+    words_ = norm(question).split()
+    if not words_ or len(words_) > 12:
+        return None
+    best_sec, best_score = None, 0.0
+    for sec in sections("self"):
+        if not sec.get("instant"):
+            continue
+        s, covered = phrase_score(sec, question)
+        if s <= best_score:
+            continue
+        left = [w for w in words_ if w not in covered and w not in FILLER]
+        if len(left) > 1 or any(_tok(w) in DISHA_WORDS | OFFER | TOPIC or w in DISHA_WORDS | OFFER | TOPIC for w in left):
+            continue
+        best_sec, best_score = sec, s
+    return best_sec
+
+
+def self_text(section: dict, lang: str) -> str:
+    """The section's answer in the asker's language: "hi" Hindi, "hinglish" Hinglish (else Hindi), "en" English."""
+    if lang == "hi":
+        return section.get("text_hi") or section["text"]
+    if lang == "hinglish":
+        return section.get("text_hl") or section.get("text_hi") or section["text"]
+    return section["text"]

@@ -155,7 +155,7 @@ Google Maps ──► Businesses ──► WhatsApp campaign ──► "Interest
   - an on/off **switch for every automatic action**;
   - **System health**, which shows whether the website, worker and scraper are alive;
   - an audit log of every change.
-- **Chat with DISHA** (the round chat button at the bottom right of every screen):
+- **Chat with DISHA** (DISHA's 3D avatar bubble at the bottom right of every screen; drag it anywhere, tap it to chat; tap her face in the chat header and she reacts):
   - answers questions about DISHA itself in Hinglish, Hindi or English: which table holds
     what, how many agents and workers there are and what each does, where a feature or a
     function is;

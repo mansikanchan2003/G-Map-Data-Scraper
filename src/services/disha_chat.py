@@ -832,6 +832,25 @@ def app_card(question: str, lang: str) -> Optional[dict]:
                  intent="howto_app")
 
 
+SMALL_TALK_HINGLISH = {"kaisi", "kaise", "ho", "tum", "tumhe", "tumhara", "aap", "aapka", "aapko", "kisne", "banaya", "sakti",
+                       "karti", "naam", "haal", "theek", "matlab", "madad", "namaste", "namaskar", "sunao", "chutkula",
+                       "mazak", "alvida", "parichay", "apna"}
+
+
+def self_card(question: str, lang: str) -> Optional[dict]:
+    """ "What can you do", "tum kya kya kar sakti ho", "aap kaun ho", "hello", "kaisi ho", "who made you": DISHA's
+    own answer from knowledge/disha-self.md, in the asker's language (2 Jan 2027, the owner: "it can't answer even
+    such basic questions"). None when the question is more than small talk."""
+    sec = kb.self_answer(question)
+    if sec is None:
+        return None
+    if lang == "en" and set(kb.norm(question).split()) & SMALL_TALK_HINGLISH:
+        lang = "hinglish"   # "kaisi ho", "tumhe kisne banaya": Hinglish words lang_of does not know
+    opener = sec["title"] in ("What can you do", "Who are you", "Hello")
+    return _card(lang, kb.self_text(sec, lang), suggestions=SUGGESTIONS if opener else [],
+                 sources=["knowledge/disha-self.md: " + sec["title"]], intent="self")
+
+
 def instant(db: Session, question: str, user=None) -> Optional[dict]:
     """The answer from the index alone, or None when only Claude could answer it."""
     started = time.perf_counter()
@@ -846,6 +865,9 @@ def _instant(db: Session, question: str, user) -> Optional[dict]:
     lang = lang_of(question)
     ws = words(question)
     wset = set(ws)
+    card = self_card(question, lang)
+    if card is not None:
+        return card
     if not ws or (wset <= HELP | STOP | {"what", "can", "you", "do", "kya", "sakti", "sakte", "ho"} and wset & HELP):
         return _help(lang)
     # "who are you", "chat with disha kya hai", "Claude kya hai": the chat itself.
@@ -1059,6 +1081,11 @@ WARM_RULES = (
     "Never invent files, tables, figures, prices or settings. Never write names, phone numbers or emails.\n")
 
 
+# Who DISHA is, for every Claude answer (2 Jan 2027; knowledge/disha-self.md): never a "growth assistant".
+PERSONA = ("You are DISHA, Eko's acquisition assistant (never call yourself a growth assistant): you help the team find "
+           "shops and sign them up as SBI Kiosk Operators, ESAF Banking Agents or HDFC Bank Kiosk Operators.\n")
+
+
 def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str, int]:
     """The compact prompt for Claude: rules, the top index entries for this question, today's
     counts (numbers only, limited to what this account may see), the question."""
@@ -1071,7 +1098,7 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
     # Eko's facts when the question is about Eko, or matches Eko better than any how-to of the app.
     eko = kb.prompt_lines("eko", question) if kb.eko_allowed() and (kb.wants_eko(question) or any(
         s >= kb.STRONG and s > (app[0][0] if app else 0) for s, _ in kb.best("eko", question))) else []
-    lines = eko + lines
+    lines = eko + kb.prompt_lines("self", question, k=2, limit=1_200, min_score=kb.STRONG) + lines
     c = idx["counts"]
     head = (f"[project] DISHA (AutoGMap): FastAPI + Postgres backend in src/, React frontend. {c['modules']} modules, "
             f"{c['files']} Python files, {c['tables']} tables, {c['routes']} API routes, {c['agents']} agent switches, "
@@ -1103,6 +1130,7 @@ def build_prompt(db: Session, question: str, lang: str, user=None) -> Tuple[str,
     prompt = (
         "You are Chat with DISHA. You answer the DISHA team's questions about their own app: how to use it, its "
         "screens, its code and today's numbers (the [live] line holds today's counts).\n"
+        + PERSONA
         + WARM_RULES + (EKO_RULES if eko else "") +
         f"Reply in {language}, at most 120 words, plain text (**bold** allowed).\n"
         "Only when the user asks you to change something: kindly say you cannot change it from the chat yourself, say "

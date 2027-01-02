@@ -11,6 +11,14 @@
  * its own screen. A question can be spoken (chat/useVoice): it goes the same way as a typed one.
  * History stays in this browser tab only (sessionStorage).
  *
+ * 2 Jan 2027, DISHA's avatar (avatar/): the launcher is DISHA herself, a 3D bubble at the bottom of the screen that
+ * can be dragged anywhere (its place is remembered; a click without a drag opens the chat). In the chat's header she
+ * mirrors the chat: listening while the mic records, thinking while an answer is on its way (Claude too), speaking
+ * while her voice reads an answer, happy after praise. Praise and thanks get her own cute reply on this device, with
+ * no server call; every other question goes the one way below (askDisha: the live data, the project index, the
+ * knowledge packs, Claude and its saved answers), so the avatar has no brain of her own. Tapping her face in the
+ * header gives a little "bonk".
+ *
  * 25 Dec 2026 redesign (Mansi: "doesn't look premium; make it easier to understand"): a welcome
  * screen that says in one line what the chat does, with grouped example questions; one live status
  * pill; a source label ("Instant" / "Claude") and time on every answer; copy; quick replies;
@@ -24,6 +32,8 @@ import { askDisha, cachedSummary, chatQuestion, chatSummary, confirmSwitch, deci
 import type { ChatCard, ChatSummary, ClaudeState } from '../api/chat';
 import { AnswerBody, FollowUps, Icon, Text } from './chat/ChatCards';
 import { useVoice, VOICE_BROWSERS } from './chat/useVoice';
+import { DishaAvatar3D } from './avatar/DishaAvatar3D';
+import { avatarBus, compliment, POKE_LINES, TICKLE_LINES, warmVoiceOnce, type AvatarState } from './avatar/speech';
 
 interface Msg {
   id: string;
@@ -101,33 +111,80 @@ export function DishaAvatar({ size = 'h-8 w-8', icon = 'text-[17px]', ring = fal
   );
 }
 
-/** The pill in the top bar that opens the chat (icon only on narrow screens). It glows until the
+const POS_KEY = 'disha-avatar-pos';
+const BUBBLE = 76;
+type Pos = { x: number; y: number };
+const clampPos = (p: Pos): Pos => ({
+  x: Math.round(Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - BUBBLE - 8))),
+  y: Math.round(Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - BUBBLE - 8))),
+});
+const defaultPos = (): Pos => ({ x: window.innerWidth - BUBBLE - 20, y: window.innerHeight - BUBBLE - 20 });
+function loadPos(): Pos {
+  try {
+    const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null') as Pos | null;
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return clampPos(p);
+  } catch { /* none */ }
+  return clampPos(defaultPos());
+}
+
+/** DISHA's avatar bubble that opens the chat: at the bottom of every screen, draggable anywhere (its place is
+ * kept in localStorage and inside the window); a click or tap without a drag opens the chat. It glows until the
  * chat is first opened, and shows a count when an answer arrived while the panel was closed. */
-export function ChatLauncher({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const [seen, setSeen] = useState(() => sessionStorage.getItem(SEEN) === '1');
+export function ChatLauncher({ open, onToggle, state }: { open: boolean; onToggle: () => void; state: AvatarState }) {
+  // The bubble is hidden while the panel is open, so the panel marks the chat seen (DishaChat, below).
+  const seen = sessionStorage.getItem(SEEN) === '1';
   const [unread, setUnreadState] = useState(() => Number(sessionStorage.getItem(UNREAD) || 0));
-  useEffect(() => { if (open && !seen) { setSeen(true); sessionStorage.setItem(SEEN, '1'); } }, [open, seen]);
+  const [pos, setPos] = useState<Pos>(loadPos);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
   useEffect(() => {
     const on = (e: Event) => setUnreadState(Number((e as CustomEvent<number>).detail) || 0);
     window.addEventListener(UNREAD_EVENT, on);
-    return () => window.removeEventListener(UNREAD_EVENT, on);
+    const fit = () => setPos(p => clampPos(p));
+    window.addEventListener('resize', fit);
+    return () => { window.removeEventListener(UNREAD_EVENT, on); window.removeEventListener('resize', fit); };
   }, []);
   const dot = !open && (unread > 0 || !seen);
   return (
     <button
-      onClick={onToggle}
-      aria-label={open ? 'Close Chat with DISHA' : unread ? `Chat with DISHA, ${unread} new answer${unread === 1 ? '' : 's'}` : 'Chat with DISHA'}
+      type="button"
+      onPointerDown={e => {
+        if (e.button !== 0) return;
+        drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: pos.x, oy: pos.y, moved: false };
+        dragged.current = false;
+        // Captured from the start, so a quick flick that leaves the bubble still drags it.
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+      }}
+      onPointerMove={e => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+        if (!d.moved) { d.moved = true; setDragging(true); }
+        setPos(clampPos({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }));
+      }}
+      onPointerUp={e => {
+        const d = drag.current;
+        drag.current = null;
+        if (!d || d.id !== e.pointerId) return;
+        if (d.moved) {
+          dragged.current = true;
+          setDragging(false);
+          const p = clampPos({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy });
+          setPos(p);
+          try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch { /* full */ }
+        }
+      }}
+      onPointerCancel={() => { drag.current = null; setDragging(false); }}
+      onClick={() => { if (dragged.current) { dragged.current = false; return; } onToggle(); }}
+      aria-label={unread ? `Chat with DISHA, ${unread} new answer${unread === 1 ? '' : 's'}` : 'Chat with DISHA'}
       aria-expanded={open}
-      title={`Chat with DISHA (${isMac ? '⌘' : 'Ctrl'} + /)`}
-      className={`disha-launcher relative h-8 shrink-0 inline-flex items-center gap-1.5 rounded-full pl-1 pr-1 sm:pr-3 text-white text-[12px] font-semibold cursor-pointer
-        transition-transform duration-150 hover:scale-[1.03] active:scale-95 ${open ? 'disha-launcher-open' : ''} ${dot ? 'disha-launcher-pulse' : ''}`}>
-      <span className="h-6 w-6 rounded-full bg-white/20 flex items-center justify-center">
-        <Icon name={open ? 'close' : 'auto_awesome'} className="text-[15px]" />
-      </span>
-      <span className="hidden sm:inline whitespace-nowrap">Chat with DISHA</span>
-      <kbd className="hidden xl:inline-flex items-center rounded bg-white/15 px-1 text-[10px] font-mono font-medium">{isMac ? '⌘' : 'Ctrl'} /</kbd>
+      title={`Chat with DISHA (${isMac ? '⌘' : 'Ctrl'} + /) · drag to move me`}
+      style={{ left: pos.x, top: pos.y, width: BUBBLE, height: BUBBLE, touchAction: 'none' }}
+      className={`disha-avatar-launcher fixed z-[58] rounded-full select-none ${dragging ? 'cursor-grabbing disha-avatar-launcher-drag' : 'cursor-pointer'} ${dot ? 'disha-launcher-pulse' : ''}`}>
+      <DishaAvatar3D state={state} framing="bust" className="h-full w-full rounded-full overflow-hidden pointer-events-none" />
       {dot && (
-        <span className={`absolute -top-1 -right-1 h-4 rounded-full text-[9.5px] font-bold leading-4 text-center ring-2 ring-slate-900 ${unread ? 'min-w-[16px] px-1 bg-rose-500 text-white' : 'w-2.5 h-2.5 top-[-2px] right-[-2px] bg-amber-400'}`}>
+        <span className={`absolute top-0.5 right-0.5 h-4 rounded-full text-[9.5px] font-bold leading-4 text-center ring-2 ring-white/90 ${unread ? 'min-w-[16px] px-1 bg-rose-500 text-white' : 'w-3 h-3 bg-amber-400'}`}>
           {unread ? unread : ''}
         </span>
       )}
@@ -271,6 +328,19 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   const downRef = useRef(down);
   const unreadRef = useRef(Number(sessionStorage.getItem(UNREAD) || 0));
   useEffect(() => { openRef.current = open; downRef.current = down; }, [open, down]);
+  // The avatar: an answer waiting for her voice to start, a short happy spell after praise, a line she is saying.
+  const [revealing, setRevealing] = useState(false);
+  const [happy, setHappy] = useState(false);
+  const [quip, setQuip] = useState<string | null>(null);
+  const revealingQids = useRef(new Set<string>());
+  const happyTimer = useRef<number | undefined>(undefined);
+  const beHappy = useCallback((ms: number) => {
+    setHappy(true);
+    window.clearTimeout(happyTimer.current);
+    happyTimer.current = window.setTimeout(() => setHappy(false), ms);
+  }, []);
+  useEffect(() => { warmVoiceOnce(); return () => window.clearTimeout(happyTimer.current); }, []);
+  useEffect(() => { if (open) sessionStorage.setItem(SEEN, '1'); }, [open]);
 
   useEffect(() => {
     try { sessionStorage.setItem(STORE, JSON.stringify(msgs.slice(-60))); } catch { /* full */ }
@@ -315,7 +385,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   useEffect(() => {
     if (!open) {
       // Closing: give focus back to the launcher rather than leave it inside a hidden panel.
-      if (panelRef.current?.contains(document.activeElement)) document.querySelector<HTMLElement>('.disha-launcher')?.focus();
+      if (panelRef.current?.contains(document.activeElement)) setTimeout(() => document.querySelector<HTMLElement>('.disha-avatar-launcher')?.focus(), 0);
       return;
     }
     if (!cachedSummary() || downRef.current || summaryAge() > 60_000) refreshSummary();
@@ -361,13 +431,20 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const t = setInterval(async () => {
       for (const qid of waitingKey.split(',')) {
+        if (revealingQids.current.has(qid)) continue;
         try {
           const r = await chatQuestion(qid);
           if (r.card) {
-            setMsgs(ms => ms.map(m => m.pending === qid ? { ...m, pending: undefined, at: Date.now(), text: r.card!.text, card: r.card } : m));
-            voiceRef.current?.say(r.card.text);
+            const card = r.card;
+            // The answer appears when her voice starts saying it (at once with the speaker off).
+            revealingQids.current.add(qid);
+            const reveal = () => {
+              revealingQids.current.delete(qid);
+              setMsgs(ms => ms.map(m => m.pending === qid ? { ...m, pending: undefined, at: Date.now(), text: card.text, card } : m));
+            };
+            if (voiceRef.current) voiceRef.current.say(card.text, { onShow: reveal }); else reveal();
             // Claude's "Opening Applications" opens it, as an instant answer does.
-            if (r.card.intent === 'open' && r.card.links?.[0]) goRef.current(r.card.links[0].tab);
+            if (card.intent === 'open' && card.links?.[0]) goRef.current(card.links[0].tab);
             bumpUnread();
             refreshSummary();
           } else if (r.status === 'failed') {
@@ -399,6 +476,21 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
   const ask = useCallback(async (q: string, voice = false) => {
     const question = q.trim();
     if (!question || sendingRef.current) return;
+    // Praise or thanks: her own cute reply on this device, no server call (the prototype's compliment reaction).
+    const sweet = compliment(question);
+    if (sweet) {
+      setInput('');
+      setMsgs(ms => [...ms, { id: newId(), from: 'me', text: question, voice, at: Date.now() }]);
+      if (sweet.kind === 'praise') { avatarBus.emit({ type: 'shy' }); beHappy(2600); } else beHappy(1800);
+      const card: ChatCard = { tier: 'instant', lang: sweet.lang === 'hi-IN' ? 'hi' : 'en', text: sweet.reply, intent: sweet.kind, ms: 0 };
+      const show = () => { setRevealing(false); setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, card, at: Date.now() }]); };
+      setRevealing(true);
+      window.setTimeout(() => voiceRef.current ? voiceRef.current.sayLine(sweet.reply, sweet.lang, {
+        onShow: show,
+        onEnd: () => { if (sweet.kind === 'praise') { avatarBus.emit({ type: 'hearts' }); beHappy(1500); } },
+      }) : show(), sweet.kind === 'praise' ? 1100 : 500);
+      return;
+    }
     sendingRef.current = true;
     setInput('');
     setSending(true);
@@ -410,8 +502,9 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
         setNow(Date.now());
         setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, pending: card.pending, startedAt: Date.now(), retry: question }]);
       } else {
-        setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, card, at: Date.now() }]);
-        voiceRef.current?.say(card.text);
+        // The answer appears when her voice starts saying it (at once with the speaker off).
+        const show = () => { setRevealing(false); setMsgs(ms => [...ms, { id: newId(), from: 'disha', text: card.text, card, at: Date.now() }]); };
+        if (voiceRef.current?.speak) { setRevealing(true); voiceRef.current.say(card.text, { onShow: show }); } else show();
         // A typed "yes" or "undo" applied or took back a change: the page it lives on refreshes.
         if (card.change?.status === 'applied' || card.change?.status === 'undone') {
           window.dispatchEvent(new CustomEvent('disha-chat-changed', { detail: card.change }));
@@ -433,7 +526,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
       setSending(false);
       if (!isPhone()) inputRef.current?.focus();
     }
-  }, [go]);
+  }, [go, beHappy]);
 
   const voice = useVoice(text => ask(text, true));
   voiceRef.current = voice;
@@ -515,6 +608,16 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(input); }
   };
 
+  const avatarState: AvatarState = voice.listening ? 'listening' : voice.speaking ? 'speaking'
+    : (sending || revealing || !!waitingKey) ? 'thinking' : happy ? 'happy' : 'idle';
+  /** A tap on her face: a little bonk and a line; on her body: a giggle. */
+  const onPoke = (onHead: boolean, count: number) => {
+    const line = onHead ? POKE_LINES[Math.min(count, POKE_LINES.length) - 1] : TICKLE_LINES[count % TICKLE_LINES.length];
+    if (!onHead) beHappy(1400);
+    voice.sayLine(line, 'hi-IN', { onShow: () => setQuip(line), onEnd: () => setTimeout(() => setQuip(q => (q === line ? null : q)), 400) },
+      { rate: 1.1, pitch: onHead ? 1.3 : 1.35 });
+  };
+
   const claude = summary?.claude;
   const status = statusOf(claude, down);
   const shown = voice.listening ? (voice.interim || '') : input;
@@ -523,6 +626,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
 
   return (
     <div className="disha-chat select-text">
+      {!open && <ChatLauncher open={open} onToggle={() => onOpenChange(true)} state={avatarState} />}
       {/* Phones: a dim layer behind the sheet. */}
       <div onClick={() => onOpenChange(false)} aria-hidden="true"
         className={`sm:hidden fixed inset-0 z-[59] bg-black/50 transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} />
@@ -538,13 +642,24 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
         {/* Header: always the dark teal-to-indigo gradient, white text, in both themes. */}
         <div className="disha-chat-head relative shrink-0 px-4 pt-3.5 pb-3 text-white">
           <div className="relative flex items-center gap-3">
-            <DishaAvatar size="h-11 w-11" icon="text-[22px]" ring live={status.tone} />
+            <span className="relative h-16 w-16 shrink-0">
+              <DishaAvatar3D state={avatarState} framing="bust" pokeable onPoke={onPoke}
+                className="disha-head-avatar h-16 w-16 rounded-2xl overflow-hidden cursor-pointer" />
+              <span className={`absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full ring-2 ring-[#0c2531] disha-tone-dot-${status.tone}`} aria-hidden="true" />
+              {quip && (
+                <span role="status" className="disha-quip absolute left-1 top-[calc(100%+6px)] z-10 whitespace-nowrap rounded-xl px-2.5 py-1 text-[12px] font-semibold">
+                  {quip}
+                </span>
+              )}
+            </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-[16px] font-bold leading-tight font-heading tracking-tight">DISHA</h2>
-                <span className="rounded-full bg-white/15 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wider">AI guide</span>
+                <span className="rounded-full bg-white/15 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wider">Acquisition assistant</span>
               </div>
-              <p className="text-[11.5px] text-white/70 leading-tight truncate">Ask me anything about this project</p>
+              <p className="text-[11.5px] text-white/70 leading-tight truncate">
+                {avatarState === 'listening' ? 'Listening…' : avatarState === 'thinking' ? 'Thinking…' : avatarState === 'speaking' ? 'Speaking…' : 'Ask me anything · tap my face, I dare you'}
+              </p>
               <span title={status.title}
                 className={`mt-1 inline-flex items-center gap-1.5 rounded-full border px-2 py-[2px] text-[10.5px] font-semibold ${TONE_PILL[status.tone]}`}>
                 <span className={`h-1.5 w-1.5 rounded-full disha-tone-dot-${status.tone} ${status.key === 'online' || status.key === 'checking' ? 'disha-live' : ''}`} />
@@ -712,7 +827,7 @@ export function DishaChat({ open, onOpenChange, onNavigate, canOpen }: {
               </div>
             </div>
           ))}
-          {sending && <Typing />}
+          {(sending || revealing) && <Typing />}
         </div>
 
         {/* Composer */}
